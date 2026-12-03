@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from backend import avisos, basedatos, dispositivos, evolution_wa, integraciones, whatsapp, whatsapp_chats
+from backend import avisos, basedatos, dispositivos, evolution_wa, integraciones, whatsapp, whatsapp_chats, whatsapp_nombres
 
 
 @pytest.fixture
@@ -45,6 +45,15 @@ def test_mensaje_entrante_queda_pendiente(conectado):
     (p,) = pendientes()
     assert (p["conversacion"], p["mensaje_id"], p["remitente"], p["telefono"], p["texto"]) == (
         "18097778888@s.whatsapp.net", "m1", "Pedro", "18097778888", "hola")
+
+
+def test_el_webhook_guarda_el_nombre_del_contacto(conectado, monkeypatch):
+    clave = conectado["clave"]
+    whatsapp_chats.recibir_evolution(upsert(clave, jid="9@lid"), clave)
+    whatsapp_chats.recibir_evolution(upsert(clave, id_="m2", jid="8@lid", desde_mi=True), clave)   # "Pedro" seria yo
+    monkeypatch.setattr(evolution_wa, "mensajes", lambda *a, **k: [])
+    chats = whatsapp_nombres.completar("jarvis-u1", [{"id": "9@lid", "nombre": None}, {"id": "8@lid", "nombre": None}])
+    assert [c["nombre"] for c in chats] == ["Pedro", None]
 
 
 def test_clave_desconocida_o_instancia_cambiada(conectado):

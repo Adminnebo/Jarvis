@@ -242,6 +242,16 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, mensaje_id)
     );
 
+    -- Nombre que cada contacto se puso en su WhatsApp (pushName), por chat, para los chats
+    -- que Evolution deja sin nombre. nombre NULL = ya se miro y no habia (whatsapp_nombres.py).
+    CREATE TABLE IF NOT EXISTS whatsapp_nombres (
+        instancia TEXT NOT NULL,
+        jid TEXT NOT NULL,
+        nombre TEXT,
+        probado REAL NOT NULL,
+        PRIMARY KEY (instancia, jid)
+    );
+
     -- WhatsApp por Evolution (ver evolution_wa.py): la instancia de cada persona
     -- y el secreto que lleva su webhook (?clave=), que dice de quien es cada evento.
     CREATE TABLE IF NOT EXISTS evolution_instancias (

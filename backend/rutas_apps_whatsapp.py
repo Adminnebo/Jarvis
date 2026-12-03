@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import apps_whatsapp, evolution_wa, integraciones
+from . import apps_whatsapp, evolution_wa, integraciones, whatsapp_nombres
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ARCHIVO = 16 * 1024 * 1024   # el tope de WhatsApp para fotos; los documentos aguantan mas, pero basta
@@ -65,7 +65,7 @@ def chats(peticion: Request):
     if fallo:
         return fallo
     lista, fallo = _evolution(evolution_wa.chats, instancia, limite=200)
-    return fallo or {"chats": lista}
+    return fallo or {"chats": whatsapp_nombres.completar(instancia, lista)}
 
 
 @router.get("/api/apps/whatsapp/chats/{jid}/mensajes")

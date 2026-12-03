@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, basedatos, evolution_wa, integraciones, zernio
+from . import avisos, basedatos, evolution_wa, integraciones, whatsapp_nombres, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -606,6 +606,12 @@ def recibir_evolution(evento: dict, clave: str) -> str:
 
     resultado = "sin accion"
     for mensaje in datos if isinstance(datos, list) else [datos]:
+        clave_msj = mensaje.get("key") or {}
+        if not clave_msj.get("fromMe"):   # el nombre que el contacto se puso, para su chat
+            try:
+                whatsapp_nombres.aprender(instancia, str(clave_msj.get("remoteJid") or ""), mensaje.get("pushName"))
+            except Exception as error:  # noqa: BLE001 - un nombre nunca frena el aviso
+                print(f"  AVISO: no se guardo el nombre del chat: {error}")
         resultado = _mensaje_evolution(usuario_id, mensaje)
     return resultado
 
@@ -638,7 +644,7 @@ def _barrer_evolution(usuario_id: str, instancia: str, desde: float) -> None:
 
 def _chats_evolution(instancia: str, limite: int) -> list[dict]:
     try:
-        return evolution_wa.chats(instancia, limite)
+        return whatsapp_nombres.completar(instancia, evolution_wa.chats(instancia, limite))
     except evolution_wa.ErrorEvolution as error:
         raise ErrorChat(f"WhatsApp respondio con un error: {error}") from error
 
