@@ -9,12 +9,11 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.webkit.CookieManager;
+import android.util.Base64;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -22,8 +21,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.io.File;
+import java.io.FileOutputStream;
 
 /**
  * Notas de voz como en WhatsApp: suenan por el altavoz; al acercar el teléfono a la oreja
@@ -36,8 +35,12 @@ import java.util.Map;
  * Se reproduce siempre como voz de llamada (USAGE_VOICE_COMMUNICATION) y solo se cambia la
  * salida, así el audio no se corta al acercarlo. Cambiar la salida pide MODIFY_AUDIO_SETTINGS.
  *
+ * La página baja la nota con su sesión y la pasa en base64 ("datos"); aquí se guarda en la
+ * caché y se reproduce desde el archivo (bajarla desde aquí con la cookie se quedaba colgado
+ * sin llegar nunca al servidor).
+ *
  * Eventos: "progreso" {id, segundos, duracion} cada 250 ms, "fin" {id, motivo} (terminó,
- * pausa, error) y "salida" {id, auricular}.
+ * pausa, error), "salida" {id, auricular} y "paso" {id, paso} para el diagnóstico.
  */
 @CapacitorPlugin(name = "NotaVoz")
 public class NotaVozPlugin extends Plugin implements SensorEventListener {
@@ -75,15 +78,23 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
         return o;
     }
 
-    /** {id, url (absoluta), desde y duracion (segundos)}: si es la misma nota en pausa, sigue. */
+    private void paso(String id, String que) {
+        JSObject o = new JSObject();
+        o.put("id", id);
+        o.put("paso", que);
+        notifyListeners("paso", o);
+    }
+
+    /** {id, datos (base64), desde y duracion (segundos)}: si es la misma nota en pausa, sigue. */
     @PluginMethod
     public void reproducir(PluginCall call) {
         String id = call.getString("id");
-        String url = call.getString("url");
-        if (id == null || url == null) {
-            call.reject("falta id o url");
+        String datos = call.getString("datos");
+        if (id == null || datos == null) {
+            call.reject("falta id o datos");
             return;
         }
+        paso(id, "recibida " + datos.length());
         Double desde = call.getDouble("desde");
         Double duracion = call.getDouble("duracion");
         if (duracion != null && duracion > 0) duracionDada = duracion;
@@ -102,11 +113,14 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
             reproductor.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            Map<String, String> cabeceras = new HashMap<>();
-            String galletas = CookieManager.getInstance().getCookie(url);   // la sesión de Jarvis
-            if (galletas != null) cabeceras.put("Cookie", galletas);
-            reproductor.setDataSource(getContext(), Uri.parse(url), cabeceras);
+            File archivo = new File(getContext().getCacheDir(), "nota-voz.ogg");
+            try (FileOutputStream salida = new FileOutputStream(archivo)) {
+                salida.write(Base64.decode(datos, Base64.DEFAULT));
+            }
+            paso(id, "guardada " + archivo.length());
+            reproductor.setDataSource(archivo.getAbsolutePath());
             reproductor.setOnPreparedListener(mp -> {
+                paso(id, "preparada " + mp.getDuration());
                 listo = true;
                 if (desde != null && desde > 0) mp.seekTo((int) (desde * 1000));
                 empezar();
@@ -114,12 +128,14 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
             });
             reproductor.setOnCompletionListener(mp -> soltar("termino"));
             reproductor.setOnErrorListener((mp, que, extra) -> {
+                paso(id, "error " + que + "/" + extra);
                 if (!listo) call.reject("no se pudo reproducir (" + que + "/" + extra + ")");
                 soltar("error");
                 return true;
             });
             reproductor.prepareAsync();
         } catch (Exception e) {
+            paso(id, "excepcion " + e);
             soltar("error");
             call.reject("no se pudo reproducir: " + e.getMessage());
         }
