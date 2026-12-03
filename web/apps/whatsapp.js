@@ -374,8 +374,14 @@ let audioSonando = null;
 // la oreja pasan al auricular y la pantalla se apaga (una página web no puede elegir el
 // auricular). En el navegador, y con lo que no tiene url propia (blob: de una nota recién
 // grabada), el <audio> de siempre.
+// Esta vista corre en un iframe de estructura.js, y la app solo devuelve respuestas y eventos
+// al marco de arriba: con el Capacitor del iframe la llamada no volvia nunca. Mismo origen,
+// asi que se usa el de arriba.
 const notaNativa = (() => {
-  const C = window.Capacitor;
+  let C = window.Capacitor;
+  try {
+    if (window.top !== window && window.top.Capacitor) C = window.top.Capacitor;
+  } catch { /* otro origen: el propio */ }
   return C?.isNativePlatform?.() ? C.Plugins?.NotaVoz || null : null;
 })();
 const cajasNativas = new Map();   // id de la nota -> {alAvanzar, alTerminar}
@@ -396,14 +402,20 @@ function trazaNota(e, d = "") {
 
 if (notaNativa) {
   let avisoProgreso = false;
-  notaNativa.addListener("progreso", (e) => {
+  const oyentes = [];
+  const oir = (evento, fn) => oyentes.push(notaNativa.addListener(evento, fn));
+  oir("progreso", (e) => {
     if (!avisoProgreso) { avisoProgreso = true; trazaNota("progreso", `${e.segundos}/${e.duracion}`); }
     cajasNativas.get(e.id)?.alAvanzar(e.segundos, e.duracion);
   });
-  notaNativa.addListener("fin", (e) => { avisoProgreso = false; trazaNota("fin", e.motivo); cajasNativas.get(e.id)?.alTerminar(e.motivo); });
-  notaNativa.addListener("salida", (e) => trazaNota("salida", e.auricular ? "auricular" : "altavoz"));
-  notaNativa.addListener("paso", (e) => trazaNota("app", e.paso));
-  window.addEventListener("pagehide", () => notaNativa.detener());
+  oir("fin", (e) => { avisoProgreso = false; trazaNota("fin", e.motivo); cajasNativas.get(e.id)?.alTerminar(e.motivo); });
+  oir("salida", (e) => trazaNota("salida", e.auricular ? "auricular" : "altavoz"));
+  oir("paso", (e) => trazaNota("app", e.paso));
+  // Los oyentes viven en el marco de arriba: se quitan si este iframe se recarga.
+  window.addEventListener("pagehide", () => {
+    notaNativa.detener();
+    for (const o of oyentes) Promise.resolve(o).then((h) => h?.remove?.()).catch(() => {});
+  });
 }
 
 function prepararAudio(caja, m) {
