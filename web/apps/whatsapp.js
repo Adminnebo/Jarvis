@@ -379,9 +379,29 @@ const notaNativa = (() => {
   return C?.isNativePlatform?.() ? C.Plugins?.NotaVoz || null : null;
 })();
 const cajasNativas = new Map();   // id de la nota -> {alAvanzar, alTerminar}
+
+// Diagnostico de las notas en la app: cada paso va al log del servidor como
+// "[dialogo] ... traza: nota ..." (la misma ruta que la voz; no se guarda nada).
+const pasosNota = [];
+let t0Nota = 0, relojNota = null;
+function trazaNota(e, d = "") {
+  if (!t0Nota) t0Nota = performance.now();
+  pasosNota.push({ t: (performance.now() - t0Nota) / 1000, e: `nota ${e}`.slice(0, 40), d: String(d).slice(0, 80) });
+  clearTimeout(relojNota);
+  relojNota = setTimeout(() => {
+    fetch("/api/voz/traza", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pasos: pasosNota.splice(0) }) }).catch(() => {});
+  }, 1500);
+}
+
 if (notaNativa) {
-  notaNativa.addListener("progreso", (e) => cajasNativas.get(e.id)?.alAvanzar(e.segundos, e.duracion));
-  notaNativa.addListener("fin", (e) => cajasNativas.get(e.id)?.alTerminar(e.motivo));
+  let avisoProgreso = false;
+  notaNativa.addListener("progreso", (e) => {
+    if (!avisoProgreso) { avisoProgreso = true; trazaNota("progreso", `${e.segundos}/${e.duracion}`); }
+    cajasNativas.get(e.id)?.alAvanzar(e.segundos, e.duracion);
+  });
+  notaNativa.addListener("fin", (e) => { avisoProgreso = false; trazaNota("fin", e.motivo); cajasNativas.get(e.id)?.alTerminar(e.motivo); });
+  notaNativa.addListener("salida", (e) => trazaNota("salida", e.auricular ? "auricular" : "altavoz"));
   window.addEventListener("pagehide", () => notaNativa.detener());
 }
 
@@ -391,12 +411,17 @@ function prepararAudio(caja, m) {
   const dur = caja.querySelector(".audio-dur");
   const src = caja.dataset.src;
   if (notaNativa && src && !/^(blob|data):/.test(src)) return prepararAudioNativo(caja, m, boton, barra, dur, src);
+  boton.addEventListener("click", usarAudioNormal(caja, m, boton, barra, dur, src));
+}
+
+// El <audio> de siempre. Devuelve la funcion que reproduce o pausa (el boton la llama).
+function usarAudioNormal(caja, m, boton, barra, dur, src) {
   let sonido = null;
   // El archivo llega entero y sin poder saltar a una parte (sin Range): con Ogg el navegador
   // no sabe la duracion (Infinity) y la barra quedaba pegada al inicio. Respaldo: la que
   // trae el mensaje de WhatsApp.
   const total = () => (Number.isFinite(sonido?.duration) && sonido.duration > 0 ? sonido.duration : m.archivo?.segundos || 0);
-  boton.addEventListener("click", () => {
+  return () => {
     if (!sonido) {
       sonido = new Audio(src);
       sonido.addEventListener("timeupdate", () => {
@@ -414,13 +439,13 @@ function prepararAudio(caja, m) {
       audioSonando = sonido;
       sonido.play().catch(() => { dur.textContent = "No se pudo reproducir"; });
     } else sonido.pause();
-  });
+  };
 }
 
 function prepararAudioNativo(caja, m, boton, barra, dur, src) {
   const id = `nota-${m.id}`;
   const url = new URL(src, location.href).href;
-  let sonando = false, total = m.archivo?.segundos || 0, pedido = null;
+  let sonando = false, total = m.archivo?.segundos || 0, pedido = null, respaldo = null;
   cajasNativas.set(id, {
     alAvanzar(seg, durTotal) {
       sonando = true; boton.innerHTML = SVG.pausa;
@@ -429,23 +454,38 @@ function prepararAudioNativo(caja, m, boton, barra, dur, src) {
       dur.textContent = duracion(seg);
     },
     alTerminar(motivo) {
+      if (respaldo) return;
       sonando = false; boton.innerHTML = SVG.play;
       if (motivo !== "pausa") { barra.value = 0; dur.textContent = duracion(m.archivo?.segundos); }
       if (motivo === "error") dur.textContent = "No se pudo reproducir";
     },
   });
   boton.addEventListener("click", () => {
+    if (respaldo) { respaldo(); return; }
     if (sonando) { notaNativa.pausar(); return; }
     if (audioSonando) audioSonando.pause();
     const desde = pedido ?? (barra.value > 0 && total ? (barra.value / 100) * total : 0);
     pedido = null;
     boton.innerHTML = SVG.pausa;
-    notaNativa.reproducir({ id, url, desde, duracion: total }).catch(() => {
-      boton.innerHTML = SVG.play; dur.textContent = "No se pudo reproducir";
+    trazaNota("pide", `${m.archivo?.mime || "?"} ${Math.round(total)}s`);
+    let llamada;
+    try {
+      llamada = notaNativa.reproducir({ id, url, desde, duracion: total });
+    } catch (error) {
+      llamada = Promise.reject(error);
+    }
+    const colgado = new Promise((_, no) => setTimeout(() => no(new Error("sin respuesta en 8 s")), 8000));
+    Promise.race([llamada, colgado]).then(() => trazaNota("suena")).catch((error) => {
+      notaNativa.detener?.().catch?.(() => {});
+      // El reproductor de la app fallo: que la nota suene igual (por el altavoz) y quede anotado por que.
+      trazaNota("error nativo", error?.message || error);
+      sonando = false;
+      respaldo = usarAudioNormal(caja, m, boton, barra, dur, src);
+      respaldo();
     });
   });
   barra.addEventListener("input", () => {
-    if (!total) return;
+    if (!total || respaldo) return;
     const seg = (barra.value / 100) * total;
     dur.textContent = duracion(seg);
     if (sonando) notaNativa.ir({ segundos: seg }); else pedido = seg;
