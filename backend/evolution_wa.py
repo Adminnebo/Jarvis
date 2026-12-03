@@ -9,6 +9,7 @@ avisos ni de la base. Ver docs/superpowers/specs/2026-11-19-whatsapp-evolution-d
 
 import os
 import re
+import time
 from datetime import datetime
 from urllib.parse import quote
 
@@ -179,9 +180,36 @@ def _momento(valor) -> float:
 # Chats, mensajes y envio
 # --------------------------------------------------------------------------
 
+VIDA_CONTACTOS = 300
+_contactos: dict[str, tuple[float, dict]] = {}
+
+
+def nombres_de_contactos(instancia: str) -> dict:
+    """{jid: nombre} de los contactos que Evolution conoce (los @lid y los @s.whatsapp.net).
+
+    findChats solo trae el nombre si el ultimo mensaje fue del otro; aqui esta siempre.
+    Se guarda 5 min por instancia. Si Evolution falla, {} (los chats salen igual, sin nombre).
+    """
+    guardado = _contactos.get(instancia)
+    if guardado and time.time() - guardado[0] < VIDA_CONTACTOS:
+        return guardado[1]
+    try:
+        lista = _llamar("POST", f"/chat/findContacts/{_q(instancia)}", cuerpo={}) or []
+    except ErrorEvolution:
+        return {}
+    nombres = {}
+    for c in lista if isinstance(lista, list) else []:
+        jid, nombre = str(c.get("remoteJid") or ""), str(c.get("pushName") or "").strip()
+        if es_chat_personal(jid) and nombre and not re.fullmatch(r"[\d\s+()-]+", nombre):
+            nombres[jid] = nombre
+    _contactos[instancia] = (time.time(), nombres)
+    return nombres
+
+
 def chats(instancia: str, limite: int = 50) -> list[dict]:
     """Chats personales, el mas reciente primero, en una forma simple."""
     salida = []
+    contactos = nombres_de_contactos(instancia)
     for c in _llamar("POST", f"/chat/findChats/{_q(instancia)}", cuerpo={}) or []:
         jid = str(c.get("remoteJid") or "")
         if not es_chat_personal(jid):
@@ -189,10 +217,13 @@ def chats(instancia: str, limite: int = 50) -> list[dict]:
         ultimo = c.get("lastMessage") or {}
         clave = {"remoteJid": jid, **(ultimo.get("key") or {})}
         normalizado = normalizar_mensaje({**ultimo, "key": clave}) if ultimo else None
+        telefono = telefono_de(clave)
         salida.append({
             "id": jid,
-            "nombre": c.get("pushName") or (ultimo.get("pushName") if not (ultimo.get("key") or {}).get("fromMe") else None),
-            "telefono": telefono_de(clave),
+            "nombre": (c.get("pushName") or contactos.get(jid)
+                       or (contactos.get(f"{telefono}@s.whatsapp.net") if telefono else None)
+                       or (ultimo.get("pushName") if not (ultimo.get("key") or {}).get("fromMe") else None)),
+            "telefono": telefono,
             "ultimo": texto_de(ultimo.get("message")),
             "ultimo_id": (ultimo.get("key") or {}).get("id"),
             "ultimo_mio": bool((ultimo.get("key") or {}).get("fromMe")),

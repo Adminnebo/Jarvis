@@ -176,6 +176,14 @@ def test_buscar_y_leer(conectado, monkeypatch):
     assert "Pedro: y el pedido?" in texto and "Tu: va en camino" in texto
 
 
+def test_buscar_sin_tildes_y_por_palabras(conectado, monkeypatch):
+    chats = [{**CHATS[0], "id": "204@lid", "nombre": "Jh Tulio Cénen Nuñez", "telefono": "18098892024"}, CHATS[1]]
+    monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: chats)
+    for texto in ("Tulio", "tulio nunez", "NUÑEZ", "809 889 2024", "2024"):
+        assert "chat id 204@lid" in whatsapp_chats.buscar("u1", texto), texto
+    assert "No encontre" in whatsapp_chats.buscar("u1", "tulio perez")
+
+
 def test_responder_y_confirmar(conectado, monkeypatch):
     monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: CHATS)
     enviados = []

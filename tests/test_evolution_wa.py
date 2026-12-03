@@ -20,6 +20,7 @@ def api(monkeypatch):
 
     cliente = httpx.Client(transport=httpx.MockTransport(manejar))
     monkeypatch.setattr(evolution_wa, "_http", lambda: cliente)
+    monkeypatch.setattr(evolution_wa, "_contactos", {})
     return pedidos, respuestas
 
 
@@ -307,3 +308,36 @@ def test_asegurar_eventos(api):
     gancho = json.loads(pedidos[0].content)["webhook"]
     assert gancho["url"] == "https://j/w?clave=s" and gancho["enabled"] is True
     assert {"MESSAGES_UPDATE", "SEND_MESSAGE", "MESSAGES_UPSERT"} <= set(gancho["events"])
+
+
+def test_chats_toman_el_nombre_de_los_contactos(api):
+    """El ultimo mensaje fue mio: findChats no trae nombre, pero el contacto si (por @lid o por numero)."""
+    pedidos, respuestas = api
+    respuestas[("POST", "/chat/findContacts/jarvis-u1")] = (200, [
+        {"remoteJid": "204@lid", "pushName": "Jh Tulio Cénen Nuñez"},
+        {"remoteJid": "18096278739@s.whatsapp.net", "pushName": "Lucas Marte"},
+        {"remoteJid": "18090000000@s.whatsapp.net", "pushName": "18090000000"},
+        {"remoteJid": "1203@g.us", "pushName": "Grupo"},
+    ])
+    respuestas[("POST", "/chat/findChats/jarvis-u1")] = (200, [
+        {"remoteJid": "204@lid", "updatedAt": "2026-12-03T10:00:00.000Z",
+         "lastMessage": {"key": {"fromMe": True, "id": "m1"}, "message": {"conversation": "dale"}}},
+        {"remoteJid": "106@lid", "updatedAt": "2026-12-03T09:00:00.000Z",
+         "lastMessage": {"key": {"fromMe": True, "id": "m2", "remoteJidAlt": "18096278739@s.whatsapp.net"},
+                         "message": {"conversation": "ok"}}},
+        {"remoteJid": "18090000000@s.whatsapp.net", "updatedAt": "2026-12-03T08:00:00.000Z",
+         "lastMessage": {"key": {"fromMe": True, "id": "m3"}, "message": {"conversation": "hola"}}},
+    ])
+    tulio, lucas, sin_nombre = evolution_wa.chats("jarvis-u1")
+    assert tulio["nombre"] == "Jh Tulio Cénen Nuñez"
+    assert lucas["nombre"] == "Lucas Marte" and lucas["telefono"] == "18096278739"
+    assert sin_nombre["nombre"] is None   # un "nombre" que es el mismo numero no cuenta
+    evolution_wa.chats("jarvis-u1")
+    assert sum(p.url.path.startswith("/chat/findContacts") for p in pedidos) == 1   # guardados 5 min
+
+
+def test_chats_salen_aunque_fallen_los_contactos(api):
+    _, respuestas = api
+    respuestas[("POST", "/chat/findChats/jarvis-u1")] = (200, [
+        {"remoteJid": "18097778888@s.whatsapp.net", "pushName": "Pedro", "updatedAt": "2026-11-19T10:00:00.000Z"}])
+    assert [c["nombre"] for c in evolution_wa.chats("jarvis-u1")] == ["Pedro"]

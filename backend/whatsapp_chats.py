@@ -10,6 +10,7 @@ Ver docs/superpowers/specs/2026-11-09-integraciones-whatsapp-design.md.
 import os
 import re
 import threading
+import unicodedata
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -368,6 +369,22 @@ def _explicar(error: zernio.ErrorZernio) -> ErrorChat:
     return ErrorChat(f"WhatsApp respondio con un error: {texto}")
 
 
+def _plano(texto) -> str:
+    """Sin tildes ni mayusculas: "Nuñez" y "nunez" son lo mismo."""
+    return "".join(c for c in unicodedata.normalize("NFKD", str(texto or ""))
+                   if not unicodedata.combining(c)).casefold()
+
+
+def _coincide(buscado: str, nombre, ultimo, telefono) -> bool:
+    """Todas las palabras en el nombre ("tulio nunez" -> "Jh Tulio Cénen Nuñez"), el texto en el
+    ultimo mensaje, o 4+ digitos en el numero."""
+    palabras = _plano(buscado).split()
+    digitos = re.sub(r"\D", "", buscado)
+    return (bool(palabras) and all(p in _plano(nombre) for p in palabras)
+            or _plano(buscado).strip() in _plano(ultimo)
+            or (len(digitos) >= 4 and digitos in re.sub(r"\D", "", str(telefono or ""))))
+
+
 def buscar(usuario_id: str, texto: str = "") -> str:
     instancia = _instancia(usuario_id)
     if instancia:
@@ -377,13 +394,10 @@ def buscar(usuario_id: str, texto: str = "") -> str:
         chats, _ = zernio.conversaciones(cuenta, limite=100 if texto.strip() else 15)
     except zernio.ErrorZernio as error:
         raise _explicar(error) from error
-    buscado = texto.strip().casefold()
-    digitos = re.sub(r"\D", "", texto)
+    buscado = texto.strip()
     if buscado:
-        chats = [c for c in chats
-                 if buscado in str(c.get("participantName") or "").casefold()
-                 or buscado in str(c.get("lastMessage") or "").casefold()
-                 or (len(digitos) >= 4 and digitos in re.sub(r"\D", "", str(c.get("participantId") or "")))]
+        chats = [c for c in chats if _coincide(buscado, c.get("participantName"), c.get("lastMessage"),
+                                               c.get("participantId"))]
     if not chats:
         return f"No encontre chats con «{texto}»." if buscado else "No hay chats recientes."
     lineas = []
@@ -631,12 +645,9 @@ def _chats_evolution(instancia: str, limite: int) -> list[dict]:
 
 def _buscar_evolution(instancia: str, texto: str) -> str:
     chats = _chats_evolution(instancia, 100 if texto.strip() else 15)
-    buscado = texto.strip().casefold()
-    digitos = re.sub(r"\D", "", texto)
+    buscado = texto.strip()
     if buscado:
-        chats = [c for c in chats
-                 if buscado in str(c["nombre"] or "").casefold() or buscado in c["ultimo"].casefold()
-                 or (len(digitos) >= 4 and digitos in c["telefono"])]
+        chats = [c for c in chats if _coincide(buscado, c["nombre"], c["ultimo"], c["telefono"])]
     if not chats:
         return f"No encontre chats con «{texto}»." if buscado else "No hay chats recientes."
     lineas = []

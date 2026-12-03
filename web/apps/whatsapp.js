@@ -31,6 +31,7 @@ const numeroLegible = (jid) => {
   if (!String(jid).endsWith("@s.whatsapp.net") || !d) return "";
   return d.length === 11 && d.startsWith("1") ? `+1 ${d.slice(1, 4)}-${d.slice(4, 7)}-${d.slice(7)}` : `+${d}`;
 };
+const plano = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();   // "Nuñez" = "nunez"
 const nombreDe = (chat) => chat?.nombre || numeroLegible(chat?.id) || chat?.telefono && `+${chat.telefono}` || "Desconocido";
 
 function hora(segundos) {
@@ -125,10 +126,10 @@ function resumenDe(chat) {
 
 function pintarLista() {
   const lista = $("lista");
-  const filtro = estado.filtro.trim().toLowerCase();
+  const filtro = plano(estado.filtro.trim());
   const digitos = filtro.replace(/\D/g, "");
   const chats = estado.chats
-    .filter((c) => !filtro || nombreDe(c).toLowerCase().includes(filtro) || (c.ultimo || "").toLowerCase().includes(filtro)
+    .filter((c) => !filtro || plano(nombreDe(c)).includes(filtro) || plano(c.ultimo).includes(filtro)
       || (digitos.length >= 3 && (c.telefono || c.id).includes(digitos)))
     .sort((a, b) => (b.actualizado || 0) - (a.actualizado || 0));
   lista.innerHTML = "";
