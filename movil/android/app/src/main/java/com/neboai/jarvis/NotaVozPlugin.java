@@ -26,13 +26,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Notas de voz como en WhatsApp: suenan por el altavoz y, al acercar el teléfono a la oreja
- * (sensor de cercanía), pasan al auricular de llamadas y la pantalla se apaga.
+ * Notas de voz como en WhatsApp: suenan por el altavoz; al acercar el teléfono a la oreja
+ * (sensor de cercanía) la pantalla se pone negra y pasan al auricular de llamadas (un poco
+ * más atrás, para no perder lo que se dijo mientras se acercaba); al quitarlo de la oreja,
+ * la pantalla se prende y la nota se pausa.
  *
  * Una página web no puede elegir el auricular, por eso lo hace la app: web/apps/whatsapp.js
  * usa este plugin cuando corre dentro del APK y el <audio> de siempre en el navegador.
  * Se reproduce siempre como voz de llamada (USAGE_VOICE_COMMUNICATION) y solo se cambia la
- * salida, así el audio no se corta al acercar o alejar el teléfono.
+ * salida, así el audio no se corta al acercarlo. Cambiar la salida pide MODIFY_AUDIO_SETTINGS.
  *
  * Eventos: "progreso" {id, segundos, duracion} cada 250 ms, "fin" {id, motivo} (terminó,
  * pausa, error) y "salida" {id, auricular}.
@@ -45,6 +47,7 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
     private String actual;            // id de la nota que suena (o está en pausa)
     private boolean listo;
     private boolean auricular;
+    private double duracionDada;      // la que conoce la página, por si el archivo no la dice
     private int modoAntes = AudioManager.MODE_NORMAL;
     private PowerManager.WakeLock pantallaApagada;
 
@@ -53,8 +56,9 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
         public void run() {
             if (reproductor != null && listo) {
                 JSObject o = base();
+                int total = reproductor.getDuration();
                 o.put("segundos", reproductor.getCurrentPosition() / 1000.0);
-                o.put("duracion", reproductor.getDuration() / 1000.0);
+                o.put("duracion", total > 0 ? total / 1000.0 : duracionDada);
                 notifyListeners("progreso", o);
                 if (reproductor.isPlaying()) hilo.postDelayed(this, 250);
             }
@@ -71,7 +75,7 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
         return o;
     }
 
-    /** {id, url (absoluta), desde (segundos)}: si es la misma nota en pausa, sigue. */
+    /** {id, url (absoluta), desde y duracion (segundos)}: si es la misma nota en pausa, sigue. */
     @PluginMethod
     public void reproducir(PluginCall call) {
         String id = call.getString("id");
@@ -81,6 +85,8 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
             return;
         }
         Double desde = call.getDouble("desde");
+        Double duracion = call.getDouble("duracion");
+        if (duracion != null && duracion > 0) duracionDada = duracion;
         if (id.equals(actual) && reproductor != null && listo) {
             if (desde != null) reproductor.seekTo((int) (desde * 1000));
             empezar();
@@ -88,6 +94,7 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
             return;
         }
         soltar("cambio");
+        if (duracion == null || duracion <= 0) duracionDada = 0;
         actual = id;
         listo = false;
         try {
@@ -224,10 +231,21 @@ public class NotaVozPlugin extends Plugin implements SensorEventListener {
 
     @Override
     public void onSensorChanged(SensorEvent e) {
+        if (reproductor == null || !listo) return;
         boolean cerca = e.values[0] < Math.min(5f, e.sensor.getMaximumRange());
-        if (cerca != auricular && reproductor != null) {
-            auricular = cerca;
-            salida(cerca);
+        if (cerca == auricular) return;
+        auricular = cerca;
+        if (cerca) {
+            // En la oreja: pantalla negra, auricular y un segundo atrás (como WhatsApp).
+            reproductor.seekTo(Math.max(0, reproductor.getCurrentPosition() - 1000));
+            salida(true);
+        } else if (reproductor.isPlaying()) {
+            // Se quitó de la oreja: se prende la pantalla y la nota se pausa.
+            reproductor.pause();
+            quieto();
+            JSObject o = base();
+            o.put("motivo", "pausa");
+            notifyListeners("fin", o);
         }
     }
 

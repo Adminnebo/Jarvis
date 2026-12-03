@@ -9,7 +9,7 @@ a la oreja.
 - `NotaVozPlugin.java`: el puente `NotaVoz` (`reproducir`, `pausar`, `ir`,
   `detener`; eventos `progreso`, `fin`, `salida`) que usa `web/apps/whatsapp.js`
   dentro de la app. Reproduce como voz de llamada y, con el sensor de cercanía,
-  cambia entre altavoz y auricular y apaga la pantalla (como WhatsApp). En el
+  al acercarlo a la oreja pone la pantalla negra y pasa al auricular; al quitarlo prende la pantalla y pausa (como WhatsApp). En el
   navegador no se puede: ahí sigue el `<audio>` de siempre, por el altavoz.
 
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
