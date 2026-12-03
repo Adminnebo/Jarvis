@@ -2,7 +2,15 @@
 
 App de Capacitor que abre el Jarvis de siempre (`server.url` =
 `https://asistente.neboaiconsulting.com`, la sesión es la misma cookie) y suma
-una sola cosa nativa: **grabar reuniones presenciales con la pantalla apagada**.
+dos cosas nativas: **grabar reuniones presenciales con la pantalla apagada** y
+**escuchar las notas de voz de WhatsApp por el auricular** al acercar el teléfono
+a la oreja.
+
+- `NotaVozPlugin.java`: el puente `NotaVoz` (`reproducir`, `pausar`, `ir`,
+  `detener`; eventos `progreso`, `fin`, `salida`) que usa `web/apps/whatsapp.js`
+  dentro de la app. Reproduce como voz de llamada y, con el sensor de cercanía,
+  cambia entre altavoz y auricular y apaga la pantalla (como WhatsApp). En el
+  navegador no se puede: ahí sigue el `<audio>` de siempre, por el altavoz.
 
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con

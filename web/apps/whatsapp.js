@@ -369,14 +369,32 @@ function filaDe(m, primera) {
 }
 
 let audioSonando = null;
+
+// En el APK de Android las notas suenan con el plugin nativo NotaVoz: al acercar el teléfono a
+// la oreja pasan al auricular y la pantalla se apaga (una página web no puede elegir el
+// auricular). En el navegador, y con lo que no tiene url propia (blob: de una nota recién
+// grabada), el <audio> de siempre.
+const notaNativa = (() => {
+  const C = window.Capacitor;
+  return C?.isNativePlatform?.() ? C.Plugins?.NotaVoz || null : null;
+})();
+const cajasNativas = new Map();   // id de la nota -> {alAvanzar, alTerminar}
+if (notaNativa) {
+  notaNativa.addListener("progreso", (e) => cajasNativas.get(e.id)?.alAvanzar(e.segundos, e.duracion));
+  notaNativa.addListener("fin", (e) => cajasNativas.get(e.id)?.alTerminar(e.motivo));
+  window.addEventListener("pagehide", () => notaNativa.detener());
+}
+
 function prepararAudio(caja, m) {
   const boton = caja.querySelector(".audio-boton");
   const barra = caja.querySelector("input");
   const dur = caja.querySelector(".audio-dur");
+  const src = caja.dataset.src;
+  if (notaNativa && src && !/^(blob|data):/.test(src)) return prepararAudioNativo(caja, m, boton, barra, dur, src);
   let sonido = null;
   boton.addEventListener("click", () => {
     if (!sonido) {
-      sonido = new Audio(caja.dataset.src);
+      sonido = new Audio(src);
       sonido.addEventListener("timeupdate", () => {
         if (sonido.duration) barra.value = (sonido.currentTime / sonido.duration) * 100;
         dur.textContent = duracion(sonido.currentTime);
@@ -388,9 +406,44 @@ function prepararAudio(caja, m) {
     }
     if (sonido.paused) {
       if (audioSonando && audioSonando !== sonido) audioSonando.pause();
+      notaNativa?.detener();
       audioSonando = sonido;
       sonido.play().catch(() => { dur.textContent = "No se pudo reproducir"; });
     } else sonido.pause();
+  });
+}
+
+function prepararAudioNativo(caja, m, boton, barra, dur, src) {
+  const id = `nota-${m.id}`;
+  const url = new URL(src, location.href).href;
+  let sonando = false, total = m.archivo?.segundos || 0, pedido = null;
+  cajasNativas.set(id, {
+    alAvanzar(seg, durTotal) {
+      sonando = true; boton.innerHTML = SVG.pausa;
+      if (durTotal) { total = durTotal; barra.value = (seg / durTotal) * 100; }
+      dur.textContent = duracion(seg);
+    },
+    alTerminar(motivo) {
+      sonando = false; boton.innerHTML = SVG.play;
+      if (motivo !== "pausa") { barra.value = 0; dur.textContent = duracion(m.archivo?.segundos); }
+      if (motivo === "error") dur.textContent = "No se pudo reproducir";
+    },
+  });
+  boton.addEventListener("click", () => {
+    if (sonando) { notaNativa.pausar(); return; }
+    if (audioSonando) audioSonando.pause();
+    const desde = pedido ?? (barra.value > 0 && total ? (barra.value / 100) * total : 0);
+    pedido = null;
+    boton.innerHTML = SVG.pausa;
+    notaNativa.reproducir({ id, url, desde }).catch(() => {
+      boton.innerHTML = SVG.play; dur.textContent = "No se pudo reproducir";
+    });
+  });
+  barra.addEventListener("input", () => {
+    if (!total) return;
+    const seg = (barra.value / 100) * total;
+    dur.textContent = duracion(seg);
+    if (sonando) notaNativa.ir({ segundos: seg }); else pedido = seg;
   });
 }
 
