@@ -402,6 +402,7 @@ if (notaNativa) {
   });
   notaNativa.addListener("fin", (e) => { avisoProgreso = false; trazaNota("fin", e.motivo); cajasNativas.get(e.id)?.alTerminar(e.motivo); });
   notaNativa.addListener("salida", (e) => trazaNota("salida", e.auricular ? "auricular" : "altavoz"));
+  notaNativa.addListener("paso", (e) => trazaNota("app", e.paso));
   window.addEventListener("pagehide", () => notaNativa.detener());
 }
 
@@ -437,14 +438,31 @@ function usarAudioNormal(caja, m, boton, barra, dur, src) {
       if (audioSonando && audioSonando !== sonido) audioSonando.pause();
       notaNativa?.detener();
       audioSonando = sonido;
-      sonido.play().catch(() => { dur.textContent = "No se pudo reproducir"; });
+      sonido.play().catch((error) => {
+        // Sin un toque reciente el navegador no deja sonar: el siguiente toque si puede.
+        trazaNota("audio normal no suena", error?.name || error);
+        dur.textContent = error?.name === "NotAllowedError" ? "Toca ▶ otra vez" : "No se pudo reproducir";
+      });
     } else sonido.pause();
   };
 }
 
+// La nota en base64 (sin "data:...,"), bajada con la sesion de la pagina, para la app.
+async function notaEnBase64(src) {
+  const r = await fetch(src);
+  if (!r.ok) throw new Error(`el servidor respondio ${r.status}`);
+  const blob = await r.blob();
+  return await new Promise((si, no) => {
+    const lector = new FileReader();
+    lector.onload = () => si(String(lector.result).split(",")[1] || "");
+    lector.onerror = () => no(lector.error);
+    lector.readAsDataURL(blob);
+  });
+}
+
 function prepararAudioNativo(caja, m, boton, barra, dur, src) {
   const id = `nota-${m.id}`;
-  const url = new URL(src, location.href).href;
+  let datos = null;
   let sonando = false, total = m.archivo?.segundos || 0, pedido = null, respaldo = null;
   cajasNativas.set(id, {
     alAvanzar(seg, durTotal) {
@@ -468,13 +486,12 @@ function prepararAudioNativo(caja, m, boton, barra, dur, src) {
     pedido = null;
     boton.innerHTML = SVG.pausa;
     trazaNota("pide", `${m.archivo?.mime || "?"} ${Math.round(total)}s`);
-    let llamada;
-    try {
-      llamada = notaNativa.reproducir({ id, url, desde, duracion: total });
-    } catch (error) {
-      llamada = Promise.reject(error);
-    }
-    const colgado = new Promise((_, no) => setTimeout(() => no(new Error("sin respuesta en 8 s")), 8000));
+    const llamada = (async () => {
+      datos ??= await notaEnBase64(src);
+      trazaNota("bajada", `${datos.length} b64`);
+      return notaNativa.reproducir({ id, datos, desde, duracion: total });
+    })();
+    const colgado = new Promise((_, no) => setTimeout(() => no(new Error("sin respuesta en 10 s")), 10000));
     Promise.race([llamada, colgado]).then(() => trazaNota("suena")).catch((error) => {
       notaNativa.detener?.().catch?.(() => {});
       // El reproductor de la app fallo: que la nota suene igual (por el altavoz) y quede anotado por que.
