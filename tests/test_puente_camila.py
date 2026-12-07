@@ -43,15 +43,22 @@ class Falla(Exception):
 @pytest.fixture
 def bases(monkeypatch):
     """Las dos bases simuladas. estado["gemelo"] / ["base"]: None (responde) o la excepcion."""
-    estado = {"gemelo": None, "base": None, "pedidas": []}
+    estado = {"gemelo": None, "base": None, "pedidas": [], "conteos": [],
+              "productos": {"gemelo": 13925, "base": 13925}, "filas": {"gemelo": 1, "base": 1},
+              "falla_conteo": None}
 
     def falsa(id_fuente, sql, limite=200, parametros=None, esperas=None):
         fuentes.validar_solo_lectura(sql)
-        estado["pedidas"].append({"fuente": id_fuente, "limite": limite, "esperas": esperas})
         cual = "gemelo" if id_fuente == GEMELO else "base"
+        if sql == puente_camila.CONTEO:
+            estado["conteos"].append(cual)
+            if cual == "gemelo" and estado["falla_conteo"] is not None:
+                raise estado["falla_conteo"]
+            return [{"n": estado["productos"][cual]}]
+        estado["pedidas"].append({"fuente": id_fuente, "limite": limite, "esperas": esperas})
         if estado[cual] is not None:
             raise estado[cual]
-        return [{"Codigo": "310047", "P1": Decimal("125.50"), "de": cual}]
+        return [{"Codigo": "310047", "P1": Decimal("125.50"), "de": cual}][:estado["filas"][cual]]
 
     monkeypatch.setattr(fuentes, "consultar", falsa)
     return estado
@@ -130,6 +137,53 @@ def test_si_el_gemelo_se_cae_responde_la_base_y_no_lo_vuelve_a_probar_un_rato(ba
     assert origen == "gemelo"
     cuentas = puente_camila.estado()["cuentas"]
     assert cuentas == {"gemelo": 1, "respaldo": 2, "fallos": 0}
+
+
+def test_gemelo_recargando_con_menos_productos_responde_la_base(bases, monkeypatch):
+    bases["productos"]["gemelo"] = 7411
+    filas, origen = puente_camila.consultar(GET_PRODUCTO)
+    assert origen == "respaldo" and filas[0]["de"] == "base"
+    assert [p["fuente"] for p in bases["pedidas"]] == [BASE], "ni se le pregunta al gemelo"
+    e = puente_camila.estado()
+    assert e["productos"] == {"gemelo": 7411, "base": 13925, "gemeloCompleto": False}
+    assert e["ultimoProblema"]["tipo"] == "Incompleto"
+
+    # El conteo se guarda COMPROBAR segundos: no se cuenta en cada consulta.
+    puente_camila.consultar(GET_PRODUCTO)
+    assert bases["conteos"] == ["base", "gemelo"]
+
+    # Termina la recarga: pasado COMPROBAR se cuenta otra vez y vuelve el gemelo.
+    bases["productos"]["gemelo"] = 13926
+    reloj = puente_camila.time.time() + puente_camila.COMPROBAR + 1
+    monkeypatch.setattr(puente_camila.time, "time", lambda: reloj)
+    _, origen = puente_camila.consultar(GET_PRODUCTO)
+    assert origen == "gemelo" and puente_camila.estado()["productos"]["gemeloCompleto"] is True
+    assert bases["conteos"] == ["base", "gemelo", "gemelo"], "la Base JH se cuenta cada VIDA_CONTEO_BASE"
+
+
+def test_unos_pocos_productos_de_diferencia_no_cuentan_como_recarga(bases):
+    bases["productos"]["gemelo"] = 13900
+    assert puente_camila.consultar(GET_PRODUCTO)[1] == "gemelo"
+
+
+def test_si_el_gemelo_no_trae_nada_pregunta_a_la_base(bases):
+    bases["filas"]["gemelo"] = 0
+    filas, origen = puente_camila.consultar(GET_PRODUCTO)
+    assert origen == "respaldo" and filas[0]["de"] == "base"
+    assert puente_camila.estado()["ultimoProblema"]["tipo"] == "SinFilas"
+
+
+def test_si_no_esta_en_ninguna_es_vacio_del_gemelo(bases):
+    bases["filas"] = {"gemelo": 0, "base": 0}
+    assert puente_camila.consultar(GET_PRODUCTO) == ([], "gemelo")
+    assert puente_camila.estado()["cuentas"] == {"gemelo": 1, "respaldo": 0, "fallos": 0}
+
+
+def test_si_el_conteo_del_gemelo_no_conecta_se_pausa(bases):
+    bases["falla_conteo"] = TimeoutError("timed out")
+    assert puente_camila.consultar(GET_PRODUCTO)[1] == "respaldo"
+    assert [p["fuente"] for p in bases["pedidas"]] == [BASE]
+    assert puente_camila.estado()["gemeloEnPausaSegundos"] > 0
 
 
 def test_una_columna_que_no_esta_en_el_gemelo_la_responde_la_base_sin_pausa(bases):
