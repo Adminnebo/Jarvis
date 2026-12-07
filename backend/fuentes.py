@@ -383,8 +383,11 @@ def soltar_conexion(id_fuente: str) -> None:
     esas se cierran cuando la devuelven.
     """
     with _candado_conexiones:
-        libres = _libres.pop(id_fuente, [])
-        _generacion[id_fuente] = _generacion.get(id_fuente, 0) + 1
+        # Tambien las de la misma fuente con otras esperas (consultar(..., esperas=...)).
+        claves = [c for c in list(_libres) if c == id_fuente or c.startswith(f"{id_fuente}#")]
+        libres = [conexion for c in claves for conexion in _libres.pop(c, [])]
+        for c in set(claves) | {id_fuente}:
+            _generacion[c] = _generacion.get(c, 0) + 1
     for conexion in libres:
         _cerrar(conexion)
 
@@ -465,8 +468,10 @@ def consultar_mssql(config: dict, sql: str, limite: int,
             user=config["usuario"],
             password=config.get("password", ""),
             database=config["base"],
-            timeout=30,
-            login_timeout=15,
+            # Por defecto 30 s por consulta y 15 s para entrar; quien necesita
+            # rendirse antes (el puente de Camila, que tiene respaldo) los baja.
+            timeout=int(config.get("espera_consulta") or 30),
+            login_timeout=int(config.get("espera_login") or 15),
             as_dict=True,
         )
         if (servidor, puerto) in _tds_viejo:
@@ -519,7 +524,12 @@ MOTORES = {
 }
 
 
-def consultar(id_fuente: str, sql: str, limite: int = 200, parametros: dict | None = None) -> list[dict]:
+def consultar(id_fuente: str, sql: str, limite: int = 200, parametros: dict | None = None,
+              esperas: tuple[int, int] | None = None) -> list[dict]:
+    """esperas = (segundos para entrar, segundos por consulta), solo en SQL Server.
+
+    Esas conexiones van aparte de las de siempre, para no mezclar esperas.
+    """
     fuente = obtener(id_fuente)
     if fuente is None:
         raise ValueError(f"No existe la fuente '{id_fuente}'.")
@@ -529,7 +539,11 @@ def consultar(id_fuente: str, sql: str, limite: int = 200, parametros: dict | No
     if fuente.get("solo_lectura", True):
         validar_solo_lectura(sql)
 
-    return MOTORES[fuente["tipo"]](fuente["config"], sql, limite, id_fuente, parametros=parametros)
+    config, clave_conexiones = fuente["config"], id_fuente
+    if esperas and fuente["tipo"] == "mssql":
+        config = {**config, "espera_login": esperas[0], "espera_consulta": esperas[1]}
+        clave_conexiones = f"{id_fuente}#{esperas[0]}-{esperas[1]}"
+    return MOTORES[fuente["tipo"]](config, sql, limite, clave_conexiones, parametros=parametros)
 
 
 def muestra_de_tabla(id_fuente: str, tabla: str, limite: int = 20) -> dict:

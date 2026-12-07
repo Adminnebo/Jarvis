@@ -57,7 +57,7 @@ def _en(codigos: list[str]) -> str:
 
 
 def _compras(codigos: list[str], desde: datetime) -> dict[str, tuple[list[datetime], list[float]]]:
-    filas = cotizaciones._consultar(
+    filas = cotizaciones._consultar_precios(
         "SELECT LTRIM(RTRIM(Codigo)) AS Codigo, Fecha, Costo FROM dbo.List_ComprasIA "
         f"WHERE Costo > 0 AND Fecha >= '{desde:%Y-%m-%d}'{_en(codigos)} ORDER BY Fecha",
         limite=MAX_LINEAS * 2,
@@ -73,7 +73,7 @@ def _compras(codigos: list[str], desde: datetime) -> dict[str, tuple[list[dateti
 
 
 def _catalogo(codigos: list[str]) -> dict[str, dict]:
-    filas = cotizaciones._consultar(
+    filas = cotizaciones._consultar_precios(
         "SELECT LTRIM(RTRIM(Codigo)) AS Codigo, Descripcion, costo FROM dbo.List_ProductosIA "
         f"WHERE 1 = 1{_en(codigos)}",
         limite=MAX_LINEAS,

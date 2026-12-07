@@ -3,7 +3,9 @@
 El detalle de las cotizaciones de JH (dCotizacionesWebIA) guarda el precio pero
 NO el costo (viene en 0). El costo de cada cotizacion se estima con la ultima
 COMPRA del producto antes de su fecha (List_ComprasIA, que esta en la misma base
-que el catalogo: el costo del catalogo es la ultima compra). Si no hubo compra
+que los productos: el costo del catalogo es la ultima compra). Productos y compras
+se leen de la fuente de precios (Nueva Data JH) y las cotizaciones de la del
+catalogo (Base JH): ver cotizaciones.fuente_precios. Si no hubo compra
 antes, se usa el costo actual del catalogo. Siempre es una aproximacion, y la
 respuesta lo dice.
 
@@ -42,7 +44,7 @@ def _producto(texto: str) -> dict:
     if not palabras:
         raise ErrorCotizacion(f"No encontre el producto '{texto}'.")
     filtro = " AND ".join(f"UPPER(Descripcion) LIKE '%{p}%'" for p in palabras)
-    filas = cotizaciones._consultar(f"SELECT TOP 8 *, LTRIM(RTRIM(Codigo)) AS CodigoLimpio "
+    filas = cotizaciones._consultar_precios(f"SELECT TOP 8 *, LTRIM(RTRIM(Codigo)) AS CodigoLimpio "
                        f"FROM dbo.List_ProductosIA WHERE {filtro}")
     if len(filas) == 1:
         return filas[0]
@@ -76,7 +78,7 @@ def _lineas(codigo: str, desde: str, hasta: str) -> list[dict]:
 
 
 def _compras(codigo: str) -> list[tuple[datetime, float]]:
-    filas = cotizaciones._consultar(
+    filas = cotizaciones._consultar_precios(
         f"SELECT Fecha, Costo FROM dbo.List_ComprasIA WHERE Codigo = '{codigo}' "
         "AND Costo > 0 ORDER BY Fecha",
         limite=MAX_FILAS,
@@ -91,7 +93,7 @@ def costos_a_la_fecha(codigos: list[str], dia: str) -> dict[str, float]:
     if not codigos or not FECHA.match(dia or ""):
         return {}
     lista = ", ".join(f"'{c}'" for c in codigos)
-    filas = cotizaciones._consultar(
+    filas = cotizaciones._consultar_precios(
         "SELECT Codigo, Costo FROM (SELECT LTRIM(RTRIM(Codigo)) AS Codigo, Costo, "
         "ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(Codigo)) ORDER BY Fecha DESC) AS n "
         f"FROM dbo.List_ComprasIA WHERE LTRIM(RTRIM(Codigo)) IN ({lista}) AND Costo > 0 "

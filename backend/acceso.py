@@ -448,6 +448,8 @@ LIBRES = (
     # El cruce por productos de Cotizaciones de JH, con la misma clave (puente_cotizaciones.py).
     "/api/puente/cotizaciones/ventas-productos",
     "/api/puente/cotizaciones/factura",
+    # Los bots de Camila (n8n de JH), con su propia clave (puente_camila.py).
+    "/api/puente/camila/consulta", "/api/puente/camila/estado",
 )
 
 

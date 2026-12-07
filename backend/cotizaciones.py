@@ -125,6 +125,30 @@ def _consultar(sql: str, limite: int = MAX_LINEAS) -> list[dict]:
     return fuentes.consultar(fuente_catalogo(), sql, limite=limite)
 
 
+def fuente_precios() -> str:
+    """Productos y compras: Nueva Data JH, que tiene precios, costos y compras al dia.
+
+    Las cotizaciones de Camila y los clientes siguen en la del catalogo (Base JH):
+    las cotizaciones solo estan alli. Sin JARVIS_FUENTE_PRECIOS, todo en la del catalogo.
+    """
+    return _env("JARVIS_FUENTE_PRECIOS") or fuente_catalogo()
+
+
+def _consultar_precios(sql: str, limite: int = MAX_LINEAS) -> list[dict]:
+    """Como _consultar, en la fuente de precios; si falla, la misma consulta en la del catalogo."""
+    from . import fuentes
+
+    principal, respaldo = fuente_precios(), fuente_catalogo()
+    if principal == respaldo:
+        return _consultar(sql, limite)
+    try:
+        # El gemelo entra en menos de 1 s: si no en 5, mejor ir a la Base JH.
+        return fuentes.consultar(principal, sql, limite=limite, esperas=(5, 30))
+    except Exception as error:  # noqa: BLE001 - cualquier falla pasa al respaldo
+        print(f"  Precios: la fuente {principal} fallo ({type(error).__name__}); se lee la del catalogo.")
+        return _consultar(sql, limite)
+
+
 def _texto(valor) -> str:
     return "" if valor is None else str(valor).strip()
 
@@ -133,7 +157,7 @@ def productos_del_catalogo(codigos: list[str]) -> dict[str, dict]:
     # Se traen todas las columnas porque el coste no siempre se llama igual
     # (coste, costo, Costo...) y hace falta para cotizar por encima de el.
     lista = ", ".join(f"'{c}'" for c in codigos)
-    filas = _consultar(
+    filas = _consultar_precios(
         "SELECT *, LTRIM(RTRIM(Codigo)) AS CodigoLimpio FROM dbo.List_ProductosIA "
         f"WHERE Codigo IN ({lista})"
     )
