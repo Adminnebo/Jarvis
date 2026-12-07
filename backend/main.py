@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -47,6 +48,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     evolution_wa,
     fotos,
     fuentes,
+    puente_camila,
     puente_cotizaciones,
     puente_reactivacion,
     gmail,
@@ -1203,6 +1205,54 @@ async def factura_para_cotizaciones(peticion: Request):
     except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
         print(f"  Puente de cotizaciones (factura): la consulta fallo: {type(error).__name__}: {error}")
         return JSONResponse(status_code=502, content={"error": "No se pudo leer Nueva Data JH."})
+
+
+def _clave_de_camila(peticion: Request) -> JSONResponse | None:
+    """404 si el puente de Camila no esta configurado, 401 si la clave no es la suya."""
+    if not puente_camila.configurado():
+        return JSONResponse(status_code=404, content={"error": "No encontrado."})
+    autorizacion = peticion.headers.get("authorization", "")
+    recibida = autorizacion[7:] if autorizacion.lower().startswith("bearer ") else None
+    if not puente_camila.clave_valida(recibida):
+        return JSONResponse(status_code=401, content={"error": "No autorizado."})
+    return None
+
+
+@app.post("/api/puente/camila/consulta")
+async def consulta_para_camila(peticion: Request):
+    """Una consulta de productos de Camila (n8n de JH) en Nueva Data JH, con la Base JH de respaldo.
+
+    Lo llama el n8n de Camila, que no llega a gemelo-kpi, con JARVIS_CAMILA_CLAVE en
+    Authorization: Bearer; sin la variable la ruta responde como si no existiera. Recibe
+    {"sql": "..."} (solo lecturas de las vistas de productos y clientes, ver
+    puente_camila.py) y devuelve las filas como lista, como el nodo de SQL Server.
+    La cabecera X-Origen dice de donde salieron: gemelo o respaldo.
+    """
+    rechazo = _clave_de_camila(peticion)
+    if rechazo:
+        return rechazo
+    try:
+        cuerpo = await peticion.json()
+    except ValueError:
+        cuerpo = None
+    sql = cuerpo.get("sql") if isinstance(cuerpo, dict) else None
+    try:
+        filas, origen = puente_camila.consultar(sql)
+    except (ValueError, puente_camila.ConsultaMala) as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
+        print(f"  Puente de Camila: ninguna base respondio: {type(error).__name__}")
+        return JSONResponse(status_code=502, content={"error": "No se pudo leer la base de productos de JH."})
+    return JSONResponse(content=jsonable_encoder(filas), headers={"X-Origen": origen})
+
+
+@app.get("/api/puente/camila/estado")
+def estado_del_puente_de_camila(peticion: Request):
+    """Cuantas consultas respondio el gemelo y cuantas el respaldo desde el ultimo arranque."""
+    rechazo = _clave_de_camila(peticion)
+    if rechazo:
+        return rechazo
+    return puente_camila.estado()
 
 
 @app.post("/api/consumo/voz")

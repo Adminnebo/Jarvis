@@ -28,7 +28,7 @@ def configurado(entorno_limpio, monkeypatch):
     monkeypatch.setattr(cotizaciones, "buscar_emitida",
                         lambda n: {"pdf_ruta": f"{n}.pdf", "cliente": "PRUEBA"} if n == "JV-00002" else None)
     # No hay cotizaciones de JH en estas pruebas: el numero pelado cae a JV.
-    monkeypatch.setattr(cotizaciones, "_consultar", lambda sql: [])
+    monkeypatch.setattr(cotizaciones, "_consultar", lambda sql, limite=None: [])
     monkeypatch.setattr(cotizaciones, "firmar", lambda ruta, s: f"https://firmado/{ruta}?t={s}")
 
     enviados = []

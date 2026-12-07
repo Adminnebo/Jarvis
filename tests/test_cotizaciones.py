@@ -930,3 +930,40 @@ def test_si_la_referencia_falla_la_cotizacion_sigue(emitidas, monkeypatch):
     monkeypatch.setattr(historial, "referencias", falla)
     texto = _buscar("3807")
     assert "Cotizacion 3807" in texto and "CONTRA LO COTIZADO" not in texto
+
+
+# --------------------------------------------------------------------------
+# Productos y compras de la fuente de precios (Nueva Data JH), con la del catalogo de respaldo
+# --------------------------------------------------------------------------
+
+def test_sin_fuente_de_precios_todo_va_a_la_del_catalogo(monkeypatch):
+    monkeypatch.setenv("JARVIS_FUENTE_CATALOGO", "base")
+    monkeypatch.delenv("JARVIS_FUENTE_PRECIOS", raising=False)
+    pedidas = []
+    monkeypatch.setattr(cotizaciones, "_consultar", lambda sql, limite=60: pedidas.append(sql) or [])
+    assert cotizaciones.fuente_precios() == "base"
+    cotizaciones._consultar_precios("SELECT 1 FROM dbo.List_ProductosIA")
+    assert pedidas == ["SELECT 1 FROM dbo.List_ProductosIA"]
+
+
+def test_productos_del_gemelo_y_si_falla_de_la_base(monkeypatch):
+    from backend import fuentes
+
+    monkeypatch.setenv("JARVIS_FUENTE_CATALOGO", "base")
+    monkeypatch.setenv("JARVIS_FUENTE_PRECIOS", "gemelo")
+    al_catalogo, al_gemelo = [], []
+    monkeypatch.setattr(cotizaciones, "_consultar", lambda sql, limite=60: al_catalogo.append(sql) or [{"de": "base"}])
+    caido = {"si": False}
+
+    def gemelo(id_fuente, sql, limite=200, parametros=None, esperas=None):
+        al_gemelo.append((id_fuente, esperas))
+        if caido["si"]:
+            raise TimeoutError("timed out")
+        return [{"de": "gemelo"}]
+
+    monkeypatch.setattr(fuentes, "consultar", gemelo)
+    assert cotizaciones._consultar_precios("SELECT 1 FROM dbo.List_ProductosIA") == [{"de": "gemelo"}]
+    assert al_gemelo == [("gemelo", (5, 30))] and al_catalogo == []
+    caido["si"] = True
+    assert cotizaciones._consultar_precios("SELECT 1 FROM dbo.List_ProductosIA") == [{"de": "base"}]
+    assert al_catalogo == ["SELECT 1 FROM dbo.List_ProductosIA"]
