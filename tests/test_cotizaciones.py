@@ -956,6 +956,10 @@ def test_productos_del_gemelo_y_si_falla_de_la_base(monkeypatch):
 
     from backend import puente_camila
 
+    from backend import copia_camila
+
+    monkeypatch.setattr(copia_camila, "renovar_si_toca", lambda *a: None)
+    monkeypatch.setattr(copia_camila, "en_ventana", lambda ahora=None: False)
     puente_camila.reiniciar()
     monkeypatch.setattr(cotizaciones, "_consultar",
                         lambda sql, limite=60: [{"n": 13925}] if sql == puente_camila.CONTEO

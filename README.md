@@ -649,6 +649,7 @@ disponible para reintentar (con otro número).
 | `JARVIS_FUENTE_PRECIOS` | Opcional. Id de la fuente de productos y compras (Nueva Data JH, `89e5caf5`); si falla se lee la del catálogo. Sin ella, todo sale de la del catálogo |
 | `JARVIS_CAMILA_CLAVE` | Opcional. Clave Bearer del n8n de Camila para `/api/puente/camila/consulta` (consultas de productos en Nueva Data JH, con la Base JH de respaldo; ver `backend/puente_camila.py`). Sin ella la ruta no existe |
 | `JARVIS_CAMILA_FUENTE` / `JARVIS_CAMILA_RESPALDO` | Opcionales. Por defecto `89e5caf5` (Nueva Data JH) y `656ef47a` (Base JH) |
+| `JARVIS_CAMILA_VENTANA` | Opcional. Minutos de cada hora en que los productos salen de la copia propia del catálogo (`backend/copia_camila.py`, en `copia_catalogo_camila.db` de la carpeta de datos) porque Nueva Data JH se está recargando. Por defecto `10-20`; `no` la apaga. La copia también contesta si el gemelo está incompleto o caído, y se renueva sola cada 15 min fuera de esa franja |
 | `JARVIS_BUCKET_COTIZACIONES` | `jarvis_cotizaciones` |
 | `JARVIS_PDF_KEY` | Clave `x-api-key` del servicio PDF de JH (`pdfjh`), el valor de `CLAVES=jh:…` |
 | `JARVIS_PDF_URL` | Opcional. Endpoint del servicio; por defecto `https://pdfjh.neboaiconsulting.com/v1/pdf/convert/from/html` |

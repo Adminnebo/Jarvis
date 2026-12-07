@@ -21,3 +21,6 @@ tzdata>=2024.1
 
 # El QR de la sala de una reunión presencial (rutas_salas.py), en SVG y sin dependencias.
 segno==1.6.6
+
+# Traduce las consultas de Camila (SQL Server) a SQLite para la copia del catalogo (copia_camila.py).
+sqlglot==27.29.0
