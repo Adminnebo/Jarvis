@@ -182,11 +182,11 @@ def validar(sql) -> str:
 # --------------------------------------------------------------------------
 # El gemelo se recarga de vez en cuando y mientras tanto la vista tiene MENOS productos,
 # sin dar error (2026-12-07 se vio pasar de 13.926 a 7.411). Por eso, ademas de las caidas:
-# - cada COMPROBAR segundos se cuentan sus productos; si tiene menos que MINIMO de los de la
+# - cada COMPROBAR segundos se cuentan sus productos (0,3 s la consulta); si tiene menos que MINIMO de los de la
 #   Base JH, se trata como caido (se usa la Base JH) hasta que vuelva a estar completo;
 # - si una consulta no trae nada en el gemelo, se repite en la Base JH (un producto que falte
 #   por la recarga no se pierde; si de verdad no existe, tampoco esta alli).
-COMPROBAR = 30
+COMPROBAR = 10
 MINIMO = 0.995
 CONTEO = "SELECT COUNT(*) AS n FROM dbo.List_ProductosIA"
 VIDA_CONTEO_BASE = 900
