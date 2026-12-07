@@ -180,10 +180,22 @@ def validar(sql) -> str:
 # --------------------------------------------------------------------------
 # Correr con respaldo
 # --------------------------------------------------------------------------
+# El gemelo se recarga de vez en cuando y mientras tanto la vista tiene MENOS productos,
+# sin dar error (2026-12-07 se vio pasar de 13.926 a 7.411). Por eso, ademas de las caidas:
+# - cada COMPROBAR segundos se cuentan sus productos; si tiene menos que MINIMO de los de la
+#   Base JH, se trata como caido (se usa la Base JH) hasta que vuelva a estar completo;
+# - si una consulta no trae nada en el gemelo, se repite en la Base JH (un producto que falte
+#   por la recarga no se pierde; si de verdad no existe, tampoco esta alli).
+COMPROBAR = 30
+MINIMO = 0.995
+CONTEO = "SELECT COUNT(*) AS n FROM dbo.List_ProductosIA"
+VIDA_CONTEO_BASE = 900
+
 _candado = threading.Lock()
 _gemelo_caido_hasta = 0.0
 _cuentas = {"gemelo": 0, "respaldo": 0, "fallos": 0}
 _ultimo_problema: dict = {}
+_completo = {"cuando": 0.0, "ok": True, "gemelo": None, "base": None, "base_cuando": 0.0}
 
 
 def _es_de_conexion(error: Exception) -> bool:
@@ -209,6 +221,8 @@ def estado() -> dict:
     with _candado:
         caido = max(0, round(_gemelo_caido_hasta - time.time()))
         return {"cuentas": dict(_cuentas), "gemeloEnPausaSegundos": caido,
+                "productos": {"gemelo": _completo["gemelo"], "base": _completo["base"],
+                              "gemeloCompleto": _completo["ok"]},
                 "ultimoProblema": dict(_ultimo_problema) or None}
 
 
@@ -223,31 +237,67 @@ class ConsultaMala(Exception):
     """La consulta fallo en las dos bases por como esta escrita: se le dice a quien la mando."""
 
 
-def consultar(sql: str) -> tuple[list[dict], str]:
-    """(filas, 'gemelo' | 'respaldo'). ConsultaMala o la excepcion del respaldo si fallan las dos."""
+def _pausar(problema: dict) -> None:
     global _gemelo_caido_hasta
-    sql = validar(sql)
+    with _candado:
+        _gemelo_caido_hasta = time.time() + PAUSA
+        _ultimo_problema.clear()
+        _ultimo_problema.update(problema, cuando=time.time())
+
+
+def _gemelo_completo(principal: str, leer_respaldo) -> bool:
+    """Cuenta los productos de las dos bases (como mucho cada COMPROBAR s). Lanza si el gemelo no responde."""
+    ahora = time.time()
+    with _candado:
+        if ahora - _completo["cuando"] < COMPROBAR:
+            return _completo["ok"]
+    base = _completo["base"]
+    if base is None or ahora - _completo["base_cuando"] > VIDA_CONTEO_BASE:
+        try:
+            base = int(leer_respaldo(CONTEO, 1)[0]["n"])
+            _completo["base_cuando"] = ahora
+        except Exception:  # noqa: BLE001 - sin la Base JH no hay contra que comparar
+            base = _completo["base"]
+    gemelo = int(fuentes.consultar(principal, CONTEO, 1, esperas=ESPERAS)[0]["n"])
+    ok = base is None or gemelo >= base * MINIMO
+    with _candado:
+        antes = _completo["ok"]
+        _completo.update(cuando=ahora, ok=ok, gemelo=gemelo, base=base)
+    if ok != antes:
+        print(f"  Puente de Camila: el gemelo tiene {gemelo} productos y la Base JH {base}: "
+              + ("completo otra vez, se vuelve a usar." if ok else "incompleto (recargando?), se usa la Base JH."))
+    return ok
+
+
+def leer(sql: str, limite: int, principal: str, leer_respaldo) -> tuple[list[dict], str]:
+    """(filas, 'gemelo' | 'respaldo'): primero el gemelo y, si esta caido, incompleto, falla o
+    no trae nada, leer_respaldo(sql, limite). Lo usan este puente y los precios de Jarvis."""
     problema = None
     if time.time() >= _gemelo_caido_hasta:
         inicio = time.time()
         try:
-            filas = fuentes.consultar(fuente(), sql, LIMITE, esperas=ESPERAS)
+            if not _gemelo_completo(principal, leer_respaldo):
+                problema = {"donde": "gemelo", "tipo": "Incompleto", "conexion": False,
+                            "detalle": f"{_completo['gemelo']} productos contra {_completo['base']} de la Base JH"}
+            else:
+                filas = fuentes.consultar(principal, sql, limite, esperas=ESPERAS)
+                if filas:
+                    _anotar("gemelo")
+                    return filas, "gemelo"
+                problema = {"donde": "gemelo", "tipo": "SinFilas", "conexion": False,
+                            "detalle": "el gemelo no trajo nada; se pregunta a la Base JH"}
         except Exception as error:  # noqa: BLE001 - cualquier falla pasa al respaldo
             de_conexion = _es_de_conexion(error)
-            if de_conexion:
-                with _candado:
-                    _gemelo_caido_hasta = time.time() + PAUSA
             problema = {"donde": "gemelo", "tipo": type(error).__name__,
                         "conexion": de_conexion, "detalle": _detalle(error)}
+            if de_conexion:
+                _pausar(problema)
             print(f"  Puente de Camila: el gemelo fallo en {time.time() - inicio:.1f} s "
                   f"({type(error).__name__}: {_detalle(error)}); va la Base JH"
                   + (f" y no se prueba el gemelo por {PAUSA} s." if de_conexion else "."))
-        else:
-            _anotar("gemelo")
-            return filas, "gemelo"
 
     try:
-        filas = fuentes.consultar(respaldo(), sql, LIMITE)
+        filas = leer_respaldo(sql, limite)
     except Exception as error:  # noqa: BLE001
         _anotar("fallos", {"donde": "respaldo", "tipo": type(error).__name__,
                            "conexion": _es_de_conexion(error), "detalle": _detalle(error)})
@@ -255,15 +305,25 @@ def consultar(sql: str) -> tuple[list[dict], str]:
         if not _es_de_conexion(error):
             raise ConsultaMala(_detalle(error)) from error
         raise
+    if problema and problema["tipo"] == "SinFilas" and not filas:
+        _anotar("gemelo")   # tampoco esta en la Base JH: la respuesta del gemelo era la buena
+        return filas, "gemelo"
     _anotar("respaldo", problema)
     return filas, "respaldo"
 
 
+def consultar(sql: str) -> tuple[list[dict], str]:
+    """(filas, 'gemelo' | 'respaldo'). ConsultaMala o la excepcion del respaldo si fallan las dos."""
+    sql = validar(sql)
+    return leer(sql, LIMITE, fuente(), lambda s, l: fuentes.consultar(respaldo(), s, l))
+
+
 def reiniciar() -> None:
-    """Para las pruebas: sin pausa ni cuentas."""
+    """Para las pruebas: sin pausa, sin cuentas y sin conteos guardados."""
     global _gemelo_caido_hasta
     with _candado:
         _gemelo_caido_hasta = 0.0
         for k in _cuentas:
             _cuentas[k] = 0
         _ultimo_problema.clear()
+        _completo.update(cuando=0.0, ok=True, gemelo=None, base=None, base_cuando=0.0)

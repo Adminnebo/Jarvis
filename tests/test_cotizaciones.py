@@ -952,18 +952,25 @@ def test_productos_del_gemelo_y_si_falla_de_la_base(monkeypatch):
     monkeypatch.setenv("JARVIS_FUENTE_CATALOGO", "base")
     monkeypatch.setenv("JARVIS_FUENTE_PRECIOS", "gemelo")
     al_catalogo, al_gemelo = [], []
-    monkeypatch.setattr(cotizaciones, "_consultar", lambda sql, limite=60: al_catalogo.append(sql) or [{"de": "base"}])
     caido = {"si": False}
+
+    from backend import puente_camila
+
+    puente_camila.reiniciar()
+    monkeypatch.setattr(cotizaciones, "_consultar",
+                        lambda sql, limite=60: [{"n": 13925}] if sql == puente_camila.CONTEO
+                        else al_catalogo.append(sql) or [{"de": "base"}])
 
     def gemelo(id_fuente, sql, limite=200, parametros=None, esperas=None):
         al_gemelo.append((id_fuente, esperas))
         if caido["si"]:
             raise TimeoutError("timed out")
-        return [{"de": "gemelo"}]
+        return [{"n": 13925}] if sql == puente_camila.CONTEO else [{"de": "gemelo"}]
 
     monkeypatch.setattr(fuentes, "consultar", gemelo)
     assert cotizaciones._consultar_precios("SELECT 1 FROM dbo.List_ProductosIA") == [{"de": "gemelo"}]
-    assert al_gemelo == [("gemelo", (5, 30))] and al_catalogo == []
+    assert al_gemelo == [("gemelo", puente_camila.ESPERAS)] * 2 and al_catalogo == []
+    puente_camila.reiniciar()
     caido["si"] = True
     assert cotizaciones._consultar_precios("SELECT 1 FROM dbo.List_ProductosIA") == [{"de": "base"}]
     assert al_catalogo == ["SELECT 1 FROM dbo.List_ProductosIA"]

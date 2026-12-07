@@ -135,18 +135,16 @@ def fuente_precios() -> str:
 
 
 def _consultar_precios(sql: str, limite: int = MAX_LINEAS) -> list[dict]:
-    """Como _consultar, en la fuente de precios; si falla, la misma consulta en la del catalogo."""
-    from . import fuentes
+    """Como _consultar, en la fuente de precios; si no sirve, la misma consulta en la del catalogo."""
+    from . import puente_camila
 
-    principal, respaldo = fuente_precios(), fuente_catalogo()
-    if principal == respaldo:
+    principal = fuente_precios()
+    if principal == fuente_catalogo():
         return _consultar(sql, limite)
-    try:
-        # El gemelo entra en menos de 1 s: si no en 5, mejor ir a la Base JH.
-        return fuentes.consultar(principal, sql, limite=limite, esperas=(5, 30))
-    except Exception as error:  # noqa: BLE001 - cualquier falla pasa al respaldo
-        print(f"  Precios: la fuente {principal} fallo ({type(error).__name__}); se lee la del catalogo.")
-        return _consultar(sql, limite)
+    # Las mismas reglas que el puente de Camila: si el gemelo esta caido, recargando
+    # (menos productos que la Base JH), falla o no trae nada, responde la del catalogo.
+    filas, _ = puente_camila.leer(sql, limite, principal, _consultar)
+    return filas
 
 
 def _texto(valor) -> str:
