@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from . import fuentes
+from . import copia_camila, fuentes
 
 CLAVE = "JARVIS_CAMILA_CLAVE"
 FUENTE = "JARVIS_CAMILA_FUENTE"
@@ -193,7 +193,7 @@ VIDA_CONTEO_BASE = 900
 
 _candado = threading.Lock()
 _gemelo_caido_hasta = 0.0
-_cuentas = {"gemelo": 0, "respaldo": 0, "fallos": 0}
+_cuentas = {"gemelo": 0, "copia": 0, "respaldo": 0, "fallos": 0}
 _ultimo_problema: dict = {}
 _completo = {"cuando": 0.0, "ok": True, "gemelo": None, "base": None, "base_cuando": 0.0}
 
@@ -223,6 +223,7 @@ def estado() -> dict:
         return {"cuentas": dict(_cuentas), "gemeloEnPausaSegundos": caido,
                 "productos": {"gemelo": _completo["gemelo"], "base": _completo["base"],
                               "gemeloCompleto": _completo["ok"]},
+                "copia": copia_camila.estado(),
                 "ultimoProblema": dict(_ultimo_problema) or None}
 
 
@@ -269,18 +270,55 @@ def _gemelo_completo(principal: str, leer_respaldo) -> bool:
     return ok
 
 
+def solo_productos(sql: str) -> bool:
+    """True si la consulta lee solo la vista de productos (lo unico que tiene la copia)."""
+    limpia = _sin_textos(sql)
+    propias = _ctes(limpia)
+    leidas = {p[-1] for p in tablas_de(limpia) if p != ["()"] and not (len(p) == 1 and p[0] in propias)}
+    return leidas <= {"list_productosia"}
+
+
+def _de_la_copia(sql: str, limite: int, motivo: str):
+    """Las filas de la copia, o None si no sirve (vieja, otra tabla, sin traduccion o vacia)."""
+    if not (copia_camila.vigente() and solo_productos(sql)):
+        return None
+    try:
+        filas = copia_camila.consultar(sql, limite)
+    except Exception as error:  # noqa: BLE001 - a la Base JH
+        # Va en estado()["copia"]["ultimoError"]: el problema del gemelo no se pisa.
+        copia_camila.anotar_error(f"{motivo}: {type(error).__name__}: {str(error)[:250]}")
+        return None
+    return filas or None
+
+
 def leer(sql: str, limite: int, principal: str, leer_respaldo) -> tuple[list[dict], str]:
-    """(filas, 'gemelo' | 'respaldo'): primero el gemelo y, si esta caido, incompleto, falla o
-    no trae nada, leer_respaldo(sql, limite). Lo usan este puente y los precios de Jarvis."""
+    """(filas, 'gemelo' | 'copia' | 'respaldo').
+
+    Primero el gemelo. En la franja de su recarga (copia_camila.en_ventana) o si esta
+    incompleto o caido, la copia del catalogo. Si nada de eso sirve, falla o no trae
+    nada, leer_respaldo(sql, limite). Lo usan este puente y los precios de Jarvis.
+    """
     problema = None
-    if time.time() >= _gemelo_caido_hasta:
+    # En la franja de la recarga contesta la copia. Si no puede (no es de productos, no hay
+    # copia, no se traduce o no trae nada), se sigue como siempre: gemelo y despues Base JH.
+    copia_probada = copia_camila.en_ventana()
+    if copia_probada:
+        filas = _de_la_copia(sql, limite, "franja de la recarga")
+        if filas is not None:
+            _anotar("copia")
+            return filas, "copia"
+    motivo_copia = "gemelo en pausa" if time.time() < _gemelo_caido_hasta else None
+    if motivo_copia is None:
         inicio = time.time()
         try:
             if not _gemelo_completo(principal, leer_respaldo):
+                motivo_copia = "gemelo incompleto"
                 problema = {"donde": "gemelo", "tipo": "Incompleto", "conexion": False,
                             "detalle": f"{_completo['gemelo']} productos contra {_completo['base']} de la Base JH"}
             else:
                 filas = fuentes.consultar(principal, sql, limite, esperas=ESPERAS)
+                base = _completo["base"]
+                copia_camila.renovar_si_toca(principal, int(base * MINIMO) if base else None)
                 if filas:
                     _anotar("gemelo")
                     return filas, "gemelo"
@@ -292,9 +330,17 @@ def leer(sql: str, limite: int, principal: str, leer_respaldo) -> tuple[list[dic
                         "conexion": de_conexion, "detalle": _detalle(error)}
             if de_conexion:
                 _pausar(problema)
+                motivo_copia = "gemelo caido"
             print(f"  Puente de Camila: el gemelo fallo en {time.time() - inicio:.1f} s "
-                  f"({type(error).__name__}: {_detalle(error)}); va la Base JH"
+                  f"({type(error).__name__}: {_detalle(error)}); va la "
+                  + ("copia o la Base JH" if de_conexion else "Base JH")
                   + (f" y no se prueba el gemelo por {PAUSA} s." if de_conexion else "."))
+
+    if motivo_copia and not copia_probada:
+        filas = _de_la_copia(sql, limite, motivo_copia)
+        if filas is not None:
+            _anotar("copia")
+            return filas, "copia"
 
     try:
         filas = leer_respaldo(sql, limite)

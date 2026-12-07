@@ -30,7 +30,11 @@ PUNTAJE = "WITH kw(item, k, peso) AS (\n  SELECT * FROM (VALUES\n    ( 1,'alambr
 
 
 @pytest.fixture(autouse=True)
-def limpio():
+def limpio(monkeypatch):
+    # La copia del catalogo tiene sus propias pruebas (test_copia_camila.py).
+    from backend import copia_camila
+    monkeypatch.setattr(copia_camila, "renovar_si_toca", lambda *a: None)
+    monkeypatch.setattr(copia_camila, "en_ventana", lambda ahora=None: False)
     puente_camila.reiniciar()
     yield
     puente_camila.reiniciar()
@@ -136,7 +140,7 @@ def test_si_el_gemelo_se_cae_responde_la_base_y_no_lo_vuelve_a_probar_un_rato(ba
     _, origen = puente_camila.consultar(GET_PRODUCTO)
     assert origen == "gemelo"
     cuentas = puente_camila.estado()["cuentas"]
-    assert cuentas == {"gemelo": 1, "respaldo": 2, "fallos": 0}
+    assert cuentas == {"gemelo": 1, "copia": 0, "respaldo": 2, "fallos": 0}
 
 
 def test_gemelo_recargando_con_menos_productos_responde_la_base(bases, monkeypatch):
@@ -176,7 +180,7 @@ def test_si_el_gemelo_no_trae_nada_pregunta_a_la_base(bases):
 def test_si_no_esta_en_ninguna_es_vacio_del_gemelo(bases):
     bases["filas"] = {"gemelo": 0, "base": 0}
     assert puente_camila.consultar(GET_PRODUCTO) == ([], "gemelo")
-    assert puente_camila.estado()["cuentas"] == {"gemelo": 1, "respaldo": 0, "fallos": 0}
+    assert puente_camila.estado()["cuentas"] == {"gemelo": 1, "copia": 0, "respaldo": 0, "fallos": 0}
 
 
 def test_si_el_conteo_del_gemelo_no_conecta_se_pausa(bases):
