@@ -274,3 +274,30 @@ def test_estado_con_la_clave(cliente):
     _pedir(cliente, {"sql": GET_PRODUCTO})
     r = cliente.get("/api/puente/camila/estado", headers={"Authorization": f"Bearer {CLAVE}"})
     assert r.status_code == 200 and r.json()["cuentas"]["gemelo"] == 1
+
+
+def test_una_consulta_lenta_no_frena_las_demas(cliente, monkeypatch):
+    """La consulta corre en un hilo: tres a la vez tardan lo que una, no el triple."""
+    import asyncio
+    import time
+
+    import httpx
+    from backend.main import app
+
+    def lenta(sql):
+        time.sleep(0.6)
+        return [{"Codigo": "1"}], "gemelo"
+
+    monkeypatch.setattr(puente_camila, "consultar", lenta)
+
+    async def tres():
+        transporte = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transporte, base_url="http://prueba") as c:
+            return await asyncio.gather(*[
+                c.post("/api/puente/camila/consulta", json={"sql": GET_PRODUCTO},
+                       headers={"Authorization": f"Bearer {CLAVE}"}) for _ in range(3)])
+
+    inicio = time.time()
+    respuestas = asyncio.run(tres())
+    assert all(r.status_code == 200 for r in respuestas), [r.status_code for r in respuestas]
+    assert time.time() - inicio < 1.5, "se atendieron una detras de otra"

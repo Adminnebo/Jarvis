@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -1237,7 +1238,8 @@ async def consulta_para_camila(peticion: Request):
         cuerpo = None
     sql = cuerpo.get("sql") if isinstance(cuerpo, dict) else None
     try:
-        filas, origen = puente_camila.consultar(sql)
+        # En un hilo aparte: la consulta bloquea (pymssql) y no debe frenar al resto de Jarvis.
+        filas, origen = await run_in_threadpool(puente_camila.consultar, sql)
     except (ValueError, puente_camila.ConsultaMala) as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
     except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
