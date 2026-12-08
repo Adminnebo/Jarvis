@@ -801,14 +801,28 @@ $("grabar-descartar").addEventListener("click", () => terminarGrabacion(false));
 
 let fuente = null;
 let cortado = false;
+let reintento = null;
+let espera = 2000;
 function escuchar() {
+  clearTimeout(reintento);
   fuente?.close();
   fuente = new EventSource(`${API}/eventos`);
   fuente.onopen = () => {
+    espera = 2000;
     $("franja").hidden = true;
     if (cortado) { cortado = false; recargar(); }
   };
-  fuente.onerror = () => { cortado = true; $("franja").hidden = false; };
+  fuente.onerror = () => {
+    cortado = true;
+    $("franja").hidden = false;
+    // Si el servidor contesto con error (un 502 mientras se despliega) el navegador da la
+    // conexion por muerta y no reintenta: se reabre a mano, cada vez con mas espera.
+    if (fuente.readyState === EventSource.CLOSED) {
+      clearTimeout(reintento);
+      reintento = setTimeout(escuchar, espera);
+      espera = Math.min(espera * 2, 30000);
+    }
+  };
   fuente.onmessage = (e) => {
     let evento;
     try { evento = JSON.parse(e.data); } catch { return; }
