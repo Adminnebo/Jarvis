@@ -133,6 +133,7 @@ class Pendiente:
     numero: str
     archivos: list[dict]
     creado: float = field(default_factory=time.time)
+    nombre: str = ""          # a quien, si se pidio por nombre ("mandasela a Jonas")
 
 
 _pendientes: dict[str, Pendiente] = {}
@@ -187,9 +188,38 @@ def _archivo_de_cotizacion(numero: str) -> dict:
             "ruta": datos["ruta"], "archivo": datos["ruta"]}
 
 
+def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
+    """(numero, nombre del contacto). Acepta un numero o el nombre de alguien de los
+    contactos o chats del WhatsApp de la persona (whatsapp_chats.contactos_por_nombre)."""
+    from . import parecidos, whatsapp_chats
+
+    try:
+        return normalizar_numero(texto), ""
+    except ErrorEnvio:
+        if not parecidos.tiene_letras(texto):
+            raise
+    try:
+        hallados = whatsapp_chats.contactos_por_nombre(id_usuario, texto)
+    except Exception as error:  # noqa: BLE001 - sin contactos, se pide el numero
+        print(f"  AVISO: no se pudieron leer los contactos de WhatsApp: {type(error).__name__}")
+        hallados = []
+    if len(hallados) == 1:
+        return normalizar_numero(hallados[0]["numero"]), hallados[0]["nombre"]
+    if not hallados:
+        raise ErrorEnvio(
+            f"No encontre a «{texto.strip()}» en los contactos ni en los chats de su WhatsApp. "
+            "Pidele el numero (diez digitos si es de Republica Dominicana)."
+        )
+    opciones = "; ".join(f"{h['nombre']} ({legible(normalizar_numero(h['numero']))})"
+                         for h in hallados[:whatsapp_chats.MAX_CANDIDATOS])
+    mas = f" y {len(hallados) - whatsapp_chats.MAX_CANDIDATOS} mas" if len(hallados) > whatsapp_chats.MAX_CANDIDATOS else ""
+    raise ErrorEnvio(f"Hay {len(hallados)} contactos que coinciden con «{texto.strip()}»: {opciones}{mas}. "
+                     "Pregunta a cual (o pide el numero) y vuelve a preparar con ese numero.")
+
+
 def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas",
              nombres: str = "", cotizacion: str = "") -> str:
-    destino = normalizar_numero(numero)
+    destino, nombre_contacto = _destino(id_usuario, numero)
 
     lista: list[dict] = []
     no_hay: list[str] = []
@@ -208,14 +238,18 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
         raise ErrorEnvio(f"Son {len(lista)} archivos; como mucho {MAX_ARCHIVOS} por envio.")
 
     with _candado:
-        _pendientes[id_usuario] = Pendiente(destino, lista)
+        _pendientes[id_usuario] = Pendiente(destino, lista, nombre=nombre_contacto)
 
     que = ", ".join(_descripcion(a) for a in lista)
     faltan = f" No existe {', '.join(no_hay)}, eso no va." if no_hay else ""
+    a_quien = (f"al WhatsApp de {nombre_contacto} ({legible(destino)}, sacado de sus contactos)"
+               if nombre_contacto else f"al WhatsApp {legible(destino)}")
     return (
-        f"Envio preparado (aun NO enviado) al WhatsApp {legible(destino)}: {que}.{faltan} "
-        "Lee el numero cifra por cifra y lo que se va a mandar, y pregunta si lo "
-        "envias. Llama a confirmar_envio_whatsapp solo si dice que si."
+        f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
+        "Sale por el numero de envios de Jarvis, no por el WhatsApp personal de la persona. "
+        + ("Di a quien va y lee el numero cifra por cifra" if nombre_contacto else "Lee el numero cifra por cifra")
+        + " y lo que se va a mandar, y pregunta si lo envias. "
+        "Llama a confirmar_envio_whatsapp solo si dice que si."
     )
 
 
@@ -445,11 +479,13 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
     if not enviados:
         # Nada salio: se deja preparado para que "intentalo de nuevo" funcione.
         with _candado:
-            _pendientes.setdefault(id_usuario, Pendiente(pendiente.numero, pendiente.archivos))
+            _pendientes.setdefault(id_usuario, Pendiente(pendiente.numero, pendiente.archivos,
+                                                          nombre=pendiente.nombre))
 
     partes = []
     if enviados:
-        partes.append(f"Enviado por WhatsApp a {legible(pendiente.numero)}: {', '.join(enviados)}.")
+        quien = f"{pendiente.nombre} ({legible(pendiente.numero)})" if pendiente.nombre else legible(pendiente.numero)
+        partes.append(f"Enviado por WhatsApp a {quien}: {', '.join(enviados)}.")
         if motivos_principal and len(orden) > 1:
             partes.append(
                 f"Salio por el numero de respaldo porque el principal fallo "

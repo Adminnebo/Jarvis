@@ -242,13 +242,14 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, mensaje_id)
     );
 
-    -- Nombre que cada contacto se puso en su WhatsApp (pushName), por chat, para los chats
-    -- que Evolution deja sin nombre. nombre NULL = ya se miro y no habia (whatsapp_nombres.py).
+    -- Nombre que cada contacto se puso en su WhatsApp (pushName) y numero, por chat, para los
+    -- chats que Evolution deja sin ellos. NULL = ya se miro y no habia (whatsapp_nombres.py).
     CREATE TABLE IF NOT EXISTS whatsapp_nombres (
         instancia TEXT NOT NULL,
         jid TEXT NOT NULL,
         nombre TEXT,
         probado REAL NOT NULL,
+        telefono TEXT,
         PRIMARY KEY (instancia, jid)
     );
 
@@ -371,6 +372,7 @@ _COLUMNAS_NUEVAS = (
     ("reunion_pedazos", "formato", "TEXT"),    # ogg / webm / mp4 (NULL = ogg, el del bot)
     ("reunion_pedazos", "inicio_s", "INTEGER"),  # segundo de la reunión en que empieza
     ("reuniones", "sala", "TEXT"),             # código de la sala de una presencial (salas.py)
+    ("whatsapp_nombres", "telefono", "TEXT"),  # el número de un chat @lid que lo esconde
 )
 
 

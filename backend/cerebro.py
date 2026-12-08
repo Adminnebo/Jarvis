@@ -295,7 +295,10 @@ Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):
 Enviar por WhatsApp:
 - Si {nombre_usuario} pide mandar a un numero la foto o ficha de un producto, o una
   cotizacion (JV de Jarvis o una real de JH como la 3813), llama a
-  `preparar_envio_whatsapp`. Si falta el numero, preguntalo.
+  `preparar_envio_whatsapp`. Si dice a quien por su nombre ("mandasela a Jonas"),
+  pasa el nombre en `numero` y no pidas el numero: se busca en los contactos y
+  chats de su WhatsApp. Pregunta el numero solo si no dio ni numero ni nombre, o
+  si no se encontro al contacto. Si hay varios que coinciden, pregunta cual.
 - Lee el numero cifra por cifra y lo que se va a mandar, y pregunta si lo
   envias. Llama a `confirmar_envio_whatsapp` SOLO despues de un si claro. Si
   corrige el numero, vuelve a preparar.
