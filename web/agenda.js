@@ -27,6 +27,11 @@ export function agendaNativa() {
   return C?.isNativePlatform?.() ? C.Plugins?.Agenda || null : null;
 }
 
+/** Dentro de la app de Android (traiga o no el plugin de la agenda: la v4 no lo trae). */
+export function enLaApp() {
+  return !!capacitor()?.isNativePlatform?.();
+}
+
 // Si algo se traba del lado nativo, que el botón no quede en «Leyendo…» para siempre
 // (da tiempo a que la persona conteste el permiso de Android).
 const ESPERA_MS = 3 * 60 * 1000;
