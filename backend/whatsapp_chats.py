@@ -15,7 +15,8 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, avisos_telefono, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda, whatsapp_nombres, zernio
+from . import (avisos, avisos_telefono, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda,
+               whatsapp_medios, whatsapp_nombres, zernio)
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -212,7 +213,8 @@ def clasificar_chat(usuario_id: str, conversacion: str) -> None:
         return
 
     nombre = ultimo["remitente"] or (f"+{ultimo['telefono']}" if ultimo["telefono"] else "Alguien")
-    bloque = "\n".join(f"{f['remitente'] or nombre}: {f['texto']}" for f in filas)
+    contenidos = _contenido_de_archivos(usuario_id, filas)
+    bloque = "\n".join(f"{f['remitente'] or nombre}: {contenidos.get(f['mensaje_id'], f['texto'])}" for f in filas)
     if len(bloque) > MAX_BLOQUE:
         bloque = "(recortado)\n" + bloque[-MAX_BLOQUE:]
     item = {"de": f"{nombre} (+{ultimo['telefono']})" if ultimo["telefono"] else nombre,
@@ -231,6 +233,21 @@ def clasificar_chat(usuario_id: str, conversacion: str) -> None:
                      con_whatsapp=bool(regla["whatsapp"]), app="whatsapp")
     # Solo hasta el ultimo clasificado: lo que llego mientras tanto queda para la proxima.
     _descartar_chat(usuario_id, conversacion, ultimo["rowid"])
+
+
+def _contenido_de_archivos(usuario_id: str, filas: list[dict]) -> dict[str, str]:
+    """{mensaje_id: "[nota de voz] (dice: «...»)"} de los pendientes con un archivo ya leido o
+    que se termina de leer ahora (se empezo a leer al llegar: whatsapp_medios.en_segundo_plano)."""
+    salida = {}
+    guardados = whatsapp_medios.leidos(usuario_id, [f["mensaje_id"] for f in filas])
+    for f in filas:
+        guardado = guardados.get(f["mensaje_id"])
+        if not guardado:
+            continue
+        texto = guardado["texto"] if guardado["estado"] == "listo" else whatsapp_medios.leer(usuario_id, f["mensaje_id"])
+        if texto:
+            salida[f["mensaje_id"]] = whatsapp_medios.con_contenido(f["texto"], texto, guardado["tipo"])
+    return salida
 
 
 def agrupar() -> None:
@@ -306,6 +323,7 @@ def una_vuelta() -> None:
     agrupar()
     try:
         podar_eventos()
+        whatsapp_medios.podar()
         avisos.mandar_pendientes()
     except Exception as error:  # noqa: BLE001
         print(f"  AVISO: fallo el envio de avisos de WhatsApp: {error}")
@@ -412,7 +430,7 @@ def buscar(usuario_id: str, texto: str = "") -> str:
 def leer(usuario_id: str, conversacion: str) -> str:
     instancia = _instancia(usuario_id)
     if instancia:
-        return _leer_evolution(instancia, conversacion.strip())
+        return _leer_evolution(usuario_id, instancia, conversacion.strip())
     cuenta = _cuenta(usuario_id)
     try:
         mensajes = zernio.mensajes(conversacion.strip(), cuenta, limite=30)
@@ -657,8 +675,15 @@ def _mensaje_evolution(usuario_id: str, mensaje: dict) -> str:
     momento = mensaje.get("messageTimestamp")
     if isinstance(momento, (int, float)) and time.time() - float(momento) > MAX_ANTIGUEDAD:
         return "viejo"
-    return _entrante(usuario_id, jid, str(clave.get("id") or ""), mensaje.get("pushName"),
-                     evolution_wa.telefono_de(clave), evolution_wa.texto_de(mensaje.get("message")))
+    resultado = _entrante(usuario_id, jid, str(clave.get("id") or ""), mensaje.get("pushName"),
+                          evolution_wa.telefono_de(clave), evolution_wa.texto_de(mensaje.get("message")))
+    if resultado == "pendiente":
+        # Nota de voz, foto o documento: se empieza a leer ya, para que el clasificador sepa
+        # que dice cuando el chat se calme (solo llega aqui con los Avisos encendidos).
+        datos = whatsapp_medios.datos_de(evolution_wa.normalizar_mensaje(mensaje))
+        if datos and not whatsapp_medios.motivo_para_no_leer(datos):
+            whatsapp_medios.en_segundo_plano(usuario_id, str(clave.get("id")), datos)
+    return resultado
 
 
 def _barrer_evolution(usuario_id: str, instancia: str, desde: float) -> None:
@@ -738,7 +763,7 @@ def _buscar_evolution(instancia: str, texto: str) -> str:
     return f"{len(lineas)} chat(s):\n" + "\n".join(lineas)
 
 
-def _leer_evolution(instancia: str, jid: str) -> str:
+def _leer_evolution(usuario_id: str, instancia: str, jid: str) -> str:
     from zoneinfo import ZoneInfo
 
     try:
@@ -747,12 +772,16 @@ def _leer_evolution(instancia: str, jid: str) -> str:
         raise ErrorChat(f"WhatsApp respondio con un error: {error}") from error
     if not mensajes:
         return "Ese chat no tiene mensajes."
+    # Los archivos mas nuevos que falten se leen ahora (a pedido: tambien en grupos y con los
+    # Avisos apagados), y lo ya leido se usa tal cual.
+    whatsapp_medios.completar_mensajes(usuario_id, mensajes)
     zona = ZoneInfo("America/Santo_Domingo")
     lineas = []
     for m in mensajes:
         quien = (m["nombre"] or "Cliente") if m["entrante"] else "Tu"
         cuando = datetime.fromtimestamp(m["momento"], zona).strftime("%Y-%m-%d %H:%M") if m["momento"] else ""
-        lineas.append(f"[{cuando}] {quien}: {m.get('descripcion') or m['texto'] or '(sin texto)'}")
+        descripcion = m.get("descripcion") or m["texto"] or "(sin texto)"
+        lineas.append(f"[{cuando}] {quien}: {whatsapp_medios.con_contenido(descripcion, m.get('lectura'), m.get('tipo'))}")
     texto = "\n".join(lineas)
     if len(texto) > MAX_LECTURA:
         texto = "(recortado: solo lo mas reciente)\n" + texto[-MAX_LECTURA:]

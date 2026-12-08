@@ -242,6 +242,28 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, mensaje_id)
     );
 
+    -- Archivos de los chats de WhatsApp leidos por Jarvis (whatsapp_medios.py): la
+    -- transcripcion de una nota de voz, lo que se ve en una foto, de que trata un PDF.
+    -- Se leen una sola vez (estado 'leyendo' reclama la lectura) y se borran a los 30 dias.
+    -- costo: lo que costo leerlo (en dolares, sin margen); el registro completo esta en consumo.
+    CREATE TABLE IF NOT EXISTS whatsapp_medios (
+        usuario_id TEXT NOT NULL,
+        mensaje_id TEXT NOT NULL,
+        tipo TEXT,
+        mime TEXT,
+        nombre TEXT,
+        segundos INTEGER,
+        tamano INTEGER,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        texto TEXT,
+        motivo TEXT,
+        intentos INTEGER NOT NULL DEFAULT 0,
+        costo REAL NOT NULL DEFAULT 0,
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, mensaje_id)
+    );
+
     -- Nombre que cada contacto se puso en su WhatsApp (pushName) y numero, por chat, para los
     -- chats que Evolution deja sin ellos. NULL = ya se miro y no habia (whatsapp_nombres.py).
     CREATE TABLE IF NOT EXISTS whatsapp_nombres (

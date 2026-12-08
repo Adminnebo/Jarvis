@@ -89,10 +89,12 @@ PRECIOS_POR_DEFECTO = {
     # llega como {"type": "duration", "seconds": N}.
     MODELO_TRANSCRIPCION: {"minuto": 0.017, "confirmado": True},
     # El dictado del widget de los paneles (archivo de audio, no en vivo).
+    # Tambien transcribe las notas de voz de WhatsApp (whatsapp_medios.py). "minuto" ($0.003,
+    # el precio por minuto que publica OpenAI) solo se usa si un dia no llega el uso en tokens.
     "gpt-4o-mini-transcribe": {
         "texto_entrada": 1.25, "texto_cache": 0.0, "texto_salida": 5.0,
         "audio_entrada": 3.0, "audio_cache": 0.0, "audio_salida": 0.0,
-        "confirmado": True,
+        "minuto": 0.003, "confirmado": True,
     },
     # Reuniones del bot de Meet: transcripción con hablantes. Su usage llega en
     # tokens (probado 2026-11-24: 5 min = 2628 audio + 154 texto de entrada y
@@ -726,6 +728,7 @@ ORIGENES = {
     "lentes": "Puente de los lentes",
     "reloj": "Puente del reloj",
     PRUEBAS: "Pruebas (banco de pruebas)",
+    "whatsapp-archivos": "WhatsApp: archivos leidos (audios, fotos, documentos)",
 }
 
 # Un puente sin vincular es ese puente: se ve junto a los demas.

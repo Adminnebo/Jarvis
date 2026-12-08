@@ -343,6 +343,7 @@ function filaDe(m, primera) {
       break;
   }
   if (m.texto) html += `<span class="texto">${enlazar(m.texto)}</span>`;
+  html += lecturaDe(m);
   html += meta;
   if (m.fallo) html += `<button class="reintentar" type="button">Reintentar</button>`;
   html += `<button class="responder" type="button" aria-label="Responder">${SVG.responder}</button>`;
@@ -363,11 +364,50 @@ function filaDe(m, primera) {
   });
   const audio = burbuja.querySelector(".audio");
   if (audio) prepararAudio(audio, m);
+  burbuja.querySelector(".leer")?.addEventListener("click", (e) => leerArchivo(m, e.currentTarget));
   burbuja.querySelector(".cita")?.addEventListener("click", (e) => irA(e.currentTarget.dataset.ir));
   burbuja.querySelector(".responder").addEventListener("click", () => citar(m));
   burbuja.querySelector(".reintentar")?.addEventListener("click", () => reintentar(m));
   if (tactil()) deslizarParaCitar(fila, m);
   return fila;
+}
+
+// ---------------------------------------------------------------- leer archivos
+// Lo que Jarvis leyó de una nota de voz, foto o documento (backend/whatsapp_medios.py), o el
+// botón para leerlo. Leer cuesta (se cobra con su margen) y se paga una sola vez: lo leído
+// vuelve en m.lectura cada vez que se abre el chat.
+
+const LEIBLES = { nota: "Transcribir", audio: "Transcribir", imagen: "Leer con Jarvis", documento: "Leer con Jarvis" };
+
+function lecturaDe(m) {
+  if (!LEIBLES[m.tipo] || !m.id || m.temporal) return "";
+  if (m.lectura) {
+    const titulo = m.tipo === "nota" || m.tipo === "audio" ? "Transcripción" : "Jarvis leyó";
+    return `<div class="lectura"><span class="lectura-titulo">${titulo}</span>${esc(m.lectura)}</div>`;
+  }
+  return `<button class="leer" type="button">${LEIBLES[m.tipo]}</button>`;
+}
+
+async function leerArchivo(m, boton) {
+  boton.disabled = true;
+  boton.textContent = "Leyendo…";
+  const a = m.archivo || {};
+  try {
+    const { texto } = await pedir(`/archivo/${encodeURIComponent(m.id)}/leer`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tipo: m.tipo, mime: a.mime || null, nombre: a.nombre || null, segundos: a.segundos || null, tamano: a.tamano || null }),
+    });
+    m.lectura = texto;
+    boton.outerHTML = lecturaDe(m);
+  } catch (error) {
+    boton.disabled = false;
+    boton.textContent = LEIBLES[m.tipo];
+    const aviso = document.createElement("span");
+    aviso.className = "leer-error";
+    aviso.textContent = error.message;
+    boton.after(aviso);
+    setTimeout(() => aviso.remove(), 6000);
+  }
 }
 
 let audioSonando = null;
