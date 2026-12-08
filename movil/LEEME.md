@@ -37,9 +37,11 @@ a la oreja.
 **Compilar:** GitHub Actions (`.github/workflows/apk.yml`) en cada push a `main`
 que toque `movil/`, en los PR y a mano; el APK queda en el run → Artifacts →
 `jarvis-apk`. Es de depuración, sin tienda: instalarlo permitiendo «orígenes
-desconocidos». Con el secreto `JARVIS_APK_FIRMA` (un debug.keystore en base64) todas salen
-con la misma firma y se instalan encima; sin él, cada compilación tiene otra y hay que
-desinstalar la anterior. Local: `npm ci && npx cap sync android && cd android && ./gradlew assembleDebug`
+desconocidos». Con el secreto `JARVIS_APK_FIRMA` (un keystore PKCS12 en base64, alias
+`androiddebugkey`, claves `android`; creado el 2026-12-08, copia fuera del repo en
+`jarvis-apk-notas-auricular/firma/`) todas salen con la misma firma y se instalan encima: el
+workflow se la pasa a Gradle (`JARVIS_APK_FIRMA_ARCHIVO`) y no sube el APK si salió con otra.
+Sin el secreto, cada compilación tiene otra firma y hay que desinstalar la anterior. Local: `npm ci && npx cap sync android && cd android && ./gradlew assembleDebug`
 (JDK 21 + Android SDK). Android 10 o más nuevo.
 
 Conectar Gmail/Outlook (Integraciones) conviene hacerlo desde el navegador: Google

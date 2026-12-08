@@ -28,19 +28,33 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # Siempre la misma firma (secreto JARVIS_APK_FIRMA = el debug.keystore en base64): asi
+      # Siempre la misma firma (secreto JARVIS_APK_FIRMA = el keystore en base64): asi
       # cada APK nuevo se instala encima del anterior sin desinstalar. Sin el secreto, Gradle
       # crea una llave nueva en cada compilacion y hay que desinstalar para actualizar.
+      # La llave fija se le pasa a Gradle por la ruta (app/build.gradle, signingConfigs.debug):
+      # dejarla en ~/.android/debug.keystore no basta, Gradle firmaba con otra.
       - name: Firma fija
         env:
           FIRMA: ${{ secrets.JARVIS_APK_FIRMA }}
         run: |
-          if [ -n "$FIRMA" ]; then mkdir -p ~/.android && echo "$FIRMA" | base64 -d > ~/.android/debug.keystore; fi
+          if [ -n "$FIRMA" ]; then
+            echo "$FIRMA" | base64 -d > "$RUNNER_TEMP/jarvis-firma.keystore"
+            echo "JARVIS_APK_FIRMA_ARCHIVO=$RUNNER_TEMP/jarvis-firma.keystore" >> "$GITHUB_ENV"
+          fi
       - run: npm ci
       - run: npx cap sync android
       - name: Compilar el APK
         working-directory: movil/android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      # Si hay llave fija, el APK tiene que salir firmado con ella: si no, no se sube.
+      - name: Comprobar la firma
+        if: env.JARVIS_APK_FIRMA_ARCHIVO != ''
+        run: |
+          esperada=$(keytool -list -v -keystore "$JARVIS_APK_FIRMA_ARCHIVO" -storepass android | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //; s/://g' | tr 'A-F' 'a-f')
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          firmada=$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | sed 's/.*: //')
+          echo "llave: ${esperada:0:16}…  apk: ${firmada:0:16}…"
+          test -n "$esperada" && test "$esperada" = "$firmada"
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-apk
