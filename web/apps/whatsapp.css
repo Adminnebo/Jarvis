@@ -321,3 +321,7 @@ svg { fill: currentColor; }
 /* Dentro de la estructura comun (/): su barra ya esta afuera. */
 body.embebido .jarvis-barra { display: none; }
 body.embebido { --wa-barra: 0px; }
+
+/* Renombrar un contacto: el nombre de la cabecera se vuelve una caja */
+.wa-renombrar { width: 100%; font: inherit; font-size: 16px; color: var(--wa-texto); background: var(--wa-fondo);
+  border: 1px solid var(--wa-acento); border-radius: 6px; padding: 4px 8px; }

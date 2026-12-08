@@ -12,6 +12,10 @@ Con agenda (decision de Ed, 2026-12-08):
 - sin agenda todo queda como antes (no se sabe quien esta guardado).
 
 Se reemplaza entera en cada sincronizacion y se puede borrar (DELETE /api/apps/whatsapp/agenda).
+
+Encima de la agenda van los nombres puestos a mano en la app (renombrar): ganan siempre,
+no se tocan al sincronizar ni al borrar la agenda y sirven tambien sin el APK. Solo con
+nombres a mano (sin agenda) no se marca a nadie con «~».
 """
 
 import re
@@ -60,11 +64,50 @@ def borrar(usuario_id: str) -> None:
         con.execute("DELETE FROM whatsapp_agenda WHERE usuario_id = ?", (usuario_id,))
 
 
-def nombres(usuario_id: str) -> dict[str, str]:
-    """{numero: nombre} de su agenda ({} si no la sincronizo)."""
+class Nombres(dict):
+    """{numero (o jid): nombre}: la agenda con los nombres puestos a mano encima.
+
+    de_telefono: si hay agenda del telefono (solo entonces se marca «~» a los demas).
+    a_mano: las claves que vienen de renombrar.
+    """
+    de_telefono = False
+    a_mano: frozenset = frozenset()
+
+
+def nombres(usuario_id: str) -> Nombres:
+    """La agenda de la persona con sus nombres a mano encima (vacio si no hay ninguno)."""
     with basedatos.conexion() as con:
-        return {f["numero"]: f["nombre"] for f in con.execute(
-            "SELECT numero, nombre FROM whatsapp_agenda WHERE usuario_id = ?", (usuario_id,))}
+        resultado = Nombres((f["numero"], f["nombre"]) for f in con.execute(
+            "SELECT numero, nombre FROM whatsapp_agenda WHERE usuario_id = ?", (usuario_id,)))
+        manuales = {f["clave"]: f["nombre"] for f in con.execute(
+            "SELECT clave, nombre FROM whatsapp_renombres WHERE usuario_id = ?", (usuario_id,))}
+    resultado.de_telefono = bool(resultado)
+    resultado.update(manuales)
+    resultado.a_mano = frozenset(manuales)
+    return resultado
+
+
+def clave_de(jid: str, telefono: str = "") -> str:
+    """El numero si se sabe; si no, el jid (chats @lid sin numero)."""
+    numero = normalizar(telefono)
+    if str(jid).endswith("@lid") and numero == re.sub(r"\D", "", str(jid).split("@")[0]):
+        numero = ""          # el id de un @lid no es un telefono
+    if not numero and str(jid).endswith("@s.whatsapp.net"):
+        numero = normalizar(str(jid).split("@")[0])
+    return numero or str(jid or "").strip()
+
+
+def renombrar(usuario_id: str, clave: str, nombre: str) -> str:
+    """Pone (o, con el nombre vacio, quita) el nombre a mano. Devuelve el que quedo."""
+    nombre = re.sub(r"\s+", " ", str(nombre or "")).strip()[:80]
+    with basedatos.conexion() as con:
+        if nombre:
+            con.execute("INSERT INTO whatsapp_renombres (usuario_id, clave, nombre, actualizado) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(usuario_id, clave) DO UPDATE SET nombre = excluded.nombre, "
+                        "actualizado = excluded.actualizado", (usuario_id, clave, nombre, time.time()))
+        else:
+            con.execute("DELETE FROM whatsapp_renombres WHERE usuario_id = ? AND clave = ?", (usuario_id, clave))
+    return nombre
 
 
 def resumen(usuario_id: str) -> dict:
@@ -89,12 +132,15 @@ def aplicar(chats: list[dict], agenda: dict[str, str]) -> list[dict]:
     """
     if not agenda:
         return chats
+    de_telefono = getattr(agenda, "de_telefono", True)
+    a_mano = getattr(agenda, "a_mano", frozenset())
     for chat in chats:
-        guardado = agenda.get(chat.get("telefono") or "")
-        if guardado:
+        clave = next((c for c in (chat.get("telefono"), chat.get("id")) if c and c in agenda), None)
+        if clave:
             if not chat.get("agenda"):
                 chat["nombre_whatsapp"] = chat.get("nombre_whatsapp") or chat.get("nombre")
-            chat["nombre"], chat["agenda"], chat["propio"] = guardado, True, False
-        elif chat.get("nombre") and not chat.get("agenda"):
+            chat["nombre"], chat["agenda"], chat["propio"] = agenda[clave], True, False
+            chat["a_mano"] = clave in a_mano
+        elif de_telefono and chat.get("nombre") and not chat.get("agenda"):
             chat["propio"] = True
     return chats

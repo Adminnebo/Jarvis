@@ -263,6 +263,17 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, numero)
     );
 
+    -- Nombres puestos a mano en la app de WhatsApp (boton del lapiz): ganan sobre la agenda
+    -- y sobre el que se puso el contacto. clave = numero con codigo de pais, o el jid si el
+    -- chat no tiene numero. No se tocan al sincronizar ni al borrar la agenda.
+    CREATE TABLE IF NOT EXISTS whatsapp_renombres (
+        usuario_id TEXT NOT NULL,
+        clave TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        actualizado REAL NOT NULL,
+        PRIMARY KEY (usuario_id, clave)
+    );
+
     -- WhatsApp por Evolution (ver evolution_wa.py): la instancia de cada persona
     -- y el secreto que lleva su webhook (?clave=), que dice de quien es cada evento.
     CREATE TABLE IF NOT EXISTS evolution_instancias (

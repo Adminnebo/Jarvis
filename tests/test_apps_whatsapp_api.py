@@ -194,3 +194,13 @@ def test_una_agenda_vacia_no_borra_la_que_habia(conectado):
     conectado.post("/api/apps/whatsapp/agenda", json={"contactos": [{"nombre": "Ana", "numero": "8095550002"}]})
     assert conectado.post("/api/apps/whatsapp/agenda", json={"contactos": []}).status_code == 400
     assert conectado.get("/api/apps/whatsapp/agenda").json()["contactos"] == 1
+
+
+def test_renombrar_un_contacto(conectado, monkeypatch):
+    monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: [{"id": JID, "nombre": "Pedro", "telefono": "18095550002"}])
+    r = conectado.post(f"/api/apps/whatsapp/chats/{JID}/nombre", json={"nombre": "Pedro del taller", "telefono": "18095550002"})
+    assert r.json() == {"ok": True, "nombre": "Pedro del taller", "clave": "18095550002"}
+    chat = conectado.get("/api/apps/whatsapp/chats").json()["chats"][0]
+    assert (chat["nombre"], chat["a_mano"], chat["nombre_whatsapp"], chat["propio"]) == ("Pedro del taller", True, "Pedro", False)
+    conectado.post(f"/api/apps/whatsapp/chats/{JID}/nombre", json={"nombre": "", "telefono": "18095550002"})
+    assert conectado.get("/api/apps/whatsapp/chats").json()["chats"][0]["nombre"] == "Pedro"
