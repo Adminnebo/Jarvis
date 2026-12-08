@@ -124,9 +124,14 @@ function resumenDeAdjuntos(adjuntos) {
 // --------------------------------------------------------------------------
 
 let vozElegida = null;
+// El WebView de Android (el APK) no trae speechSynthesis: sin esto app.js se caia al
+// cargar y la vista entera quedaba muerta (Integraciones, Voz en vivo...). Sin sintesis
+// las respuestas solo se escriben; la voz en vivo no la usa (va por WebRTC).
+const sintesis = window.speechSynthesis || null;
 
 function elegirVoz() {
-  const voces = speechSynthesis.getVoices();
+  if (!sintesis) return;
+  const voces = sintesis.getVoices();
   if (!voces.length) return;
   // Preferimos una voz en espanol; si no hay, la que sea.
   vozElegida =
@@ -135,7 +140,7 @@ function elegirVoz() {
     voces[0];
 }
 elegirVoz();
-speechSynthesis.onvoiceschanged = elegirVoz;
+if (sintesis) sintesis.onvoiceschanged = elegirVoz;
 
 const colaDeVoz = [];
 let hablando = false;
@@ -152,6 +157,7 @@ function decir(texto) {
 }
 
 function siguienteFrase() {
+  if (!sintesis) colaDeVoz.length = 0;
   const frase = colaDeVoz.shift();
   if (frase === undefined) {
     hablando = false;
@@ -176,12 +182,12 @@ function siguienteFrase() {
     siguienteFrase();
   };
   locucion.onerror = locucion.onend;
-  speechSynthesis.speak(locucion);
+  sintesis.speak(locucion);
 }
 
 function callar() {
   colaDeVoz.length = 0;
-  speechSynthesis.cancel();
+  sintesis?.cancel();
   hablando = false;
   orbe.classList.remove("hablando");
 }
