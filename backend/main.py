@@ -29,6 +29,7 @@ load_dotenv(RAIZ / ".env", override=True)
 from . import (  # noqa: E402 - despues de load_dotenv a proposito
     asistente,
     avisos,
+    avisos_telefono,
     higgsfield,
     accesos,
     redactor,
@@ -1786,6 +1787,14 @@ def ver_avisos(peticion: Request, solo_no_vistos: int = 0):
 @app.get("/api/avisos/contador")
 def contar_avisos(peticion: Request):
     return {"no_vistos": avisos.contador(peticion.state.usuario.id)}
+
+
+@app.get("/api/avisos/telefono")
+def avisos_del_telefono(peticion: Request):
+    """Lo escucha el servicio de notificaciones del APK (avisos_telefono.py)."""
+    return StreamingResponse(avisos_telefono.flujo(peticion.state.usuario.id, peticion),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/avisos/{id_aviso}/visto")

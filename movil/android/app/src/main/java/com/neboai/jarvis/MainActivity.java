@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GrabadoraPlugin.class);   // grabar reuniones presenciales con la pantalla apagada
         registerPlugin(NotaVozPlugin.class);     // notas de voz por el auricular al acercar el teléfono a la oreja
         registerPlugin(AgendaPlugin.class);      // los nombres de la agenda del teléfono para los chats de WhatsApp
+        registerPlugin(AvisosPlugin.class);      // notificaciones de los mensajes importantes de WhatsApp
         super.onCreate(savedInstanceState);
         WebView web = getBridge().getWebView();
         // Que una nota pueda sonar aunque el play no venga pegado a un toque (el respaldo de

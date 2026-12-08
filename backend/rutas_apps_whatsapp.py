@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import apps_whatsapp, evolution_wa, integraciones, whatsapp_agenda, whatsapp_nombres
+from . import apps_whatsapp, avisos_telefono, evolution_wa, integraciones, whatsapp_agenda, whatsapp_nombres
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ARCHIVO = 16 * 1024 * 1024   # el tope de WhatsApp para fotos; los documentos aguantan mas, pero basta
@@ -135,6 +135,7 @@ def leido(jid: str, peticion: Request, datos: Leidos):
     if fallo:
         return fallo
     _, fallo = _evolution(evolution_wa.marcar_leido, instancia, jid, datos.ids[:100])
+    avisos_telefono.vistos_del_chat(peticion.state.usuario.id, jid)   # y se quitan del telefono
     return fallo or {"ok": True}
 
 

@@ -28,6 +28,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Siempre la misma firma (secreto JARVIS_APK_FIRMA = el debug.keystore en base64): asi
+      # cada APK nuevo se instala encima del anterior sin desinstalar. Sin el secreto, Gradle
+      # crea una llave nueva en cada compilacion y hay que desinstalar para actualizar.
+      - name: Firma fija
+        env:
+          FIRMA: ${{ secrets.JARVIS_APK_FIRMA }}
+        run: |
+          if [ -n "$FIRMA" ]; then mkdir -p ~/.android && echo "$FIRMA" | base64 -d > ~/.android/debug.keystore; fi
       - run: npm ci
       - run: npx cap sync android
       - name: Compilar el APK

@@ -7,7 +7,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import apps_whatsapp, evolution_wa, integraciones, rutas_apps_whatsapp
+from backend import apps_whatsapp, avisos, avisos_telefono, evolution_wa, integraciones, rutas_apps_whatsapp
 from backend.main import app
 
 JID = "18097778888@s.whatsapp.net"
@@ -126,6 +126,14 @@ def test_marcar_leido(conectado, monkeypatch):
     monkeypatch.setattr(evolution_wa, "marcar_leido", lambda inst, jid, ids: marcados.append((jid, ids)))
     assert conectado.post(f"/api/apps/whatsapp/chats/{JID}/leido", json={"ids": ["a", "b"]}).json() == {"ok": True}
     assert marcados == [(JID, ["a", "b"])]
+
+
+def test_marcar_leido_quita_los_avisos_del_telefono(conectado, monkeypatch):
+    monkeypatch.setattr(evolution_wa, "marcar_leido", lambda inst, jid, ids: None)
+    avisos.crear("admin", "m1", JID, "Pedro", "WhatsApp de Pedro", "reclama", False, app="whatsapp")
+    assert len(avisos_telefono.pendientes("admin")) == 1
+    conectado.post(f"/api/apps/whatsapp/chats/{JID}/leido", json={"ids": ["m1"]})
+    assert avisos_telefono.pendientes("admin") == []
 
 
 def test_archivo_de_un_mensaje(conectado, monkeypatch):

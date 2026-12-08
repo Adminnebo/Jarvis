@@ -3,6 +3,7 @@
    WhatsApp donde llegan los avisos. Outlook trae además el horario laboral. */
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
+import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
@@ -237,7 +238,66 @@ async function tarjetaAvisos() {
     descripcion: "Jarvis revisa tus correos y chats nuevos y te avisa solo de lo que cumpla estas reglas.",
   });
   tarjeta.appendChild(await formularioDeReglas());
+  if (enLaApp()) tarjeta.appendChild(bloqueDeNotificaciones());
   return tarjeta;
+}
+
+/** Notificaciones en este teléfono (solo dentro del APK; v6 o más nueva). */
+function bloqueDeNotificaciones() {
+  const caja = document.createElement("div");
+  caja.className = "agenda-telefono";
+  const texto = document.createElement("p");
+  texto.className = "fuente-destino";
+  const acciones = document.createElement("div");
+  acciones.className = "fuente-acciones";
+  caja.append(texto, acciones);
+
+  function boton(nombre, alTocar, clase = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `boton-mini ${clase}`.trim();
+    b.textContent = nombre;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try { await alTocar(); } finally { b.disabled = false; refrescar(); }
+    });
+    acciones.appendChild(b);
+  }
+
+  async function refrescar() {
+    acciones.innerHTML = "";
+    if (!avisosNativos()) {
+      texto.textContent = "Para recibir estos avisos como notificaciones en el teléfono, instala la última versión de la app (v6 o más nueva).";
+      return;
+    }
+    let e = null;
+    try { e = await estadoDeAvisos(); } catch { /* sin estado: como apagado */ }
+    if (!e?.activo) {
+      texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats de WhatsApp que cumplan tus reglas te llegan como notificación y se quitan solas cuando lees el chat.";
+      boton("Activar notificaciones", async () => {
+        try {
+          await activar();
+        } catch (error) {
+          alert(error?.code === "SIN_PERMISO"
+            ? "Jarvis no tiene permiso para mostrar notificaciones. Dáselo en Ajustes > Apps > Jarvis > Notificaciones."
+            : "No se pudieron activar las notificaciones.");
+        }
+      });
+      return;
+    }
+    const partes = [`Notificaciones en este teléfono: encendidas (${e.situacion || "conectando…"}).`];
+    if (!e.permiso) partes.push("Falta el permiso de notificaciones: dáselo en Ajustes > Apps > Jarvis > Notificaciones.");
+    if (!e.bateria) partes.push("Para que el teléfono no las apague, toca «Batería sin restricciones» y acepta.");
+    partes.push("En Xiaomi, además, en «Ajustes de la app» activa «Autoinicio» y en Ahorro de batería elige «Sin restricciones».");
+    texto.textContent = partes.join(" ");
+    if (!e.bateria) boton("Batería sin restricciones", pedirBateria);
+    boton("Ajustes de la app", abrirAjustes);
+    boton("Apagar notificaciones", desactivar, "peligro");
+  }
+  refrescar();
+  // Al volver de los ajustes de Android, el estado puede haber cambiado.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && caja.isConnected) refrescar(); });
+  return caja;
 }
 
 async function formularioDeReglas() {

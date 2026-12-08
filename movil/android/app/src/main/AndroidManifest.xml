@@ -38,6 +38,24 @@
             android:name=".GrabadoraServicio"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- Notificaciones de los avisos importantes de WhatsApp, siempre conectado (AvisosServicio). -->
+        <service
+            android:name=".AvisosServicio"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Conexión con Jarvis para notificar los mensajes importantes de WhatsApp" />
+        </service>
+        <!-- Al prender el teléfono o actualizar la app, los avisos se vuelven a conectar. -->
+        <receiver
+            android:name=".ArranqueReceptor"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
     <!-- Permissions -->
@@ -52,4 +70,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Solo nombre y número de los contactos, para los chats de WhatsApp (AgendaPlugin). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Avisos de WhatsApp en la barra (AvisosServicio). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 </manifest>

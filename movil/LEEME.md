@@ -17,6 +17,13 @@ a la oreja.
   los manda a `/api/apps/whatsapp/agenda` al abrir (como mucho una vez al día) para
   que los chats de WhatsApp usen el nombre con que la persona guardó a cada uno
   (`backend/whatsapp_agenda.py`). Se borran desde Integraciones.
+- `AvisosServicio.java` + `AvisosPlugin.java` (puente `Avisos`, usado por `web/notificaciones.js`,
+  desde la v6): notificaciones de los avisos importantes de WhatsApp. Se encienden en
+  Integraciones > Avisos. Servicio en primer plano (tipo `specialUse`, notificación fija y
+  silenciosa) conectado a `/api/avisos/telefono` con la cookie de la app; muestra los avisos
+  sin ver y los quita cuando se leen (READ de Evolution o Jarvis). Al tocar uno, la página
+  recibe el evento `abrir` y abre el chat. `ArranqueReceptor` lo vuelve a conectar al prender
+  el teléfono. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con
   «Terminar»). Graba OGG/Opus mono 16 kHz en pedazos de 5 min y los sube él mismo
@@ -30,7 +37,9 @@ a la oreja.
 **Compilar:** GitHub Actions (`.github/workflows/apk.yml`) en cada push a `main`
 que toque `movil/`, en los PR y a mano; el APK queda en el run → Artifacts →
 `jarvis-apk`. Es de depuración, sin tienda: instalarlo permitiendo «orígenes
-desconocidos». Local: `npm ci && npx cap sync android && cd android && ./gradlew assembleDebug`
+desconocidos». Con el secreto `JARVIS_APK_FIRMA` (un debug.keystore en base64) todas salen
+con la misma firma y se instalan encima; sin él, cada compilación tiene otra y hay que
+desinstalar la anterior. Local: `npm ci && npx cap sync android && cd android && ./gradlew assembleDebug`
 (JDK 21 + Android SDK). Android 10 o más nuevo.
 
 Conectar Gmail/Outlook (Integraciones) conviene hacerlo desde el navegador: Google
