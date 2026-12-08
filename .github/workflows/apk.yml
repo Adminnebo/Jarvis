@@ -28,7 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # Siempre la misma firma (secreto JARVIS_APK_FIRMA = el debug.keystore en base64): asi
+      # Siempre la misma firma (secreto JARVIS_APK_FIRMA = el keystore en base64): asi
       # cada APK nuevo se instala encima del anterior sin desinstalar. Sin el secreto, Gradle
       # crea una llave nueva en cada compilacion y hay que desinstalar para actualizar.
       # La llave fija se le pasa a Gradle por la ruta (app/build.gradle, signingConfigs.debug):
@@ -52,7 +52,7 @@ jobs:
         run: |
           esperada=$(keytool -list -v -keystore "$JARVIS_APK_FIRMA_ARCHIVO" -storepass android | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //; s/://g' | tr 'A-F' 'a-f')
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          firmada=$("$apksigner" verify --print-certs movil/android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | sed 's/.*: //')
+          firmada=$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | sed 's/.*: //')
           echo "llave: ${esperada:0:16}…  apk: ${firmada:0:16}…"
           test -n "$esperada" && test "$esperada" = "$firmada"
       - uses: actions/upload-artifact@v4
