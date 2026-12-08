@@ -666,7 +666,8 @@ def contactos_por_nombre(usuario_id: str, texto: str) -> list[dict]:
     if not instancia or not parecidos.tiene_letras(texto):
         return []
     agenda = whatsapp_agenda.nombres(usuario_id)
-    personas: dict[str, dict] = {numero: {"nombre": n, "alias": [n]} for numero, n in agenda.items()}
+    personas: dict[str, dict] = {numero: {"nombre": n, "alias": [n]} for numero, n in agenda.items()
+                                 if numero.isdigit()}   # los renombrados sin numero no sirven para mandar
 
     def sumar(numero: str, nombre) -> None:
         if not (numero and nombre):
@@ -674,7 +675,7 @@ def contactos_por_nombre(usuario_id: str, texto: str) -> list[dict]:
         if numero in personas:
             personas[numero]["alias"].append(nombre)
         else:
-            personas[numero] = {"nombre": f"~ {nombre}" if agenda else nombre, "alias": [nombre]}
+            personas[numero] = {"nombre": f"~ {nombre}" if agenda.de_telefono else nombre, "alias": [nombre]}
 
     for jid, nombre in evolution_wa.nombres_de_contactos(instancia).items():
         if jid.endswith("@s.whatsapp.net"):

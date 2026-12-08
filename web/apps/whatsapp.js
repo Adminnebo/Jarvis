@@ -878,6 +878,54 @@ document.addEventListener("visibilitychange", () => {
 // ---------------------------------------------------------------- navegacion
 
 $("btn-atras").addEventListener("click", () => history.state?.chat ? history.back() : cerrarChat());
+
+// ---------------------------------------------------------------- renombrar
+
+// El lapiz de la cabecera: el nombre que la persona quiera para el contacto. Gana sobre el de
+// la agenda y el que se puso el contacto, y Jarvis lo usa para buscar y mandar. Vacio: se
+// quita y vuelve el de la agenda o el de WhatsApp.
+function empezarRenombrar() {
+  const jid = estado.abierto;
+  if (!jid || document.querySelector(".wa-renombrar")) return;
+  const chat = chatDe(jid) || {};
+  const nombre = $("chat-nombre");
+  const caja = document.createElement("input");
+  caja.className = "wa-renombrar";
+  caja.value = chat.nombre || "";
+  caja.maxLength = 80;
+  caja.placeholder = chat.nombre_whatsapp || numeroLegible(jid) || "Nombre";
+  caja.setAttribute("aria-label", "Nombre para este contacto (vacío: el de la agenda o el de WhatsApp)");
+  nombre.hidden = true;
+  nombre.after(caja);
+  caja.focus();
+  caja.select();
+  let hecho = false;
+  const terminar = async (guardar) => {
+    if (hecho) return;
+    hecho = true;
+    const nuevo = caja.value.trim();
+    caja.remove();
+    nombre.hidden = false;
+    if (!guardar || nuevo === (chat.nombre || "")) return;
+    nombre.textContent = nuevo || nombreDe(chat);
+    try {
+      await pedir(`/chats/${encodeURIComponent(jid)}/nombre`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre: nuevo, telefono: chat.telefono || "" }),
+      });
+      await cargarChats();
+    } catch (error) {
+      alert(`No se pudo cambiar el nombre: ${error.message}`);
+    }
+    if (estado.abierto === jid) nombre.textContent = nombreDe(chatDe(jid));
+  };
+  caja.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); terminar(true); }
+    else if (e.key === "Escape") { e.preventDefault(); terminar(false); }
+  });
+  caja.addEventListener("blur", () => terminar(true));
+}
+$("btn-renombrar").addEventListener("click", empezarRenombrar);
 window.addEventListener("popstate", () => { if (document.body.classList.contains("en-chat")) cerrarChat(); });
 // Fotos, videos, fuentes y la animacion de entrada cambian el alto despues de pintar:
 // si estaba abajo del todo, que siga abajo.

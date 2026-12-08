@@ -100,6 +100,22 @@ def borrar_agenda(peticion: Request):
     return {"ok": True}
 
 
+class NuevoNombre(BaseModel):
+    nombre: str = ""          # vacio: quitar el nombre puesto a mano
+    telefono: str = ""
+
+
+@router.post("/api/apps/whatsapp/chats/{jid}/nombre")
+def renombrar(jid: str, peticion: Request, datos: NuevoNombre):
+    """Le pone a un contacto el nombre que quiera la persona (gana sobre la agenda)."""
+    _, jid, fallo = _con_instancia(peticion, jid)
+    if fallo:
+        return fallo
+    clave = whatsapp_agenda.clave_de(jid, datos.telefono)
+    nombre = whatsapp_agenda.renombrar(peticion.state.usuario.id, clave, datos.nombre)
+    return {"ok": True, "nombre": nombre, "clave": clave}
+
+
 @router.get("/api/apps/whatsapp/chats/{jid}/mensajes")
 def mensajes(jid: str, peticion: Request, pagina: int = 1):
     instancia, jid, fallo = _con_instancia(peticion, jid)

@@ -49,3 +49,40 @@ def test_buscar_chats_muestra_el_de_la_agenda_y_marca_los_demas(conectado, monke
     todos = whatsapp_chats.buscar("u1", "")
     assert "· Tulio JH (18098892024)" in todos and "· ~ Pedro (18097778888)" in todos
     assert "chat id 5@lid" in whatsapp_chats.buscar("u1", "Cénen")      # por el nombre que se puso
+
+
+def test_nombre_a_mano_gana_y_sobrevive_a_la_agenda():
+    whatsapp_agenda.guardar("u1", [{"nombre": "Ana", "numero": "8095550002"}])
+    whatsapp_agenda.renombrar("u1", whatsapp_agenda.clave_de("x@lid", "18095550002"), "  Ana  de   JH ")
+    whatsapp_agenda.renombrar("u1", whatsapp_agenda.clave_de("123@lid"), "Sin numero")
+    whatsapp_agenda.guardar("u1", [{"nombre": "Ana nueva", "numero": "8095550002"}])   # resincroniza
+    agenda = whatsapp_agenda.nombres("u1")
+    assert agenda == {"18095550002": "Ana de JH", "123@lid": "Sin numero"}
+    assert agenda.de_telefono and agenda.a_mano == {"18095550002", "123@lid"}
+    chats = whatsapp_agenda.aplicar([
+        {"id": "x@lid", "telefono": "18095550002", "nombre": "Anita"},
+        {"id": "123@lid", "telefono": "", "nombre": "Pepe"},
+        {"id": "9@lid", "telefono": "18295550009", "nombre": "Otro"}], agenda)
+    assert [(c["nombre"], c.get("a_mano"), c.get("propio")) for c in chats] == [
+        ("Ana de JH", True, False), ("Sin numero", True, False), ("Otro", None, True)]
+    assert chats[0]["nombre_whatsapp"] == "Anita"
+    whatsapp_agenda.borrar("u1")       # borrar la agenda no quita lo puesto a mano
+    assert whatsapp_agenda.nombres("u1") == {"18095550002": "Ana de JH", "123@lid": "Sin numero"}
+    whatsapp_agenda.renombrar("u1", "123@lid", "")   # vacio: lo quita
+    assert "123@lid" not in whatsapp_agenda.nombres("u1")
+
+
+def test_solo_nombres_a_mano_no_marca_a_los_demas():
+    whatsapp_agenda.renombrar("u1", "18095550002", "Ana")
+    agenda = whatsapp_agenda.nombres("u1")
+    assert not agenda.de_telefono
+    chats = whatsapp_agenda.aplicar([{"id": "a", "telefono": "18095550002", "nombre": "A"},
+                                     {"id": "b", "telefono": "18295550009", "nombre": "B"}], agenda)
+    assert [(c["nombre"], c.get("propio")) for c in chats] == [("Ana", False), ("B", None)]
+
+
+def test_clave_de():
+    assert whatsapp_agenda.clave_de("18095550002@s.whatsapp.net") == "18095550002"
+    assert whatsapp_agenda.clave_de("55@lid", "+1 809 555 0002") == "18095550002"
+    assert whatsapp_agenda.clave_de("55@lid") == "55@lid"
+    assert whatsapp_agenda.clave_de("58360166617307@lid", "58360166617307") == "58360166617307@lid"
