@@ -357,6 +357,7 @@ function bloqueDeAgenda() {
           alert(error?.code === "SIN_PERMISO"
             ? "Jarvis no tiene permiso para leer tus contactos. Dáselo en Ajustes > Apps > Jarvis > Permisos > Contactos."
             : error?.code === "SIN_RESPUESTA" ? "El teléfono no respondió al leer la agenda. Cierra y abre Jarvis, y prueba otra vez."
+            : error?.code === "VACIA" ? "El teléfono devolvió la agenda vacía. En Xiaomi: Ajustes > Apps > Administrar apps > Jarvis > Permisos de la app, y permite Contactos (y «Leer contactos» en Otros permisos, si aparece)."
               : "No se pudo leer la agenda.");
         }
         refrescar();
