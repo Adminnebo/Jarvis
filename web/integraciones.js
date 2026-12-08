@@ -331,6 +331,15 @@ function bloqueDeAgenda() {
   acciones.className = "fuente-acciones";
   caja.append(texto, acciones);
 
+  // Diagnostico (temporal): que ve esta pantalla de la app, al log del servidor.
+  try {
+    const C = window.top?.Capacitor || window.Capacitor;
+    fetch("/api/cliente/error", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ donde: "diagnostico agenda " + navigator.userAgent,
+        mensaje: `nativo=${!!C?.isNativePlatform?.()} plataforma=${C?.getPlatform?.()} enLaApp=${enLaApp()} agenda=${!!agendaNativa()}`,
+        pila: "plugins: " + Object.keys(C?.Plugins || {}).join(",") }) });
+  } catch (_) { /* nada */ }
+
   async function refrescar() {
     let datos = { contactos: 0 };
     try { datos = await (await fetch("/api/apps/whatsapp/agenda")).json(); } catch (_) { /* queda en 0 */ }
