@@ -352,7 +352,10 @@ function bloqueDeAgenda() {
           const r = await sincronizarAgenda({ forzar: true });
           if (!r) alert("No se pudo leer la agenda. Revisa que Jarvis tenga permiso de Contactos.");
         } catch (error) {
-          alert(error?.code === "SIN_PERMISO" ? "Jarvis no tiene permiso para leer tus contactos." : "No se pudo leer la agenda.");
+          alert(error?.code === "SIN_PERMISO"
+            ? "Jarvis no tiene permiso para leer tus contactos. Dáselo en Ajustes > Apps > Jarvis > Permisos > Contactos."
+            : error?.code === "SIN_RESPUESTA" ? "El teléfono no respondió al leer la agenda. Cierra y abre Jarvis, y prueba otra vez."
+              : "No se pudo leer la agenda.");
         }
         refrescar();
       });
