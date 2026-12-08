@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import apps_whatsapp, avisos_telefono, evolution_wa, integraciones, whatsapp_agenda, whatsapp_nombres
+from . import apps_whatsapp, avisos_telefono, evolution_wa, integraciones, whatsapp_agenda, whatsapp_medios, whatsapp_nombres
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ARCHIVO = 16 * 1024 * 1024   # el tope de WhatsApp para fotos; los documentos aguantan mas, pero basta
@@ -122,7 +122,10 @@ def mensajes(jid: str, peticion: Request, pagina: int = 1):
     if fallo:
         return fallo
     lista, fallo = _evolution(evolution_wa.mensajes, instancia, jid, POR_PAGINA, pagina=max(1, pagina))
-    return fallo or {"mensajes": lista, "jid": jid}
+    if fallo:
+        return fallo
+    whatsapp_medios.completar_mensajes(peticion.state.usuario.id, lista, a_pedido=0)   # solo lo ya leido
+    return {"mensajes": lista, "jid": jid}
 
 
 class Leidos(BaseModel):
@@ -217,6 +220,35 @@ def archivo_de_mensaje(id_mensaje: str, peticion: Request):
         cabeceras["Content-Disposition"] = f"inline; filename*=UTF-8''{_nombre_seguro(datos['nombre'])}"
     return Response(base64.b64decode(datos["base64"]), media_type=datos["mime"].split(";")[0].strip(),
                     headers=cabeceras)
+
+
+class ArchivoALeer(BaseModel):
+    tipo: str
+    mime: str | None = None
+    nombre: str | None = None
+    segundos: int | None = None
+    tamano: int | None = None
+
+
+@router.post("/api/apps/whatsapp/archivo/{id_mensaje}/leer")
+def leer_archivo(id_mensaje: str, datos: ArchivoALeer, peticion: Request):
+    """"Transcribir" / "Leer" en la vista: el texto del archivo (se cobra una sola vez, con el
+    margen de su organizacion; ver whatsapp_medios)."""
+    _, _, fallo = _con_instancia(peticion)
+    if fallo:
+        return fallo
+    datos = datos.model_dump()
+    motivo = whatsapp_medios.motivo_para_no_leer(datos)
+    if motivo:
+        return _error(422, f"No lo leo: {motivo}.")
+    usuario_id = peticion.state.usuario.id
+    texto = whatsapp_medios.leer(usuario_id, id_mensaje, datos)
+    if texto:
+        return {"texto": texto}
+    guardado = whatsapp_medios.leidos(usuario_id, [id_mensaje]).get(id_mensaje) or {}
+    if guardado.get("estado") == "no_se_lee":
+        return _error(422, f"No lo leo: {guardado.get('motivo') or 'no se pudo'}.")
+    return _error(502, "No se pudo leer ahora. Prueba otra vez en un rato.")
 
 
 def _nombre_seguro(nombre: str) -> str:

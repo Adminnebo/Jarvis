@@ -212,3 +212,32 @@ def test_renombrar_un_contacto(conectado, monkeypatch):
     assert (chat["nombre"], chat["a_mano"], chat["nombre_whatsapp"], chat["propio"]) == ("Pedro del taller", True, "Pedro", False)
     conectado.post(f"/api/apps/whatsapp/chats/{JID}/nombre", json={"nombre": "", "telefono": "18095550002"})
     assert conectado.get("/api/apps/whatsapp/chats").json()["chats"][0]["nombre"] == "Pedro"
+
+
+def test_leer_un_archivo_desde_la_vista_y_verlo_al_volver(conectado, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend import whatsapp_medios
+
+    monkeypatch.setattr(evolution_wa, "archivo", lambda inst, id_: {
+        "mime": "audio/ogg", "nombre": None, "base64": base64.b64encode(b"OGG" * 100).decode()})
+    llamadas = []
+    transcripciones = SimpleNamespace(create=lambda **kw: llamadas.append(kw) or SimpleNamespace(
+        text="Paso a buscarlo manana", usage=SimpleNamespace(model_dump=lambda: {"input_tokens": 300, "output_tokens": 10})))
+    monkeypatch.setattr(whatsapp_medios.cerebro, "cliente", lambda: SimpleNamespace(
+        audio=SimpleNamespace(transcriptions=transcripciones)))
+    nota = {"id": "n1", "jid": JID, "entrante": True, "tipo": "nota", "texto": "", "momento": 1,
+            "archivo": {"mime": "audio/ogg", "segundos": 4}}
+    monkeypatch.setattr(evolution_wa, "mensajes", lambda *a, **k: [dict(nota)])
+
+    assert conectado.get(f"/api/apps/whatsapp/chats/{JID}/mensajes").json()["mensajes"][0]["lectura"] is None
+    assert llamadas == []   # abrir el chat no lee nada (solo el boton)
+    r = conectado.post("/api/apps/whatsapp/archivo/n1/leer", json={"tipo": "nota", "mime": "audio/ogg", "segundos": 4})
+    assert r.json() == {"texto": "Paso a buscarlo manana"}
+    assert conectado.get(f"/api/apps/whatsapp/chats/{JID}/mensajes").json()["mensajes"][0]["lectura"] == "Paso a buscarlo manana"
+    assert len(llamadas) == 1
+
+
+def test_leer_un_video_no_se_hace(conectado):
+    r = conectado.post("/api/apps/whatsapp/archivo/v1/leer", json={"tipo": "video"})
+    assert r.status_code == 422 and "No lo leo" in r.json()["error"]
