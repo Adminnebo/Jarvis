@@ -10,9 +10,31 @@ const PERMISO = "jarvis_agenda_permiso";     // "si" | "no"
 const ULTIMA = "jarvis_agenda_ultima";       // ms de la última sincronización
 const CADA_MS = 24 * 3600 * 1000;
 
+// Jarvis corre en un iframe de estructura.js, y Capacitor en Android solo atiende los plugins
+// que pide el marco principal ("Plugin execution is allowed in Main Frame only"): con el
+// Capacitor del iframe la llamada ni llegaba al teléfono y Android nunca pedía el permiso.
+// Mismo origen, así que se usa el de arriba (igual que NotaVoz en apps/whatsapp.js).
+function capacitor() {
+  let C = window.Capacitor;
+  try {
+    if (window.top !== window && window.top.Capacitor) C = window.top.Capacitor;
+  } catch { /* otro origen: el propio */ }
+  return C;
+}
+
 export function agendaNativa() {
-  const C = window.Capacitor;
+  const C = capacitor();
   return C?.isNativePlatform?.() ? C.Plugins?.Agenda || null : null;
+}
+
+// Si algo se traba del lado nativo, que el botón no quede en «Leyendo…» para siempre
+// (da tiempo a que la persona conteste el permiso de Android).
+const ESPERA_MS = 3 * 60 * 1000;
+function leerAgenda(agenda) {
+  return Promise.race([
+    agenda.leer(),
+    new Promise((_, mal) => setTimeout(() => mal(Object.assign(new Error("sin respuesta"), { code: "SIN_RESPUESTA" })), ESPERA_MS)),
+  ]);
 }
 
 const PREGUNTA = "¿Usar los nombres de tu agenda en WhatsApp?\n\n" +
@@ -41,7 +63,7 @@ export async function sincronizarAgenda({ forzar = false } = {}) {
       if (!si) return null;
     }
   }
-  const { contactos } = await agenda.leer();      // aquí Android pide el permiso de Contactos
+  const { contactos } = await leerAgenda(agenda);      // aquí Android pide el permiso de Contactos
   if (!contactos?.length) return null;
   const r = await fetch("/api/apps/whatsapp/agenda", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contactos }),
