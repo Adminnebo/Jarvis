@@ -54,8 +54,27 @@ async function tieneWhatsApp() {
   }
 }
 
+// Cada intento deja una linea en el log del servidor (cuantos leyo o que error dio): en el
+// APK no hay consola y, con un permiso de mas en algunos telefonos (Xiaomi), la agenda
+// puede llegar vacia sin ningun error.
+function anotar(mensaje) {
+  try {
+    fetch("/api/cliente/error", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ donde: "agenda " + navigator.userAgent, mensaje }) });
+  } catch (_) { /* nada */ }
+}
+
 /** Sincroniza si toca. Con forzar (botón de Integraciones) no mira la fecha ni el "no". */
 export async function sincronizarAgenda({ forzar = false } = {}) {
+  try {
+    return await sincronizar(forzar);
+  } catch (error) {
+    anotar(`fallo (${forzar ? "boton" : "al abrir"}): ${error?.code || ""} ${error?.message || error}`);
+    throw error;
+  }
+}
+
+async function sincronizar(forzar) {
   const agenda = agendaNativa();
   if (!agenda) return null;
   if (!forzar) {
@@ -69,11 +88,17 @@ export async function sincronizarAgenda({ forzar = false } = {}) {
     }
   }
   const { contactos } = await leerAgenda(agenda);      // aquí Android pide el permiso de Contactos
-  if (!contactos?.length) return null;
+  anotar(`leidos ${contactos?.length ?? "?"} contactos (${forzar ? "boton" : "al abrir"})`);
+  if (!contactos?.length) {
+    throw Object.assign(new Error("El teléfono devolvió la agenda vacía."), { code: "VACIA" });
+  }
   const r = await fetch("/api/apps/whatsapp/agenda", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contactos }),
   });
-  if (!r.ok) return null;
+  if (!r.ok) {
+    anotar(`el servidor respondio ${r.status}`);
+    return null;
+  }
   localStorage.setItem(PERMISO, "si");
   localStorage.setItem(ULTIMA, String(Date.now()));
   return r.json();
