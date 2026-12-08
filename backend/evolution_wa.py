@@ -303,6 +303,7 @@ def normalizar_mensaje(registro: dict) -> dict | None:
 
     return {
         "id": clave.get("id"), "jid": clave.get("remoteJid"), "entrante": not clave.get("fromMe"),
+        "telefono": telefono_de(clave),   # en chats @lid a veces solo viene en algunos mensajes
         "nombre": registro.get("pushName"), "momento": _momento(registro.get("messageTimestamp")),
         "tipo": tipo, "texto": texto, "descripcion": texto_de(registro.get("message")),
         "estado": estado, "cita": cita, "archivo": archivo,

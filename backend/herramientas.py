@@ -631,7 +631,8 @@ def _whatsapp_disponible() -> bool:
     "cual. Devuelve el resumen para confirmarlo. Usala solo cuando pidan mandar "
     "algo a un numero de WhatsApp. Los productos van por su Codigo del catalogo.",
     disponible=_whatsapp_disponible,
-    numero="El numero de WhatsApp tal como lo dijo el usuario",
+    numero="El numero de WhatsApp tal como lo dijo el usuario, o el nombre del contacto "
+           "(\"Jonas\", \"Tulio Nuñez\"): se busca en los contactos y chats de su WhatsApp",
     codigos="Opcional: codigos de productos separados por coma",
     tipo="Para productos: 'imagen', 'ficha' o 'ambas'. Solo lo que pidieron",
     nombres="Opcional: descripcion de cada producto, en el mismo orden y separadas por '|'",

@@ -362,3 +362,46 @@ def test_numeros_propios_sin_evolution_usa_la_variable(monkeypatch):
     monkeypatch.setenv("JARVIS_WHATSAPP_PROPIOS", "18095550000")
     monkeypatch.setattr(wa, "_propios", (0.0, set()))
     assert wa.numeros_propios() == {"18095550000"}
+
+
+# --- a un contacto por su nombre ("mandasela a Jonas") ---
+
+@pytest.fixture
+def contactos(monkeypatch):
+    from backend import whatsapp_chats
+
+    gente = [{"nombre": "Jonás Pérez", "numero": "18098039601"},
+             {"nombre": "Jefferson Ruiz", "numero": "18295550001"},
+             {"nombre": "Ana Gómez", "numero": "18095550002"},
+             {"nombre": "Ana Lucía Marte", "numero": "18495550003"}]
+
+    def buscar(usuario, texto):
+        from backend import parecidos
+        hay = [g for g in gente if parecidos.coincide(texto, g["nombre"])]
+        return hay or [g for g in gente if parecidos.parecido(texto, g["nombre"])]
+
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre", buscar)
+
+
+def test_por_nombre_va_al_numero_del_contacto(configurado, contactos):
+    texto = _preparar(numero="Jonás", cotizacion="JV-00002")
+    assert "aun NO enviado" in texto and "Jonás Pérez (+1 809-803-9601" in texto
+    assert "no por el WhatsApp personal" in texto
+    assert "Enviado por WhatsApp a Jonás Pérez (+1 809-803-9601)" in _confirmar()
+    assert configurado[0]["number"] == "18098039601"
+
+
+def test_por_nombre_como_lo_oye_la_voz(configurado, contactos):
+    assert "Jefferson Ruiz" in _preparar(numero="Yeferson", cotizacion="JV-00002")
+
+
+def test_por_nombre_con_varios_pregunta_cual_y_no_prepara(configurado, contactos):
+    texto = _preparar(numero="Ana", cotizacion="JV-00002")
+    assert "Hay 2 contactos" in texto and "Ana Gómez (+1 809-555-0002)" in texto and "Ana Lucía Marte" in texto
+    assert "No hay un envio pendiente" in _confirmar()
+
+
+def test_por_nombre_sin_nadie_pide_el_numero(configurado, contactos):
+    texto = _preparar(numero="Pedro", cotizacion="JV-00002")
+    assert "No encontre a «Pedro»" in texto and "numero" in texto
+    assert "No hay un envio pendiente" in _confirmar()

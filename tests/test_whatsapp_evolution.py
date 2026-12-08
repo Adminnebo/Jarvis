@@ -226,3 +226,25 @@ def test_barrido_recupera_el_ultimo_mensaje(conectado, monkeypatch):
     whatsapp_chats._ultimo_barrido["u1"] = time.time() - 3600
     whatsapp_chats.barrer("u1")
     assert len(pendientes()) == 1   # no lo repite
+
+
+def test_buscar_un_nombre_como_lo_oye_la_voz(conectado, monkeypatch):
+    chats = [{**CHATS[0], "id": "7@lid", "nombre": "Jefferson Ruiz", "telefono": "18295550001"}, CHATS[1]]
+    monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: chats)
+    for texto in ("Yeferson", "jeferson ruis", "Jeffersn"):
+        resultado = whatsapp_chats.buscar("u1", texto)
+        assert "chat id 7@lid" in resultado and "Maria" not in resultado, texto
+    assert "No encontre" in whatsapp_chats.buscar("u1", "Julio")
+
+
+def test_contactos_por_nombre_juntan_contactos_y_chats(conectado, monkeypatch):
+    monkeypatch.setattr(evolution_wa, "nombres_de_contactos", lambda inst: {
+        "18098039601@s.whatsapp.net": "Jonás Pérez", "99@lid": "Jonás Lid", "18291234567@s.whatsapp.net": "Carla"})
+    monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: [
+        {**CHATS[0], "id": "5@lid", "nombre": "Jonas Marte", "telefono": "18495550003"},
+        {**CHATS[0], "id": "6@lid", "nombre": "Jonás Pérez", "telefono": "18098039601"}])
+    hallados = whatsapp_chats.contactos_por_nombre("u1", "jonas")
+    assert hallados == [{"nombre": "Jonas Marte", "numero": "18495550003"},
+                        {"nombre": "Jonás Pérez", "numero": "18098039601"}]   # sin repetir; el @lid no tiene numero
+    assert whatsapp_chats.contactos_por_nombre("u1", "Yonas Perez") == [{"nombre": "Jonás Pérez", "numero": "18098039601"}]
+    assert whatsapp_chats.contactos_por_nombre("u1", "8095551234") == []

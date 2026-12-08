@@ -10,13 +10,12 @@ Ver docs/superpowers/specs/2026-11-09-integraciones-whatsapp-design.md.
 import os
 import re
 import threading
-import unicodedata
 import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, basedatos, evolution_wa, integraciones, whatsapp_nombres, zernio
+from . import avisos, basedatos, evolution_wa, integraciones, parecidos, whatsapp_nombres, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -369,20 +368,22 @@ def _explicar(error: zernio.ErrorZernio) -> ErrorChat:
     return ErrorChat(f"WhatsApp respondio con un error: {texto}")
 
 
-def _plano(texto) -> str:
-    """Sin tildes ni mayusculas: "Nuñez" y "nunez" son lo mismo."""
-    return "".join(c for c in unicodedata.normalize("NFKD", str(texto or ""))
-                   if not unicodedata.combining(c)).casefold()
-
-
 def _coincide(buscado: str, nombre, ultimo, telefono) -> bool:
     """Todas las palabras en el nombre ("tulio nunez" -> "Jh Tulio Cénen Nuñez"), el texto en el
     ultimo mensaje, o 4+ digitos en el numero."""
-    palabras = _plano(buscado).split()
     digitos = re.sub(r"\D", "", buscado)
-    return (bool(palabras) and all(p in _plano(nombre) for p in palabras)
-            or _plano(buscado).strip() in _plano(ultimo)
+    return (parecidos.coincide(buscado, nombre)
+            or parecidos.plano(buscado).strip() in parecidos.plano(ultimo)
             or (len(digitos) >= 4 and digitos in re.sub(r"\D", "", str(telefono or ""))))
+
+
+def _filtrar(chats: list[dict], buscado: str, nombre, ultimo, telefono) -> list[dict]:
+    """Los que coinciden tal cual; si no hay ninguno y se busco un nombre, los que suenan
+    parecido (con voz llega «Yeferson» por Jefferson). nombre/ultimo/telefono sacan el campo."""
+    exactos = [c for c in chats if _coincide(buscado, nombre(c), ultimo(c), telefono(c))]
+    if exactos or not parecidos.tiene_letras(buscado):
+        return exactos
+    return [c for c in chats if parecidos.parecido(buscado, nombre(c))]
 
 
 def buscar(usuario_id: str, texto: str = "") -> str:
@@ -396,8 +397,8 @@ def buscar(usuario_id: str, texto: str = "") -> str:
         raise _explicar(error) from error
     buscado = texto.strip()
     if buscado:
-        chats = [c for c in chats if _coincide(buscado, c.get("participantName"), c.get("lastMessage"),
-                                               c.get("participantId"))]
+        chats = _filtrar(chats, buscado, lambda c: c.get("participantName"), lambda c: c.get("lastMessage"),
+                         lambda c: c.get("participantId"))
     if not chats:
         return f"No encontre chats con «{texto}»." if buscado else "No hay chats recientes."
     lineas = []
@@ -609,7 +610,8 @@ def recibir_evolution(evento: dict, clave: str) -> str:
         clave_msj = mensaje.get("key") or {}
         if not clave_msj.get("fromMe"):   # el nombre que el contacto se puso, para su chat
             try:
-                whatsapp_nombres.aprender(instancia, str(clave_msj.get("remoteJid") or ""), mensaje.get("pushName"))
+                whatsapp_nombres.aprender(instancia, str(clave_msj.get("remoteJid") or ""), mensaje.get("pushName"),
+                                          evolution_wa.telefono_de(clave_msj))
             except Exception as error:  # noqa: BLE001 - un nombre nunca frena el aviso
                 print(f"  AVISO: no se guardo el nombre del chat: {error}")
         resultado = _mensaje_evolution(usuario_id, mensaje)
@@ -649,11 +651,40 @@ def _chats_evolution(instancia: str, limite: int) -> list[dict]:
         raise ErrorChat(f"WhatsApp respondio con un error: {error}") from error
 
 
+MAX_CANDIDATOS = 5
+
+
+def contactos_por_nombre(usuario_id: str, texto: str) -> list[dict]:
+    """[{nombre, numero}] de los contactos y chats del WhatsApp de la persona que se llaman asi.
+
+    Para mandar algo "a Jonás" sin dictar el numero. Primero tal cual y, si no hay nadie,
+    los que suenan parecido. [] si no tiene su WhatsApp conectado o no hay nadie.
+    """
+    instancia = _instancia(usuario_id)
+    if not instancia or not parecidos.tiene_letras(texto):
+        return []
+    personas: dict[str, str] = {}      # numero -> nombre
+    for jid, nombre in evolution_wa.nombres_de_contactos(instancia).items():
+        if jid.endswith("@s.whatsapp.net"):
+            personas.setdefault(re.sub(r"\D", "", jid.split("@")[0]), nombre)
+    try:
+        for chat in _chats_evolution(instancia, 300):
+            if chat.get("telefono") and chat.get("nombre"):
+                personas.setdefault(chat["telefono"], chat["nombre"])
+    except ErrorChat:
+        pass   # sin la lista de chats quedan los contactos
+    lista = [{"nombre": n, "numero": numero} for numero, n in personas.items() if numero]
+    hallados = [p for p in lista if parecidos.coincide(texto, p["nombre"])]
+    if not hallados:
+        hallados = [p for p in lista if parecidos.parecido(texto, p["nombre"])]
+    return sorted(hallados, key=lambda p: p["nombre"].casefold())
+
+
 def _buscar_evolution(instancia: str, texto: str) -> str:
     chats = _chats_evolution(instancia, 100 if texto.strip() else 15)
     buscado = texto.strip()
     if buscado:
-        chats = [c for c in chats if _coincide(buscado, c["nombre"], c["ultimo"], c["telefono"])]
+        chats = _filtrar(chats, buscado, lambda c: c["nombre"], lambda c: c["ultimo"], lambda c: c["telefono"])
     if not chats:
         return f"No encontre chats con «{texto}»." if buscado else "No hay chats recientes."
     lineas = []

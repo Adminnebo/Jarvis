@@ -5,8 +5,8 @@ import time
 from backend import evolution_wa, whatsapp_nombres
 
 
-def chat(jid, nombre=None):
-    return {"id": jid, "nombre": nombre, "telefono": "", "ultimo": ""}
+def chat(jid, nombre=None, telefono="18090000000"):
+    return {"id": jid, "nombre": nombre, "telefono": telefono, "ultimo": ""}
 
 
 def test_barre_los_chats_sin_nombre_una_sola_vez(monkeypatch):
@@ -55,3 +55,26 @@ def test_lo_que_aprende_el_webhook_no_pide_nada_a_evolution(monkeypatch):
     whatsapp_nombres.completar("jarvis-u1", chats)
     assert chats[0]["nombre"] == "Jefferson"
     assert whatsapp_nombres.completar("jarvis-otra", [chat("7@lid", "X")])[0]["nombre"] == "X"
+
+
+def test_el_numero_escondido_de_un_chat_lid_se_saca_de_sus_mensajes(monkeypatch):
+    pedidos = []
+    historia = [{"entrante": True, "nombre": "Jonas", "telefono": ""},
+                {"entrante": False, "nombre": None, "telefono": "18098039601"},
+                {"entrante": True, "nombre": "Jonas", "telefono": ""}]
+    monkeypatch.setattr(evolution_wa, "mensajes", lambda inst, jid, limite=30: pedidos.append(jid) or historia)
+    chats = [chat("5@lid", "Jonas", telefono="")]
+    whatsapp_nombres.completar("jarvis-u1", chats)
+    assert chats[0]["telefono"] == "18098039601"
+    otra_vez = [chat("5@lid", "Jonas", telefono="")]
+    whatsapp_nombres.completar("jarvis-u1", otra_vez)
+    assert otra_vez[0]["telefono"] == "18098039601" and pedidos == ["5@lid"]   # guardado
+
+
+def test_el_webhook_tambien_aprende_el_numero(monkeypatch):
+    monkeypatch.setattr(evolution_wa, "mensajes", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no")))
+    whatsapp_nombres.aprender("jarvis-u1", "8@lid", "", "18295550000")
+    whatsapp_nombres.aprender("jarvis-u1", "8@lid", "Carla")
+    chats = [chat("8@lid", telefono="")]
+    whatsapp_nombres.completar("jarvis-u1", chats)
+    assert (chats[0]["nombre"], chats[0]["telefono"]) == ("Carla", "18295550000")
