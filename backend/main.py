@@ -271,6 +271,18 @@ async def entrar(clave: str = Form("")):
     return respuesta
 
 
+@app.post("/salir")
+def salir():
+    """Cerrar sesion: borra la cookie de Jarvis y vuelve a la pantalla de entrada.
+
+    La cookie es firmada y sin estado en el servidor: borrarla es cerrar la sesion
+    en este navegador. Quien entra desde un panel con su token no tiene cookie.
+    """
+    respuesta = RedirectResponse("/", status_code=303)
+    respuesta.delete_cookie(acceso.COOKIE, httponly=True, samesite="lax", secure=rutas.hospedado())
+    return respuesta
+
+
 @app.get("/entrar")
 def pagina_de_entrada():
     """Donde aterriza quien llega desde un panel."""
@@ -461,6 +473,8 @@ def estado(peticion: Request):
         "rol": usuario.rol,
         "organizacion": cuentas.nombre_organizacion(usuario.organizacion_id),
         "es_admin_org": cuentas.es_admin_org(usuario.id),
+        # Hay sesion que cerrar si se entro con la cookie (no en local sin clave ni con token).
+        "puede_salir": acceso.protegido() and peticion.state.dispositivo == "navegador",
         "modelo": os.getenv("OPENAI_MODEL", "gpt-5.6-terra"),
         "modelo_voz": os.getenv("OPENAI_MODELO_VOZ", "gpt-realtime-2.1-mini"),
         "clave_configurada": bool(clave) and not clave.startswith("sk-pon-tu-clave"),

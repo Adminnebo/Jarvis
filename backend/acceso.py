@@ -430,6 +430,8 @@ function marcarQueVieneDeUnPanel() {
 
 LIBRES = (
     "/acceso", "/api/salud", "/api/version", "/entrar", "/acceso/supabase",
+    # Cerrar sesion tiene que funcionar aunque la cookie ya no valga.
+    "/salir",
     "/acceso/cuenta", "/api/dispositivos/vincular", "/privacidad", "/acerca",
     # Vuelve de Google sin cookie garantizada; la protege el state firmado (gmail.py).
     "/integraciones/gmail/callback",

@@ -702,6 +702,12 @@ function vieneDeUnPanel() {
   return leerMarca("jarvis_desde_panel") === "1";
 }
 
+$("btn-salir").addEventListener("click", async () => {
+  if (!confirm("¿Cerrar sesión en Jarvis?")) return;
+  try { await fetch("/salir", { method: "POST", credentials: "same-origin" }); } catch (_) { /* igual se va */ }
+  location.replace("/");
+});
+
 $("btn-volver").addEventListener("click", () => {
   // Los tres paneles abren Jarvis en otra pestana: cerrarla deja a la persona
   // en el panel exactamente donde estaba, en la conversacion o la cotizacion
@@ -898,6 +904,7 @@ async function cargarEstado() {
       abrirPanelIntegraciones();
     }
     $("btn-organizacion").hidden = !(esSuperAdmin && estado.es_admin_org);
+    $("btn-salir").hidden = !estado.puede_salir;
 
     if (vieneDeUnPanel()) {
       $("nombre-usuario").textContent = estado.usuario;
