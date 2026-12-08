@@ -2,6 +2,8 @@
    hay alguna conectada, la tarjeta "Avisos" con las reglas de "importante" y el
    WhatsApp donde llegan los avisos. Outlook trae además el horario laboral. */
 
+import { agendaNativa, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
+
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
 const lista = $$("lista-integraciones");
@@ -25,6 +27,7 @@ const APPS = {
     adios: (c) => `¿Desconectar ${c}? Seguirás usando WhatsApp en tu teléfono, pero Jarvis dejará de leer y avisarte.`,
     // Con Zernio (plan B) se escanea con WhatsApp Business; con Evolution, desde "Dispositivos vinculados".
     nota: "Escanearás un código QR desde tu teléfono. Si pasas más de 14 días sin abrir WhatsApp, se desvincula y tendrás que conectarlo de nuevo.",
+    extra: (app) => app.vincular ? bloqueDeAgenda() : null,
   },
   outlook: {
     conectar: "Conectar Outlook", cambiar: "Reconectar",
@@ -315,4 +318,59 @@ function formularioDeHorario() {
     mensaje.classList.toggle("mal", !r.ok);
   });
   return form;
+}
+
+/* Los nombres de la agenda del teléfono (web/agenda.js): cuántos hay, sincronizar desde la
+   app de Android y borrarlos. Sin agenda, los chats usan el nombre que cada uno se puso. */
+function bloqueDeAgenda() {
+  const caja = document.createElement("div");
+  caja.className = "agenda-telefono";
+  const texto = document.createElement("p");
+  texto.className = "fuente-destino";
+  const acciones = document.createElement("div");
+  acciones.className = "fuente-acciones";
+  caja.append(texto, acciones);
+
+  async function refrescar() {
+    let datos = { contactos: 0 };
+    try { datos = await (await fetch("/api/apps/whatsapp/agenda")).json(); } catch (_) { /* queda en 0 */ }
+    const cuando = datos.actualizado ? new Date(datos.actualizado * 1000).toLocaleString("es-DO", { dateStyle: "medium", timeStyle: "short" }) : "";
+    texto.textContent = datos.contactos
+      ? `Agenda del teléfono: ${datos.contactos} contactos (actualizada ${cuando}). Los chats usan esos nombres; los que no tienes guardados salen con «~».`
+      : agendaNativa()
+        ? "Los chats usan el nombre que cada contacto se puso en WhatsApp. Sincroniza tu agenda para ver los nombres con que los tienes guardados."
+        : "Los chats usan el nombre que cada contacto se puso en WhatsApp. Para usar los de tu agenda, abre Jarvis desde la app de Android.";
+    acciones.innerHTML = "";
+    if (agendaNativa()) {
+      const sincronizar = document.createElement("button");
+      sincronizar.className = "boton-mini";
+      sincronizar.textContent = datos.contactos ? "Actualizar agenda" : "Usar mi agenda";
+      sincronizar.addEventListener("click", async () => {
+        sincronizar.disabled = true;
+        sincronizar.textContent = "Leyendo la agenda…";
+        try {
+          const r = await sincronizarAgenda({ forzar: true });
+          if (!r) alert("No se pudo leer la agenda. Revisa que Jarvis tenga permiso de Contactos.");
+        } catch (error) {
+          alert(error?.code === "SIN_PERMISO" ? "Jarvis no tiene permiso para leer tus contactos." : "No se pudo leer la agenda.");
+        }
+        refrescar();
+      });
+      acciones.appendChild(sincronizar);
+    }
+    if (datos.contactos) {
+      const borrar = document.createElement("button");
+      borrar.className = "boton-mini peligro";
+      borrar.textContent = "Borrar agenda";
+      borrar.addEventListener("click", async () => {
+        if (!confirm("¿Borrar de Jarvis los contactos de tu agenda? Los chats volverán a usar el nombre que cada uno se puso.")) return;
+        await fetch("/api/apps/whatsapp/agenda", { method: "DELETE" });
+        olvidarAgenda();
+        refrescar();
+      });
+      acciones.appendChild(borrar);
+    }
+  }
+  refrescar();
+  return caja;
 }

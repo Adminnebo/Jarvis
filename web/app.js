@@ -15,6 +15,7 @@ import { abrirPanelOrganizacion } from "./organizacion.js";
 import { abrirPanelAsistente } from "./asistente.js";
 import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
+import { sincronizarAgenda } from "./agenda.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -874,6 +875,7 @@ bombillo.addEventListener("click", () => {
 setInterval(() => { vigilarVersion(); vigilarDatos(); }, 60000);
 
 let avisosIniciados = false;
+let agendaRevisada = false;
 
 async function cargarEstado() {
   try {
@@ -898,6 +900,8 @@ async function cargarEstado() {
     $("btn-app-correo").hidden = false;
     $("btn-app-calendario").hidden = false;
     if (!avisosIniciados) { avisosIniciados = true; iniciarAvisos((texto) => enviar(texto)); }
+    // En la app de Android: los nombres de la agenda del teléfono para WhatsApp (una vez al día).
+    if (!agendaRevisada) { agendaRevisada = true; sincronizarAgenda().catch(() => {}); }
     // Vuelta de Google: abrir el panel para que se vea la cuenta conectada.
     if (new URLSearchParams(location.search).get("integraciones")) {
       history.replaceState(null, "", location.pathname);

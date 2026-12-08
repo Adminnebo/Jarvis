@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import apps_whatsapp, evolution_wa, integraciones, whatsapp_nombres
+from . import apps_whatsapp, evolution_wa, integraciones, whatsapp_agenda, whatsapp_nombres
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ARCHIVO = 16 * 1024 * 1024   # el tope de WhatsApp para fotos; los documentos aguantan mas, pero basta
@@ -66,6 +66,38 @@ def chats(peticion: Request):
         return fallo
     lista, fallo = _evolution(evolution_wa.chats, instancia, limite=200)
     return fallo or {"chats": whatsapp_nombres.completar(instancia, lista)}
+
+
+class ContactoDeAgenda(BaseModel):
+    nombre: str = ""
+    numero: str = ""
+    normalizado: str = ""     # E.164 de Android, con el codigo de pais del telefono
+
+
+class Agenda(BaseModel):
+    contactos: list[ContactoDeAgenda] = []
+
+
+@router.get("/api/apps/whatsapp/agenda")
+def ver_agenda(peticion: Request):
+    return whatsapp_agenda.resumen(peticion.state.usuario.id)
+
+
+@router.post("/api/apps/whatsapp/agenda")
+def sincronizar_agenda(peticion: Request, datos: Agenda):
+    """La app de Android manda la agenda del telefono (con permiso de la persona)."""
+    if not datos.contactos:
+        return _error(400, "La agenda llego vacia: no se cambio nada.")
+    if len(datos.contactos) > whatsapp_agenda.MAX_CONTACTOS:
+        return _error(413, f"Son mas de {whatsapp_agenda.MAX_CONTACTOS} contactos.")
+    guardados = whatsapp_agenda.guardar(peticion.state.usuario.id, [c.model_dump() for c in datos.contactos])
+    return {"ok": True, "guardados": guardados, **whatsapp_agenda.resumen(peticion.state.usuario.id)}
+
+
+@router.delete("/api/apps/whatsapp/agenda")
+def borrar_agenda(peticion: Request):
+    whatsapp_agenda.borrar(peticion.state.usuario.id)
+    return {"ok": True}
 
 
 @router.get("/api/apps/whatsapp/chats/{jid}/mensajes")

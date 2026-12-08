@@ -253,6 +253,16 @@ _ESQUEMA = """
         PRIMARY KEY (instancia, jid)
     );
 
+    -- La agenda del telefono de cada persona (la manda la app de Android): el nombre con
+    -- que ella guardo cada numero. Va por encima del que se puso el contacto (whatsapp_agenda.py).
+    CREATE TABLE IF NOT EXISTS whatsapp_agenda (
+        usuario_id TEXT NOT NULL,
+        numero TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        actualizado REAL NOT NULL,
+        PRIMARY KEY (usuario_id, numero)
+    );
+
     -- WhatsApp por Evolution (ver evolution_wa.py): la instancia de cada persona
     -- y el secreto que lleva su webhook (?clave=), que dice de quien es cada evento.
     CREATE TABLE IF NOT EXISTS evolution_instancias (

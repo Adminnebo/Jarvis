@@ -12,6 +12,11 @@ a la oreja.
   al acercarlo a la oreja pone la pantalla negra y pasa al auricular; al quitarlo prende la pantalla y pausa (como WhatsApp). En el
   navegador no se puede: ahí sigue el `<audio>` de siempre, por el altavoz.
 
+- `AgendaPlugin.java`: el puente `Agenda` (`permiso`, `leer`) que usa `web/agenda.js`.
+  Con el permiso de Contactos devuelve nombre y número de cada contacto; la página
+  los manda a `/api/apps/whatsapp/agenda` al abrir (como mucho una vez al día) para
+  que los chats de WhatsApp usen el nombre con que la persona guardó a cada uno
+  (`backend/whatsapp_agenda.py`). Se borran desde Integraciones.
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con
   «Terminar»). Graba OGG/Opus mono 16 kHz en pedazos de 5 min y los sube él mismo
