@@ -44,6 +44,31 @@ SELECT cliente AS codigo, Marca AS marca, SUM(SubTotalItem) AS monto
 
 SQL_ULTIMO_DATO = "SELECT MAX(fecha) AS ultimo FROM List_OrdenVentasIA"
 
+# Vendedor de la ultima venta de cada cliente (JH no le asigna vendedor al cliente: va en cada venta).
+# Hasta dos filas por cliente: el ultimo vendedor propio y el ultimo de COBROS OFICINA (mostrador).
+_VENTAS_VENDEDOR = """
+SELECT cliente, fecha, Vendedor FROM List_OrdenVentasIA WHERE fecha >= %(desde)s
+UNION ALL
+SELECT cliente, fecha, Vendedor FROM List_PreFacturasContadoIA
+ WHERE fecha >= %(desde)s AND procesado = 1
+"""
+
+SQL_VENDEDORES = f"""
+SELECT codigo, vendedor, fecha FROM (
+  SELECT cliente AS codigo, LTRIM(RTRIM(Vendedor)) AS vendedor, fecha,
+         ROW_NUMBER() OVER (PARTITION BY cliente,
+                            CASE WHEN LTRIM(RTRIM(Vendedor)) = 'COBROS OFICINA' THEN 1 ELSE 0 END
+                            ORDER BY fecha DESC) AS n
+    FROM ({_VENTAS_VENDEDOR}) v WHERE LTRIM(RTRIM(ISNULL(Vendedor, ''))) <> '') x
+ WHERE n = 1
+"""
+
+# La nomina de vendedores: dice si el ultimo vendedor del cliente sigue en JH.
+SQL_EMPLEADOS = (
+    "SELECT Codigo AS id, LTRIM(RTRIM(Nombre)) AS nombre, Activo AS activo"
+    " FROM List_EmpleadosIA WHERE Vendedor = 1"
+)
+
 
 def clave() -> str:
     return os.getenv(CLAVE, "").strip()
@@ -82,10 +107,26 @@ def desde_de(texto: str | None, hoy: date | None = None) -> date:
 
 
 def ventas(desde: date) -> dict:
-    """Ultima compra y monto por cliente, monto por cliente y marca, y el ultimo dato de la base."""
+    """Ultima compra y monto por cliente, monto por cliente y marca, el ultimo dato de la base,
+    el vendedor de la ultima venta de cada cliente y la nomina de vendedores."""
     id_fuente = fuente()
     parametros = {"desde": desde.isoformat()}
     filas = fuentes.consultar(id_fuente, SQL_POR_CLIENTE, LIMITE, parametros=parametros)
     marcas = fuentes.consultar(id_fuente, SQL_POR_MARCA, LIMITE, parametros=parametros)
     ultimo = fuentes.consultar(id_fuente, SQL_ULTIMO_DATO, 1)
-    return {"ultimoDato": ultimo[0]["ultimo"] if ultimo else None, "filas": filas, "marcas": marcas}
+    # Vendedores y nomina son un extra para la pestana Derivar a humano: si fallan, las ventas igual
+    # salen (el panel toma el vendedor de KPIS y no dice si sigue en JH).
+    vendedores = empleados = None
+    try:
+        vendedores = fuentes.consultar(id_fuente, SQL_VENDEDORES, LIMITE, parametros=parametros)
+        empleados = fuentes.consultar(id_fuente, SQL_EMPLEADOS, LIMITE)
+    except Exception as e:  # noqa: BLE001 - cualquier falla de la fuente deja las ventas intactas
+        print(f"[puente-reactivacion] vendedores no disponibles: {e}", flush=True)
+        vendedores = empleados = None
+    return {
+        "ultimoDato": ultimo[0]["ultimo"] if ultimo else None,
+        "filas": filas,
+        "marcas": marcas,
+        "vendedores": vendedores,
+        "empleados": empleados,
+    }
