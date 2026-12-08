@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, basedatos, evolution_wa, integraciones, parecidos, whatsapp_nombres, zernio
+from . import avisos, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda, whatsapp_nombres, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -637,7 +637,7 @@ def _barrer_evolution(usuario_id: str, instancia: str, desde: float) -> None:
     with basedatos.conexion() as con:
         en_espera = {f["mensaje_id"] for f in con.execute(
             "SELECT mensaje_id FROM whatsapp_pendientes WHERE usuario_id = ?", (usuario_id,))}
-    for chat in evolution_wa.chats(instancia, 50):
+    for chat in whatsapp_agenda.aplicar(evolution_wa.chats(instancia, 50), whatsapp_agenda.nombres(usuario_id)):
         if (chat["ultimo_mio"] or chat["actualizado"] < desde or not chat["ultimo_id"]
                 or chat["ultimo_id"] in en_espera or avisos._resuelto(usuario_id, f"wa:{chat['ultimo_id']}")):
             continue
@@ -657,40 +657,54 @@ MAX_CANDIDATOS = 5
 def contactos_por_nombre(usuario_id: str, texto: str) -> list[dict]:
     """[{nombre, numero}] de los contactos y chats del WhatsApp de la persona que se llaman asi.
 
-    Para mandar algo "a Jonás" sin dictar el numero. Primero tal cual y, si no hay nadie,
-    los que suenan parecido. [] si no tiene su WhatsApp conectado o no hay nadie.
+    Para mandar algo "a Jonás" sin dictar el numero. Con agenda del telefono
+    (whatsapp_agenda), su nombre va primero y los que no estan en ella salen con «~».
+    Se busca por los dos nombres. Primero tal cual y, si no hay nadie, los que suenan
+    parecido. [] si no tiene su WhatsApp conectado o no hay nadie.
     """
     instancia = _instancia(usuario_id)
     if not instancia or not parecidos.tiene_letras(texto):
         return []
-    personas: dict[str, str] = {}      # numero -> nombre
+    agenda = whatsapp_agenda.nombres(usuario_id)
+    personas: dict[str, dict] = {numero: {"nombre": n, "alias": [n]} for numero, n in agenda.items()}
+
+    def sumar(numero: str, nombre) -> None:
+        if not (numero and nombre):
+            return
+        if numero in personas:
+            personas[numero]["alias"].append(nombre)
+        else:
+            personas[numero] = {"nombre": f"~ {nombre}" if agenda else nombre, "alias": [nombre]}
+
     for jid, nombre in evolution_wa.nombres_de_contactos(instancia).items():
         if jid.endswith("@s.whatsapp.net"):
-            personas.setdefault(re.sub(r"\D", "", jid.split("@")[0]), nombre)
+            sumar(re.sub(r"\D", "", jid.split("@")[0]), nombre)
     try:
         for chat in _chats_evolution(instancia, 300):
-            if chat.get("telefono") and chat.get("nombre"):
-                personas.setdefault(chat["telefono"], chat["nombre"])
+            sumar(chat.get("telefono") or "", chat.get("nombre_whatsapp") or (None if chat.get("agenda") else chat.get("nombre")))
     except ErrorChat:
-        pass   # sin la lista de chats quedan los contactos
-    lista = [{"nombre": n, "numero": numero} for numero, n in personas.items() if numero]
-    hallados = [p for p in lista if parecidos.coincide(texto, p["nombre"])]
+        pass   # sin la lista de chats quedan la agenda y los contactos
+    lista = [{"nombre": p["nombre"], "numero": numero, "alias": p["alias"]} for numero, p in personas.items()]
+    hallados = [p for p in lista if any(parecidos.coincide(texto, a) for a in p["alias"])]
     if not hallados:
-        hallados = [p for p in lista if parecidos.parecido(texto, p["nombre"])]
-    return sorted(hallados, key=lambda p: p["nombre"].casefold())
+        hallados = [p for p in lista if any(parecidos.parecido(texto, a) for a in p["alias"])]
+    return sorted(({"nombre": p["nombre"], "numero": p["numero"]} for p in hallados),
+                  key=lambda p: p["nombre"].lstrip("~ ").casefold())
 
 
 def _buscar_evolution(instancia: str, texto: str) -> str:
     chats = _chats_evolution(instancia, 100 if texto.strip() else 15)
     buscado = texto.strip()
     if buscado:
-        chats = _filtrar(chats, buscado, lambda c: c["nombre"], lambda c: c["ultimo"], lambda c: c["telefono"])
+        chats = _filtrar(chats, buscado, lambda c: f"{c['nombre'] or ''} {c.get('nombre_whatsapp') or ''}",
+                         lambda c: c["ultimo"], lambda c: c["telefono"])
     if not chats:
         return f"No encontre chats con «{texto}»." if buscado else "No hay chats recientes."
     lineas = []
     for c in chats[:15]:
         sin_leer = f" · {c['no_leidos']} sin leer" if c["no_leidos"] else ""
-        lineas.append(f"- chat id {c['id']} · {c['nombre'] or '?'} ({c['telefono'] or 'sin numero'})"
+        nombre = f"~ {c['nombre']}" if c.get("propio") else (c["nombre"] or "?")
+        lineas.append(f"- chat id {c['id']} · {nombre} ({c['telefono'] or 'sin numero'})"
                       f"{sin_leer} — {c['ultimo'][:120]}")
     return f"{len(lineas)} chat(s):\n" + "\n".join(lineas)
 

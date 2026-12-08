@@ -32,7 +32,9 @@ const numeroLegible = (jid) => {
   return d.length === 11 && d.startsWith("1") ? `+1 ${d.slice(1, 4)}-${d.slice(4, 7)}-${d.slice(7)}` : `+${d}`;
 };
 const plano = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();   // "Nuñez" = "nunez"
-const nombreDe = (chat) => chat?.nombre || numeroLegible(chat?.id) || chat?.telefono && `+${chat.telefono}` || "Desconocido";
+// «~» como en WhatsApp: no está en la agenda del teléfono, es el nombre que se puso (whatsapp_agenda.py).
+const nombreDe = (chat) => (chat?.nombre && chat.propio ? `~ ${chat.nombre}` : chat?.nombre)
+  || numeroLegible(chat?.id) || chat?.telefono && `+${chat.telefono}` || "Desconocido";
 
 function hora(segundos) {
   return new Date(segundos * 1000).toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" });

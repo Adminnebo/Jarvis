@@ -50,4 +50,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Notas de voz: pasar del altavoz al auricular de llamadas (NotaVozPlugin). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Solo nombre y número de los contactos, para los chats de WhatsApp (AgendaPlugin). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 </manifest>

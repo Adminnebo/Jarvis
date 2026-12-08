@@ -17,7 +17,7 @@ datos (decision del 2026-12-03).
 import re
 import time
 
-from . import basedatos, evolution_wa
+from . import basedatos, evolution_wa, whatsapp_agenda
 
 REINTENTO = 86400          # un chat sin nombre en sus mensajes se vuelve a mirar al dia
 MAX_POR_VEZ = 10           # cuantos chats sin nombre se barren por llamada (el resto, en la siguiente)
@@ -57,7 +57,15 @@ def _poner(chat: dict, nombre, telefono) -> None:
 
 
 def completar(instancia: str, chats: list[dict]) -> list[dict]:
-    """Pone nombre y numero a los chats que vienen sin ellos. Cambia la lista y la devuelve."""
+    """Pone nombre y numero a los chats que vienen sin ellos, y el nombre de la agenda del
+    telefono de la persona si la sincronizo (whatsapp_agenda). Cambia la lista y la devuelve."""
+    agenda = whatsapp_agenda.de_instancia(instancia)
+    whatsapp_agenda.aplicar(chats, agenda)
+    _completar(instancia, chats)
+    return whatsapp_agenda.aplicar(chats, agenda)   # otra vez: el barrido pudo hallar numeros
+
+
+def _completar(instancia: str, chats: list[dict]) -> list[dict]:
     faltan = [c for c in chats if not c.get("nombre") or not c.get("telefono")]
     if not faltan:
         return chats

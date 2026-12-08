@@ -163,3 +163,34 @@ def test_flujo_de_eventos():
         assert not apps_whatsapp._suscritos.get("u1")
 
     asyncio.run(prueba())
+
+
+# --- agenda del telefono (la manda la app de Android) ---
+
+def test_la_agenda_pone_sus_nombres_y_marca_a_los_demas(conectado, monkeypatch):
+    monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: [
+        {"id": "5@lid", "nombre": "Jh Tulio Cénen Nuñez", "telefono": "18098892024"},
+        {"id": JID, "nombre": "Pedro", "telefono": "18097778888"}])
+    sin = conectado.get("/api/apps/whatsapp/chats").json()["chats"]
+    assert [c["nombre"] for c in sin] == ["Jh Tulio Cénen Nuñez", "Pedro"] and not any(c.get("propio") for c in sin)
+
+    r = conectado.post("/api/apps/whatsapp/agenda", json={"contactos": [
+        {"nombre": "Tulio JH", "numero": "809-889-2024"},
+        {"nombre": "Mamá", "numero": "829 555 0000", "normalizado": "+18295550000"},
+        {"nombre": "Sin numero"}, {"nombre": "", "numero": "8095550001"}]})
+    assert r.json()["guardados"] == 2 and r.json()["contactos"] == 2
+
+    chats = conectado.get("/api/apps/whatsapp/chats").json()["chats"]
+    tulio, pedro = chats
+    assert (tulio["nombre"], tulio["agenda"], tulio["nombre_whatsapp"]) == ("Tulio JH", True, "Jh Tulio Cénen Nuñez")
+    assert (pedro["nombre"], pedro["propio"]) == ("Pedro", True)
+
+    assert conectado.delete("/api/apps/whatsapp/agenda").json() == {"ok": True}
+    assert conectado.get("/api/apps/whatsapp/agenda").json()["contactos"] == 0
+    assert conectado.get("/api/apps/whatsapp/chats").json()["chats"][0]["nombre"] == "Jh Tulio Cénen Nuñez"
+
+
+def test_una_agenda_vacia_no_borra_la_que_habia(conectado):
+    conectado.post("/api/apps/whatsapp/agenda", json={"contactos": [{"nombre": "Ana", "numero": "8095550002"}]})
+    assert conectado.post("/api/apps/whatsapp/agenda", json={"contactos": []}).status_code == 400
+    assert conectado.get("/api/apps/whatsapp/agenda").json()["contactos"] == 1
