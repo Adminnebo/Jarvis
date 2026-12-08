@@ -352,6 +352,21 @@
     </div>
   </div>
 
+  <script>
+    // Los errores de la pagina al log del servidor (en el APK no hay consola).
+    (function () {
+      var n = 0;
+      function mandar(mensaje, pila) {
+        if (++n > 5) return;
+        try {
+          fetch("/api/cliente/error", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ donde: location.pathname + " " + navigator.userAgent, mensaje: String(mensaje || ""), pila: String(pila || "") }) });
+        } catch (_) { /* nada */ }
+      }
+      window.addEventListener("error", function (e) { mandar(e.message + " @" + e.filename + ":" + e.lineno, e.error && e.error.stack); });
+      window.addEventListener("unhandledrejection", function (e) { mandar("promesa: " + (e.reason && e.reason.message || e.reason), e.reason && e.reason.stack); });
+    })();
+  </script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
