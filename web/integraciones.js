@@ -2,7 +2,7 @@
    hay alguna conectada, la tarjeta "Avisos" con las reglas de "importante" y el
    WhatsApp donde llegan los avisos. Outlook trae además el horario laboral. */
 
-import { agendaNativa, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
+import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
@@ -338,16 +338,18 @@ function bloqueDeAgenda() {
     texto.textContent = datos.contactos
       ? `Agenda del teléfono: ${datos.contactos} contactos (actualizada ${cuando}). Los chats usan esos nombres; los que no tienes guardados salen con «~».`
       : agendaNativa()
-        ? "Los chats usan el nombre que cada contacto se puso en WhatsApp. Sincroniza tu agenda para ver los nombres con que los tienes guardados."
-        : "Los chats usan el nombre que cada contacto se puso en WhatsApp. Para usar los de tu agenda, abre Jarvis desde la app de Android.";
+        ? "Los chats usan el nombre que cada contacto se puso en WhatsApp. Toca «Vincular contactos» para ver los nombres con que los tienes guardados en el teléfono."
+        : enLaApp()
+          ? "Esta versión de la app no puede leer los contactos del teléfono: instala la última (v5 o más nueva)."
+          : "Los chats usan el nombre que cada contacto se puso en WhatsApp. Para usar los de tu teléfono, abre Jarvis desde la app de Android.";
     acciones.innerHTML = "";
     if (agendaNativa()) {
       const sincronizar = document.createElement("button");
       sincronizar.className = "boton-mini";
-      sincronizar.textContent = datos.contactos ? "Actualizar agenda" : "Usar mi agenda";
+      sincronizar.textContent = datos.contactos ? "Actualizar contactos" : "Vincular contactos";
       sincronizar.addEventListener("click", async () => {
         sincronizar.disabled = true;
-        sincronizar.textContent = "Leyendo la agenda…";
+        sincronizar.textContent = "Leyendo los contactos…";
         try {
           const r = await sincronizarAgenda({ forzar: true });
           if (!r) alert("No se pudo leer la agenda. Revisa que Jarvis tenga permiso de Contactos.");
@@ -364,7 +366,7 @@ function bloqueDeAgenda() {
     if (datos.contactos) {
       const borrar = document.createElement("button");
       borrar.className = "boton-mini peligro";
-      borrar.textContent = "Borrar agenda";
+      borrar.textContent = "Desvincular contactos";
       borrar.addEventListener("click", async () => {
         if (!confirm("¿Borrar de Jarvis los contactos de tu agenda? Los chats volverán a usar el nombre que cada uno se puso.")) return;
         await fetch("/api/apps/whatsapp/agenda", { method: "DELETE" });
