@@ -3,12 +3,14 @@
    le cuentan que tienen abierto (postMessage "contexto") y Jarvis lo recibe con cada
    pregunta. Ver docs/superpowers/specs/2026-11-23-estructura-unica-design.md. */
 
+import { alTocarUnAviso } from "/notificaciones.js";
+
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
 
 const VISTAS = [
   { id: "jarvis", nombre: "Jarvis", src: () => `/asistente${location.search}`, icono: '<span class="mini-orbe"></span>' },
-  { id: "whatsapp", nombre: "WhatsApp", src: () => "/apps/whatsapp",
+  { id: "whatsapp", nombre: "WhatsApp", src: () => "/apps/whatsapp" + (estado.chatPedido ? `?chat=${encodeURIComponent(estado.chatPedido)}` : ""),
     icono: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.6.3-.2.2-.8.8-.8 2s.8 2.3.9 2.5c.1.2 1.6 2.5 4 3.5 1.5.6 2.1.7 2.8.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>' },
   { id: "correo", nombre: "Correo", src: () => "/apps/correo",
     icono: '<svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>' },
@@ -19,7 +21,7 @@ const VISTAS = [
 ];
 
 const estado = {
-  vista: null, marcos: new Map(), contextos: new Map(), ultimaApp: null,
+  vista: null, marcos: new Map(), contextos: new Map(), ultimaApp: null, chatPedido: null,
   contextoQuitado: false, rol: "usuario", esAdminOrg: false, nombre: "Jarvis",
 };
 
@@ -72,6 +74,16 @@ function ir(id, { empujar = true } = {}) {
   cerrarMenus();
 }
 window.addEventListener("popstate", () => ir(vistaDeLaDireccion(), { empujar: false }));
+
+/** Abre un chat de WhatsApp (o solo la vista, sin jid). Si el marco aun no existe, el chat
+    va en su direccion (?chat=): un postMessage a un marco que recien carga se pierde. */
+function abrirChatDeWhatsApp(jid) {
+  const yaEstaba = estado.marcos.has("whatsapp");
+  estado.chatPedido = jid || null;
+  ir("whatsapp");
+  estado.chatPedido = null;
+  if (jid && yaEstaba) estado.marcos.get("whatsapp").contentWindow?.postMessage({ tipo: "abrir", id: jid }, location.origin);
+}
 
 // ---------------------------------------------------------------- mensajes de las apps
 
@@ -273,7 +285,7 @@ async function abrirAvisos(boton) {
           return;
         }
         if (a.tipo !== "correo") return;
-        if (a.app === "whatsapp") { ir("whatsapp"); estado.marcos.get("whatsapp")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
+        if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
         else if (a.app === "gmail") { ir("correo"); estado.marcos.get("correo")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
         else preguntar(`Léeme el correo con id ${a.ref}`);
       });
@@ -423,6 +435,7 @@ if (Reconocer) {
 async function arrancar() {
   pintarRiel();
   ir(vistaDeLaDireccion(), { empujar: false });
+  alTocarUnAviso((jid) => { abrirChatDeWhatsApp(jid); cargarAvisos(); });   // notificaciones del APK
   try {
     const datos = await (await fetch("/api/estado")).json();
     Object.assign(estado, { rol: datos.rol, esAdminOrg: Boolean(datos.es_admin_org), nombre: datos.nombre || "Jarvis" });

@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda, whatsapp_nombres, zernio
+from . import avisos, avisos_telefono, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda, whatsapp_nombres, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -602,6 +602,8 @@ def recibir_evolution(evento: dict, clave: str) -> str:
             _desconectado(usuario_id, "Se desvinculo Jarvis de tu WhatsApp (Dispositivos vinculados).")
             return "desconectado"
         return "sin accion"
+    if tipo == "messages.update":
+        return _leido_evolution(usuario_id, datos)
     if tipo != "messages.upsert":
         return "sin accion"
 
@@ -615,6 +617,32 @@ def recibir_evolution(evento: dict, clave: str) -> str:
             except Exception as error:  # noqa: BLE001 - un nombre nunca frena el aviso
                 print(f"  AVISO: no se guardo el nombre del chat: {error}")
         resultado = _mensaje_evolution(usuario_id, mensaje)
+    return resultado
+
+
+def _leido_evolution(usuario_id: str, datos) -> str:
+    """READ de un mensaje que llego: la persona leyo ese chat (en el WhatsApp de su telefono,
+    que se lo cuenta a los dispositivos vinculados, o en Jarvis). Sus avisos quedan vistos
+    (y se quitan de la barra del telefono) y lo que esperaba para clasificarse ya no hace
+    falta, como cuando contesta. Un READ de lo que ella mando (fromMe) es del otro: no cuenta."""
+    resultado = "sin accion"
+    for dato in datos if isinstance(datos, list) else [datos]:
+        if not isinstance(dato, dict) or dato.get("fromMe") is True:
+            continue
+        if evolution_wa.estado_de(dato.get("status")) != "leido":
+            continue
+        jid = str(dato.get("remoteJid") or "")
+        if not evolution_wa.es_chat_personal(jid):
+            continue
+        with basedatos.conexion() as con:
+            fila = con.execute("SELECT rowid FROM whatsapp_pendientes WHERE usuario_id = ? AND conversacion = ? "
+                               "AND mensaje_id = ?", (usuario_id, jid, str(dato.get("keyId") or ""))).fetchone()
+        if fila:
+            _descartar_chat(usuario_id, jid, fila["rowid"])
+        vistos = avisos_telefono.vistos_del_chat(usuario_id, jid)
+        if vistos:
+            print(f"  WhatsApp: chat leido, {vistos} aviso(s) vistos")
+        resultado = "leido"
     return resultado
 
 
