@@ -28,23 +28,43 @@ def consultas(monkeypatch):
             return [{"ultimo": datetime(2026, 10, 19, 15, 9, 59)}]
         if "Marca AS marca" in sql:
             return [{"codigo": Decimal("10"), "marca": "MIGUELEZ", "monto": Decimal("900.50")}]
+        if "List_EmpleadosIA" in sql:
+            return [{"id": 81, "nombre": "LUIS PEÑA", "activo": True}]
+        if "AS vendedor" in sql:
+            return [{"codigo": Decimal("10"), "vendedor": "LUIS PEÑA", "fecha": datetime(2026, 3, 1)}]
         return [{"codigo": Decimal("10"), "ultima": datetime(2026, 3, 1), "monto": Decimal("1000.25")}]
 
     monkeypatch.setattr(fuentes, "consultar", falsa)
     return pedidas
 
 
-def test_ventas_corre_tres_consultas_de_solo_lectura_con_la_fecha_como_parametro(consultas):
+def test_ventas_corre_cinco_consultas_de_solo_lectura_con_la_fecha_como_parametro(consultas):
     datos = puente_reactivacion.ventas(date(2024, 11, 17))
-    assert len(consultas) == 3
+    assert len(consultas) == 5
     assert all(c["fuente"] == puente_reactivacion.FUENTE_POR_DEFECTO for c in consultas)
     con_fecha = [c for c in consultas if c["parametros"]]
-    assert len(con_fecha) == 2
+    assert len(con_fecha) == 3
     assert all(c["parametros"] == {"desde": "2024-11-17"} for c in con_fecha)
     assert all("2024-11-17" not in c["sql"] for c in consultas), "la fecha va como parametro, no pegada al SQL"
     assert datos["filas"] == [{"codigo": Decimal("10"), "ultima": datetime(2026, 3, 1), "monto": Decimal("1000.25")}]
     assert datos["marcas"][0]["marca"] == "MIGUELEZ"
     assert datos["ultimoDato"] == datetime(2026, 10, 19, 15, 9, 59)
+    assert datos["vendedores"] == [{"codigo": Decimal("10"), "vendedor": "LUIS PEÑA", "fecha": datetime(2026, 3, 1)}]
+    assert datos["empleados"] == [{"id": 81, "nombre": "LUIS PEÑA", "activo": True}]
+
+
+def test_si_fallan_los_vendedores_las_ventas_salen_igual(consultas, monkeypatch):
+    real = fuentes.consultar
+
+    def falla_vendedores(id_fuente, sql, limite=200, parametros=None):
+        if "AS vendedor" in sql:
+            raise RuntimeError("la vista no existe")
+        return real(id_fuente, sql, limite, parametros)
+
+    monkeypatch.setattr(fuentes, "consultar", falla_vendedores)
+    datos = puente_reactivacion.ventas(date(2024, 11, 17))
+    assert datos["filas"] and datos["marcas"]
+    assert datos["vendedores"] is None and datos["empleados"] is None
 
 
 def test_la_fuente_se_puede_cambiar_por_variable(consultas, monkeypatch):
