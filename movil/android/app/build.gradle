@@ -16,6 +16,19 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Llave fija (secreto JARVIS_APK_FIRMA, ver LEEME): asi cada version se instala encima de
+    // la anterior sin desinstalar. Sin la variable, la llave de depuracion de la maquina.
+    signingConfigs {
+        debug {
+            def fija = System.getenv("JARVIS_APK_FIRMA_ARCHIVO")
+            if (fija && file(fija).exists()) {
+                storeFile file(fija)
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
