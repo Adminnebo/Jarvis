@@ -1081,6 +1081,21 @@ def pdf_de_cotizacion(numero: str):
         return JSONResponse(status_code=404, content={"error": "No existe."})
 
 
+class ErrorDelCliente(BaseModel):
+    donde: str = ""
+    mensaje: str = ""
+    pila: str = ""
+
+
+@app.post("/api/cliente/error")
+def error_del_cliente(peticion: Request, error: ErrorDelCliente):
+    """Un error de JavaScript de la pagina, al log: en el APK no hay consola a mano."""
+    usuario = getattr(peticion.state, "usuario", None)
+    print(f"ERROR CLIENTE [{getattr(usuario, 'id', '?')}] {error.donde[:200]}: "
+          f"{error.mensaje[:500]} | {error.pila[:1500]!r}", flush=True)
+    return {"ok": True}
+
+
 @app.post("/api/conversacion/agregar")
 def agregar_a_conversacion(peticion: Request, mensaje: MensajeSuelto):
     """Guarda un turno de voz para que texto y voz compartan historial."""
