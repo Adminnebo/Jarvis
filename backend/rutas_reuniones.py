@@ -1,7 +1,8 @@
 """Rutas de las reuniones grabadas por el bot de Meet.
 
 - /api/reuniones/{id}/eventos|audio|hablantes: el bot, con el token de subida.
-- /api/reuniones, /api/reuniones/{id}, /grabar, /no-grabar, /preferencias: la persona, con su sesión.
+- /api/reuniones, /api/reuniones/{id}, /grabar, /no-grabar, /preferencias, /tareas-google:
+  la persona, con su sesión.
 - /reuniones/accion: el enlace de WhatsApp (GET muestra, POST hace: la vista previa
   de WhatsApp abre los enlaces con GET y no debe grabar ni cancelar nada).
 - /apps/reuniones: la página.
@@ -14,7 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import almacen_reuniones, bot_meet, reuniones
+from . import almacen_reuniones, bot_meet, google_tareas, reuniones, reuniones_trabajo
 from . import reuniones_datos as rd
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -164,7 +165,32 @@ def detalle(reunion_id: str, peticion: Request):
     r = rd.obtener(reunion_id)
     if r is None or not rd.puede_ver(reunion_id, peticion.state.usuario.id):
         return JSONResponse(status_code=404, content={"error": "No existe."})
-    return _publica(r, completa=True)
+    salida = _publica(r, completa=True)
+    salida["tareas_google"] = sorted(google_tareas.mandadas(reunion_id, peticion.state.usuario.id))
+    return salida
+
+
+@router.post("/api/reuniones/{reunion_id}/tareas-google")
+def tareas_a_google(reunion_id: str, peticion: Request):
+    """El botón «Mandar a Google Tasks»: crea las que esta persona todavía no mandó."""
+    usuario_id = peticion.state.usuario.id
+    r = rd.obtener(reunion_id)
+    if r is None or not rd.puede_ver(reunion_id, usuario_id):
+        return JSONResponse(status_code=404, content={"error": "No existe."})
+    tareas = reuniones.con_nombres_puestos(r).get("tareas") or []
+    if r["estado"] != "lista" or not tareas:
+        return JSONResponse(status_code=400, content={"error": "Esta reunión no tiene tareas."})
+    enlace = f"{reuniones_trabajo.BASE}/apps/reuniones#{reunion_id}"
+    try:
+        hecho = google_tareas.mandar_de_reunion(usuario_id, r, tareas, enlace)
+    except google_tareas.ErrorTareas as error:
+        return JSONResponse(status_code=409 if (error.sin_permiso or error.apagado) else 502,
+                            content={"error": str(error), "mandadas": sorted(google_tareas.mandadas(reunion_id, usuario_id))})
+    if hecho["creadas"] == 0:
+        mensaje = "Ya estaban todas en tu Google Tasks."
+    else:
+        mensaje = f"Listo: mandé {hecho['creadas']} {'tarea' if hecho['creadas'] == 1 else 'tareas'} a tu Google Tasks."
+    return {"mensaje": mensaje, **hecho}
 
 
 class Renombre(BaseModel):

@@ -982,6 +982,86 @@ def confirmar_cambio_evento(usuario: str = "") -> str:
     return _accion_cal(acciones_calendario.confirmar, usuario)
 
 
+# --------------------------------------------------------------------------
+# Tareas de Google (Google Tasks de quien habla)
+# --------------------------------------------------------------------------
+
+def _tareas(funcion, *args) -> str:
+    from . import google_tareas
+
+    try:
+        return funcion(*args)
+    except google_tareas.ErrorTareas as error:
+        return str(error)
+
+
+def _ver_tareas(usuario: str, lista: str) -> str:
+    from . import google_tareas
+
+    tareas = google_tareas.pendientes(usuario, lista)
+    if not tareas:
+        return "No tienes tareas pendientes en Google Tasks" + (f" en la lista «{lista}»." if lista else ".")
+    varias = len({t["lista_id"] for t in tareas}) > 1
+    lineas = []
+    for t in tareas[:60]:
+        extra = [f"vence {t['vence']}"] if t["vence"] else []
+        if varias:
+            extra.append(f"lista {t['lista']}")
+        nota = f" — {t['notas'][:120]}" if t["notas"] else ""
+        lineas.append(f"- {t['titulo']}" + (f" ({', '.join(extra)})" if extra else "") + f"{nota} [id {t['id']}]")
+    if len(tareas) > 60:
+        lineas.append(f"(y {len(tareas) - 60} mas)")
+    return "\n".join(lineas)
+
+
+@herramienta(
+    "Lista las tareas pendientes del Google Tasks de quien habla (las que vencen primero arriba), "
+    "con su id para completarlas.",
+    disponible=_gmail_disponible,
+    lista="Opcional: el nombre de una de sus listas; vacio = todas.",
+)
+def ver_tareas(lista: str = "", usuario: str = "") -> str:
+    return _tareas(_ver_tareas, usuario, lista)
+
+
+@herramienta(
+    "Prepara crear una tarea en el Google Tasks de quien habla. NO la crea: describe la tarea "
+    "para preguntarle. Despues del si, confirmar_tarea.",
+    disponible=_gmail_disponible,
+    titulo="Lo que hay que hacer, corto.",
+    notas="Opcional: detalles.",
+    fecha="Opcional: el dia en que vence, como 2026-12-12 (Google no guarda la hora).",
+    lista="Opcional: el nombre de una de sus listas; vacio = la principal.",
+)
+def crear_tarea(titulo: str, notas: str = "", fecha: str = "", lista: str = "", usuario: str = "") -> str:
+    from . import google_tareas
+
+    return _tareas(google_tareas.preparar_crear, usuario, titulo, notas, fecha, lista)
+
+
+@herramienta(
+    "Prepara marcar como hecha una tarea del Google Tasks de quien habla. NO la marca: dice cual "
+    "es para preguntarle. El id sale de ver_tareas. Despues del si, confirmar_tarea.",
+    disponible=_gmail_disponible,
+    id="El id de la tarea (de ver_tareas).",
+)
+def completar_tarea(id: str, usuario: str = "") -> str:  # noqa: A002
+    from . import google_tareas
+
+    return _tareas(google_tareas.preparar_completar, usuario, id)
+
+
+@herramienta(
+    "Hace lo que preparo crear_tarea o completar_tarea. Usala SOLO despues de que la persona "
+    "dijo que si.",
+    disponible=_gmail_disponible,
+)
+def confirmar_tarea(usuario: str = "") -> str:
+    from . import google_tareas
+
+    return _tareas(google_tareas.confirmar, usuario)
+
+
 @herramienta(
     "Consulta los datos del panel de JH desde el que te hablan (solo lectura, con los permisos de la "
     "persona). Las consultas disponibles vienen en tus instrucciones de este turno.",
