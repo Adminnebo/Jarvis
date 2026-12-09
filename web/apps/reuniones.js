@@ -54,6 +54,57 @@ function seccion(caja, titulo, nodo) {
   caja.append(s);
 }
 
+// Las tareas de la reunión, con el botón que las manda al Google Tasks de quien mira
+// (cada persona las suyas; las que ya mandó quedan marcadas y no se repiten).
+function tareasDe(x) {
+  const caja = document.createElement("div");
+  const ul = document.createElement("ul");
+  ul.className = "tareas";
+  const pintar = (mandadas) => {
+    ul.replaceChildren();
+    x.tareas.forEach((t, i) => {
+      const li = document.createElement("li");
+      li.textContent = `${t.quien || "?"}: ${t.que || ""}` + (t.cuando ? ` (${t.cuando})` : "");
+      if (mandadas.has(i)) {
+        const marca = document.createElement("span");
+        marca.className = "en-google";
+        marca.textContent = "✓ en Google Tasks";
+        li.append(" ", marca);
+      }
+      ul.append(li);
+    });
+    const faltan = x.tareas.length - mandadas.size;
+    boton.hidden = faltan <= 0;
+    boton.textContent = mandadas.size ? `Mandar las ${faltan} que faltan a Google Tasks` : "Mandar a Google Tasks";
+    if (faltan === 1 && mandadas.size) boton.textContent = "Mandar la que falta a Google Tasks";
+  };
+  const fila = document.createElement("div");
+  fila.className = "tareas-google";
+  const boton = document.createElement("button");
+  boton.type = "button";
+  const nota = document.createElement("span");
+  nota.className = "tareas-nota";
+  nota.setAttribute("role", "status");
+  boton.addEventListener("click", async () => {
+    boton.disabled = true;
+    nota.textContent = "Mandando…";
+    try {
+      const r = await fetch(`/api/reuniones/${encodeURIComponent(x.id)}/tareas-google`, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      nota.textContent = d.mensaje || d.error || "No se pudo mandar.";
+      if (Array.isArray(d.mandadas)) pintar(new Set(d.mandadas));
+    } catch {
+      nota.textContent = "No hay conexión. Intenta de nuevo.";
+    } finally {
+      boton.disabled = false;
+    }
+  });
+  fila.append(boton, nota);
+  pintar(new Set(x.tareas_google || []));
+  caja.append(ul, fila);
+  return caja;
+}
+
 async function abrir(id) {
   abierta = id;
   document.querySelectorAll(".fila").forEach((f) => f.classList.toggle("activa", f.dataset.id === id));
@@ -80,15 +131,7 @@ async function abrir(id) {
   resumen.textContent = x.resumen || "";
   seccion(caja, "Resumen", resumen);
 
-  if (x.tareas.length) {
-    const ul = document.createElement("ul");
-    for (const t of x.tareas) {
-      const li = document.createElement("li");
-      li.textContent = `${t.quien || "?"}: ${t.que || ""}` + (t.cuando ? ` (${t.cuando})` : "");
-      ul.append(li);
-    }
-    seccion(caja, "Tareas", ul);
-  }
+  if (x.tareas.length) seccion(caja, "Tareas", tareasDe(x));
 
   const genericas = x.tipo === "presencial" ? x.hablantes
     : x.hablantes.filter((v) => /^(Hablante|Participante) /.test(v.etiqueta));

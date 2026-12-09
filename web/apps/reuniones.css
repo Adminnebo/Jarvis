@@ -168,3 +168,11 @@ body.embebido { --k-barra: 0px; }
   font-size: 15px; cursor: pointer; }
 .invitar-lista input { display: inline-block; width: 18px; height: 18px; margin: 0; }
 .invitar-lista .vacio { padding: 10px 2px; color: var(--k-tenue); font-size: 13px; }
+
+.tareas .en-google { color: var(--k-tenue); font-size: 12.5px; white-space: nowrap; }
+.tareas-google { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.tareas-google button { min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--k-linea);
+  font-weight: 500; }
+.tareas-google button:hover:not(:disabled) { background: var(--k-hover); }
+.tareas-google button:disabled { opacity: .6; cursor: default; }
+.tareas-nota { color: var(--k-tenue); font-size: 13px; }

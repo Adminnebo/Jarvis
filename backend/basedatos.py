@@ -399,6 +399,17 @@ _ESQUEMA = """
         PRIMARY KEY (reunion_id, participante_id, segundo)
     );
 
+    -- Tareas de una reunión que cada persona ya mandó a su Google Tasks (google_tareas.py),
+    -- para que el botón no las duplique. indice = posición en reuniones.tareas.
+    CREATE TABLE IF NOT EXISTS reunion_tareas_google (
+        reunion_id TEXT NOT NULL REFERENCES reuniones (id) ON DELETE CASCADE,
+        usuario_id TEXT NOT NULL,
+        indice INTEGER NOT NULL,
+        tarea_id TEXT NOT NULL,
+        creada TEXT NOT NULL,
+        PRIMARY KEY (reunion_id, usuario_id, indice)
+    );
+
     CREATE TABLE IF NOT EXISTS reuniones_preferencias (
         usuario_id TEXT PRIMARY KEY,
         grabar_siempre INTEGER NOT NULL DEFAULT 0
