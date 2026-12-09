@@ -64,15 +64,23 @@ function burbuja(clase, texto = "") {
   nodo.className = `mensaje ${clase}`;
   nodo.textContent = texto;
   conversacion.appendChild(nodo);
-  aLoUltimo();
+  aLoUltimo(clase.split(" ")[0] === "usuario");   // lo que manda la persona siempre la lleva abajo
   return nodo;
 }
 
-/* Lo ultimo se muestra arriba (style.css invierte el orden), asi que seguir
-   la conversacion es volver al principio de la pagina. */
-function aLoUltimo() {
-  if (window.scrollY > 0) window.scrollTo({ top: 0 });
+/* Como un chat: lo ultimo queda abajo, junto a la barra de escribir. Mientras la
+   persona este abajo, lo nuevo (y cada trozo de una respuesta que va llegando) la
+   mantiene ahi; si subio a leer lo viejo, no se la mueve. */
+let pegadoAbajo = true;
+conversacion.addEventListener("scroll", () => {
+  pegadoAbajo = conversacion.scrollHeight - conversacion.scrollTop - conversacion.clientHeight < 80;
+}, { passive: true });
+function aLoUltimo(forzar = false) {
+  if (forzar) pegadoAbajo = true;
+  if (pegadoAbajo) conversacion.scrollTop = conversacion.scrollHeight;
 }
+// El teclado del telefono achica la vista: que no tape lo ultimo.
+window.addEventListener("resize", () => aLoUltimo());
 
 /* Imagenes y fichas tecnicas que manda Jarvis. Cada una abre el archivo
    original en otra pestana: la miniatura es para reconocerla, no para leerla. */
@@ -970,6 +978,8 @@ async function cargarEstado() {
     }
     burbuja(mensaje.role === "user" ? "usuario" : "jarvis", mensaje.content || "");
   }
+  aLoUltimo(true);
+  requestAnimationFrame(() => aLoUltimo());   // despues de que cargue la letra, que cambia los altos
 
   enReposo();
 })();

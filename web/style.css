@@ -23,9 +23,14 @@
 
 * { box-sizing: border-box; }
 
+/* Como un chat: la pagina no se mueve. Arriba la barra y el orbe; en medio la
+   conversacion, que es lo unico que se desplaza; abajo, siempre a la vista, la
+   barra de escribir con Voz en vivo. */
 body {
   margin: 0;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--fondo);
@@ -161,6 +166,8 @@ body {
 /* ---------- Orbe ---------- */
 
 .escena {
+  flex: none;
+  order: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -266,21 +273,27 @@ body {
 
 /* ---------- Conversacion ---------- */
 
-/* Lo ultimo va arriba, pegado al orbe y a la entrada: la pagina crece hacia
-   abajo, y con lo nuevo al final habia que bajar a buscar cada respuesta. El
-   orden se invierte aqui y no en app.js, que sigue agregando al final. */
+/* Lo ultimo abajo, pegado a la barra de escribir; subiendo se ve lo viejo
+   (app.js la mantiene abajo mientras la persona no suba a leer). El relleno a
+   los lados centra la columna sin que la barra de desplazamiento quede en medio. */
 .conversacion {
-  flex: 1;
+  order: 2;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 20px 32px;
+  overscroll-behavior: contain;
+  padding: 8px max(20px, calc((100% - 740px) / 2)) 16px;
   display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
+  flex-direction: column;
   gap: 16px;
-  max-width: 780px;
   width: 100%;
-  margin: 0 auto;
+  /* Lo de arriba se desvanece bajo el orbe en vez de cortarse en seco. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px);
 }
+/* Con pocos mensajes, quedan abajo junto a la barra (margin-top:auto no rompe el
+   desplazamiento como justify-content:flex-end). */
+.conversacion > :first-child { margin-top: auto; }
 
 /* Sin burbujas: tus mensajes en gris con "Tú", las respuestas en blanco con
    una linea de acento a la izquierda. */
@@ -386,17 +399,18 @@ body {
 
 /* ---------- Barra de entrada ---------- */
 
-/* Arriba y pegada: los controles quedan siempre a la vista aunque la
-   conversacion crezca, y no hay que bajar para escribir. */
-/* Una sola caja con todo adentro: el campo de texto sin borde propio. */
+/* Abajo y fija: escribir, el microfono y Voz en vivo siempre a la vista, por
+   larga que sea la conversacion. Una sola caja con todo adentro: el campo de
+   texto sin borde propio. */
 .entrada {
-  position: sticky;
-  top: var(--alto-barra, 52px);
+  position: relative;
+  order: 3;
+  flex: none;
   z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 14px auto 0;
+  margin: 8px auto 14px;
   width: min(780px, calc(100% - 32px));
   padding: 5px 5px 5px 14px;
   border: 1px solid var(--borde);
@@ -1107,9 +1121,8 @@ body {
   .acciones.abierto > .boton-texto:not(.boton-menu):not([hidden]) { display: block; width: 100%; text-align: left; }
   .acciones.abierto > .meta, .acciones.abierto > .nombre-usuario { padding: 4px 9px; margin: 0; }
 
-  /* La entrada abajo, para el pulgar. */
+  /* La entrada de borde a borde, para el pulgar. */
   .entrada {
-    position: sticky; top: auto; bottom: 0; order: 10;
     width: 100%; margin: 0; border-radius: 0; border-width: 1px 0 0;
     background: var(--fondo); padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   }
@@ -1132,7 +1145,8 @@ body {
 
 /* Avatar del asistente: con el, el orbe deja su lugar pero sigue recibiendo
    las clases de estado (avatar.js las observa). */
-.avatar { width: min(420px, 85vw); height: auto; aspect-ratio: 4 / 5; }
+/* Su alto tiene tope: debajo tiene que quedar lugar para la conversacion. */
+.avatar { height: min(420px, 34vh); height: min(420px, 34dvh); width: auto; max-width: 85vw; aspect-ratio: 4 / 5; }
 body.con-avatar .orbe { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 /* Diccionario por tabla */
 .diccionario { margin: 4px 0 6px; font-size: 13px; }
@@ -1420,4 +1434,14 @@ body.embebido #btn-reiniciar { display: none !important; }
 .chip-apps span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-apps button { width: 20px; height: 20px; border-radius: 50%; border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; }
 .chip-apps[hidden] { display: none; }
-@media (max-width: 700px) { .chip-apps { position: absolute; bottom: calc(100% + 6px); left: 12px; max-width: calc(100% - 24px); } .entrada { position: relative; } }
+@media (max-width: 700px) { .chip-apps { position: absolute; bottom: calc(100% + 6px); left: 12px; max-width: calc(100% - 24px); } }
+
+/* Pantallas bajitas (telefono acostado, teclado abierto): el orbe se achica para
+   que la conversacion no quede en una rendija. */
+@media (max-height: 600px) {
+  .escena { padding: 6px 20px 4px; gap: 6px; }
+  .orbe { width: 56px; height: 56px; }
+  .orbe .nucleo { width: 24px; height: 24px; }
+  .pie-orbe { display: none; }
+  .avatar { height: 24vh; height: 24dvh; }
+}
