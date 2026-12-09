@@ -36,9 +36,15 @@ function pintarRiel() {
     b.dataset.vista = v.id;
     b.setAttribute("aria-label", v.nombre);
     b.innerHTML = `<span class="riel-icono">${v.icono}<span class="globo" hidden></span></span><span class="riel-texto">${v.nombre}</span>${v.id === "calendario" ? '<span class="proximo" hidden></span>' : ""}`;
-    b.addEventListener("click", () => ir(v.id));
+    b.addEventListener("click", () => { cerrarPanelesDeJarvis(); ir(v.id); });
     caja.appendChild(b);
   }
+}
+
+/** Tocar la barra saca de los paneles de la vista de Jarvis (Integraciones, Avisos...):
+    si no, tocar la bolita de Jarvis con un panel abierto no hacia nada. La mesa se queda. */
+function cerrarPanelesDeJarvis() {
+  estado.marcos.get("jarvis")?.contentWindow?.postMessage({ tipo: "cerrar-paneles" }, location.origin);
 }
 
 function vistaDeLaDireccion() {
