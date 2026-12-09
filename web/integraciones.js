@@ -112,6 +112,9 @@ function tarjetaApp(app, apps) {
     const conectar = document.createElement("a");
     conectar.className = "boton-mini";
     conectar.href = datos.ruta;
+    // Fuera del marco: Google y Microsoft no abren su inicio de sesion dentro de un iframe
+    // (Google da un 403), y en la app eso lo manda al navegador, donde si se puede.
+    conectar.target = "_top";
     conectar.textContent = app.estado === "conectado" ? datos.cambiar : datos.conectar;
     acciones.appendChild(conectar);
   }

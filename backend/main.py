@@ -1533,6 +1533,16 @@ def _pagina_simple(titulo: str, mensaje: str, status: int) -> HTMLResponse:
         status_code=status)
 
 
+def _conectado_y_volver(peticion: Request, usuario_id: str, app: str, nombre: str):
+    """Tras conectar: al panel si este navegador es el de esa persona. Si no (en la app de
+    Android el inicio de sesion se abre en Chrome, que no tiene la sesion de Jarvis), una
+    pagina que dice que ya esta, en vez de mandarla a iniciar sesion."""
+    quien = acceso.usuario_de_token(peticion.cookies.get(acceso.COOKIE))
+    if quien is not None and quien.id == usuario_id:
+        return RedirectResponse(f"/?integraciones={app}", status_code=302)
+    return _pagina_simple(f"{nombre} conectado", "Listo. Ya puedes cerrar esta pestaña y volver a Jarvis.", 200)
+
+
 @app.get("/api/integraciones")
 def ver_integraciones(peticion: Request):
     return {"apps": integraciones.catalogo(peticion.state.usuario.id)}
@@ -1546,7 +1556,7 @@ def conectar_gmail(peticion: Request):
 
 
 @app.get("/integraciones/gmail/callback")
-def vuelta_de_google(state: str = "", code: str = "", error: str = ""):
+def vuelta_de_google(peticion: Request, state: str = "", code: str = "", error: str = ""):
     """Libre (acceso.LIBRES): quien conecta sale del state firmado, no de la cookie."""
     usuario_id = gmail.leer_estado(state)
     if usuario_id is None:
@@ -1558,7 +1568,7 @@ def vuelta_de_google(state: str = "", code: str = "", error: str = ""):
         integraciones.conectar_gmail(usuario_id, code)
     except gmail.ErrorGmail as fallo:
         return _pagina_simple("Gmail no se conecto", str(fallo), 400)
-    return RedirectResponse("/?integraciones=gmail", status_code=302)
+    return _conectado_y_volver(peticion, usuario_id, "gmail", "Gmail")
 
 
 @app.delete("/api/integraciones/gmail")
@@ -1616,7 +1626,7 @@ def conectar_whatsapp(peticion: Request):
 
 
 @app.get("/integraciones/whatsapp/callback")
-def vuelta_de_zernio(estado: str = "", connected: str = "", profileId: str = "",  # noqa: N803 - asi los manda Zernio
+def vuelta_de_zernio(peticion: Request, estado: str = "", connected: str = "", profileId: str = "",  # noqa: N803 - asi los manda Zernio
                      accountId: str = "", username: str = "", error: str = ""):  # noqa: N803
     """Libre (acceso.LIBRES): quien conecta sale del estado firmado, no de la cookie."""
     usuario_id = gmail.leer_estado(estado)
@@ -1629,7 +1639,7 @@ def vuelta_de_zernio(estado: str = "", connected: str = "", profileId: str = "",
     if not cuenta or cuenta["perfil_id"] != profileId:
         return _pagina_simple("WhatsApp no se conecto", "La conexion no corresponde a tu cuenta. Intentalo de nuevo.", 400)
     integraciones.guardar_whatsapp(usuario_id, accountId, username or accountId)
-    return RedirectResponse("/?integraciones=whatsapp", status_code=302)
+    return _conectado_y_volver(peticion, usuario_id, "whatsapp", "WhatsApp")
 
 
 class VincularWhatsApp(BaseModel):
@@ -1708,7 +1718,7 @@ def conectar_outlook(peticion: Request):
 
 
 @app.get("/integraciones/outlook/callback")
-def vuelta_de_outlook(estado: str = "", connected: str = "", profileId: str = "",  # noqa: N803 - asi los manda Zernio
+def vuelta_de_outlook(peticion: Request, estado: str = "", connected: str = "", profileId: str = "",  # noqa: N803 - asi los manda Zernio
                       accountId: str = "", username: str = "", error: str = ""):  # noqa: N803
     """Libre (acceso.LIBRES): quien conecta sale del estado firmado, no de la cookie."""
     usuario_id = gmail.leer_estado(estado)
@@ -1722,7 +1732,7 @@ def vuelta_de_outlook(estado: str = "", connected: str = "", profileId: str = ""
     if not cuenta or cuenta["perfil_id"] != profileId:
         return _pagina_simple("Outlook no se conecto", "La conexion no corresponde a tu cuenta. Intentalo de nuevo.", 400)
     integraciones.guardar_outlook(usuario_id, accountId, username or accountId)
-    return RedirectResponse("/?integraciones=outlook", status_code=302)
+    return _conectado_y_volver(peticion, usuario_id, "outlook", "Outlook")
 
 
 @app.delete("/api/integraciones/outlook")

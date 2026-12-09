@@ -31,7 +31,22 @@ def test_callback_sin_sesion_pero_con_estado_conecta(admin, monkeypatch):
     estado = gmail.crear_estado("admin")
     monkeypatch.setattr(integraciones, "conectar_gmail", lambda u, c: "ana@gmail.com" if u == "admin" else None)
     r = TestClient(app).get(f"/integraciones/gmail/callback?code=abc&state={estado}", follow_redirects=False)
+    # Sin la sesion (la app de Android abre Google en Chrome): no se le manda a iniciar sesion.
+    assert r.status_code == 200 and "Gmail conectado" in r.text and "volver a Jarvis" in r.text
+
+
+def test_callback_en_el_navegador_de_esa_persona_vuelve_al_panel(admin, monkeypatch):
+    estado = gmail.crear_estado("admin")
+    monkeypatch.setattr(integraciones, "conectar_gmail", lambda u, c: "ana@gmail.com")
+    r = admin.get(f"/integraciones/gmail/callback?code=abc&state={estado}", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/?integraciones=gmail"
+
+
+def test_callback_con_la_sesion_de_otra_persona_no_la_mete_en_su_panel(admin, monkeypatch):
+    estado = gmail.crear_estado("otra-persona")
+    monkeypatch.setattr(integraciones, "conectar_gmail", lambda u, c: "ana@gmail.com")
+    r = admin.get(f"/integraciones/gmail/callback?code=abc&state={estado}", follow_redirects=False)
+    assert r.status_code == 200 and "Gmail conectado" in r.text
 
 
 def test_callback_con_estado_falso_es_400():
@@ -106,7 +121,7 @@ def test_callback_whatsapp_guarda_la_cuenta(con_zernio):
     r = TestClient(app).get(
         f"/integraciones/whatsapp/callback?estado={estado}&connected=whatsapp&profileId=p1"
         "&accountId=acc-1&username=%2B18095551234", follow_redirects=False)
-    assert r.status_code in (302, 307) and r.headers["location"] == "/?integraciones=whatsapp"
+    assert r.status_code == 200 and "WhatsApp conectado" in r.text
     assert integraciones.usuario_de_cuenta("acc-1") == "admin"
 
 
@@ -195,7 +210,7 @@ def test_callback_outlook_guarda_la_cuenta(con_zernio):
     r = TestClient(app).get(
         f"/integraciones/outlook/callback?estado={estado}&connected=microsoft&profileId=p1"
         "&accountId=acc-o1&username=ana%40contoso.com", follow_redirects=False)
-    assert r.status_code in (302, 307) and r.headers["location"] == "/?integraciones=outlook"
+    assert r.status_code == 200 and "Outlook conectado" in r.text
     assert integraciones.cuenta_outlook("admin") == "acc-o1"
     assert integraciones.conexion("admin", "outlook")["cuenta"] == "ana@contoso.com"
 
