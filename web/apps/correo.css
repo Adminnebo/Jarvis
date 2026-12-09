@@ -158,7 +158,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--g-azul);
 .redactor-cabecera { height: 40px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 16px; background: #343434; cursor: pointer; }
 .redactor-cabecera span { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .redactor-cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 16px; overflow-y: auto; }
-.campo { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--g-borde); min-height: 40px; color: var(--g-tenue); }
+.campo { position: relative; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--g-borde); min-height: 40px; color: var(--g-tenue); }
 .campo input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--g-texto); height: 38px; }
 .enlace { color: var(--g-tenue); font-size: 13px; }
 .enlace:hover { text-decoration: underline; }
@@ -259,3 +259,12 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--g-azul);
 /* Dentro de la estructura comun (/): su barra ya esta afuera. */
 body.embebido .jarvis-barra { display: none; }
 body.embebido { --g-barra: 0px; }
+
+/* Sugerencias del Para/CC/CCO (contactos de Google) */
+.sugerencias { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin: 0; padding: 4px 0; list-style: none;
+  background: var(--g-panel); border: 1px solid var(--g-borde); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,.45);
+  max-height: 260px; overflow-y: auto; }
+.sugerencias li { display: flex; flex-direction: column; gap: 1px; padding: 7px 12px; cursor: pointer; }
+.sugerencias li b { color: var(--g-texto); font-weight: 500; }
+.sugerencias li span { color: var(--g-tenue); font-size: 12px; }
+.sugerencias li:hover, .sugerencias li.marcada { background: var(--g-hover); }
