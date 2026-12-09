@@ -729,6 +729,7 @@ ORIGENES = {
     "reloj": "Puente del reloj",
     PRUEBAS: "Pruebas (banco de pruebas)",
     "whatsapp-archivos": "WhatsApp: archivos leidos (audios, fotos, documentos)",
+    "drive-archivos": "Drive: archivos leidos (PDF y fotos)",
 }
 
 # Un puente sin vincular es ese puente: se ve junto a los demas.

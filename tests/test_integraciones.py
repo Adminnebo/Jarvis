@@ -266,7 +266,8 @@ def test_catalogo_whatsapp_con_evolution(monkeypatch):
 def test_se_piden_drive_tareas_y_contactos():
     from urllib.parse import parse_qs, urlparse
     pedidos = parse_qs(urlparse(gmail.url_de_autorizacion("u1")).query)["scope"][0].split()
-    for permiso in (gmail.DRIVE, gmail.DRIVE_PROPIOS, gmail.TAREAS, gmail.CONTACTOS, gmail.OTROS_CONTACTOS,
+    assert not any("drive.file" in p for p in pedidos)   # Drive solo lectura
+    for permiso in (gmail.DRIVE, gmail.TAREAS, gmail.CONTACTOS, gmail.OTROS_CONTACTOS,
                     gmail.LEER, gmail.ENVIAR, gmail.MODIFICAR, gmail.CALENDARIO, gmail.CALENDARIOS):
         assert permiso in pedidos
 
