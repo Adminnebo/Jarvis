@@ -768,4 +768,16 @@ async function arrancar() {
     $("filas").innerHTML = `<li class="cargando">${esc(error.message)}</li>`;
   }
 }
+/** Al volver a la vista (en la app, despues de conectar en el navegador) se revisa si ya hay
+    conexion o permiso nuevo; si cambio, se recarga entera. */
+async function revisarConexionAlVolver() {
+  if (document.visibilityState !== "visible" || ($("conectar").hidden && $("franja").hidden)) return;
+  try {
+    const r = await fetch(API + "/estado");
+    const datos = await r.json();
+    if (datos.conectado && datos.modificar !== false) location.reload();
+  } catch { /* sin red: se revisa la proxima vez */ }
+}
+document.addEventListener("visibilitychange", revisarConexionAlVolver);
+
 arrancar();

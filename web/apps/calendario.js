@@ -779,4 +779,16 @@ async function arrancar() {
     if ($("conectar").hidden) $("centro").innerHTML = `<div class="ag-vacio">${esc(error.message)}</div>`;
   }
 }
+/** Al volver a la vista (en la app, despues de conectar en el navegador) se revisa si ya hay
+    conexion o permiso nuevo; si cambio, se recarga entera. */
+async function revisarConexionAlVolver() {
+  if (document.visibilityState !== "visible" || ($("conectar").hidden && $("franja").hidden)) return;
+  try {
+    const r = await fetch(API + "/estado");
+    const datos = await r.json();
+    if (datos.conectado && datos.lista !== false) location.reload();
+  } catch { /* sin red: se revisa la proxima vez */ }
+}
+document.addEventListener("visibilitychange", revisarConexionAlVolver);
+
 arrancar();
