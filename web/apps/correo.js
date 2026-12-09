@@ -576,6 +576,72 @@ function cambio() { redactor.cambios += 1; programarGuardado(); }
 ["r-para", "r-cc", "r-cco", "r-asunto"].forEach((id) => $(id).addEventListener("input", cambio));
 $("r-editor").addEventListener("input", cambio);
 
+// ---------------------------------------------------------------- sugerencias del Para (contactos de Google)
+// Al escribir en Para, CC o CCO se buscan sus contactos de Google por lo que va despues de la
+// ultima coma. Sin el permiso (o sin la API) no sale nada y el campo funciona como siempre.
+const sugerir = { caja: null, campo: null, lista: [], marcado: -1, reloj: null, pedido: 0 };
+
+function trozoFinal(valor) { return valor.slice(valor.lastIndexOf(",") + 1).trim(); }
+function cerrarSugerencias() {
+  sugerir.caja?.remove();
+  Object.assign(sugerir, { caja: null, lista: [], marcado: -1 });
+}
+function elegirSugerencia(i) {
+  const c = sugerir.lista[i];
+  const campo = sugerir.campo;
+  if (!c || !campo) return;
+  const corte = campo.value.lastIndexOf(",");
+  campo.value = (corte >= 0 ? `${campo.value.slice(0, corte + 1)} ` : "") + `${c.correo}, `;
+  cerrarSugerencias();
+  campo.focus();
+  cambio();
+}
+function marcarSugerencia(i) {
+  sugerir.marcado = i;
+  sugerir.caja?.querySelectorAll("li").forEach((li, n) => li.classList.toggle("marcada", n === i));
+}
+function pintarSugerencias(campo, lista) {
+  cerrarSugerencias();
+  if (!lista.length) return;
+  const caja = document.createElement("ul");
+  caja.className = "sugerencias";
+  caja.setAttribute("role", "listbox");
+  lista.forEach((c, i) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "option");
+    li.innerHTML = `<b>${esc(c.nombre || c.correo)}</b><span>${esc(c.correo)}</span>`;
+    li.addEventListener("pointerdown", (e) => { e.preventDefault(); elegirSugerencia(i); });
+    caja.appendChild(li);
+  });
+  campo.closest(".campo").appendChild(caja);
+  Object.assign(sugerir, { caja, campo, lista, marcado: -1 });
+}
+async function buscarSugerencias(campo) {
+  const q = trozoFinal(campo.value);
+  if (q.length < 2) { cerrarSugerencias(); return; }
+  const n = ++sugerir.pedido;
+  let datos = { contactos: [] };
+  try { datos = await (await fetch(`${API}/contactos?q=${encodeURIComponent(q)}`)).json(); } catch { /* sin red: nada */ }
+  if (n !== sugerir.pedido || document.activeElement !== campo) return;
+  pintarSugerencias(campo, datos.contactos || []);
+}
+for (const id of ["r-para", "r-cc", "r-cco"]) {
+  const campo = $(id);
+  campo.addEventListener("input", () => {
+    clearTimeout(sugerir.reloj);
+    sugerir.reloj = setTimeout(() => buscarSugerencias(campo), 200);
+  });
+  campo.addEventListener("keydown", (e) => {
+    if (!sugerir.caja || sugerir.campo !== campo) return;
+    const total = sugerir.lista.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); marcarSugerencia((sugerir.marcado + 1) % total); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); marcarSugerencia((sugerir.marcado - 1 + total) % total); }
+    else if ((e.key === "Enter" || e.key === "Tab") && sugerir.marcado >= 0) { e.preventDefault(); elegirSugerencia(sugerir.marcado); }
+    else if (e.key === "Escape") { e.stopPropagation(); cerrarSugerencias(); }
+  });
+  campo.addEventListener("blur", () => setTimeout(() => { if (sugerir.campo === campo) cerrarSugerencias(); }, 150));
+}
+
 $("r-enviar").addEventListener("click", async () => {
   if (![$("r-para"), $("r-cc"), $("r-cco")].some((c) => c.value.trim())) {
     $("r-error").textContent = "Indica al menos un destinatario.";

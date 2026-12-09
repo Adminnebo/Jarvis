@@ -88,6 +88,20 @@ def estado(peticion: Request):
             "historyId": gmail.perfil(token)["historyId"]}
 
 
+@router.get("/api/apps/correo/contactos")
+def contactos_para_el_correo(peticion: Request, q: str = ""):
+    """Sugerencias para el Para/CC/CCO desde sus contactos de Google. Sin permiso o sin la
+    API, lista vacia y el motivo: el redactor sigue funcionando igual."""
+    from . import google_contactos
+
+    if len(q.strip()) < 2:
+        return {"contactos": []}
+    try:
+        return {"contactos": google_contactos.para_el_correo(peticion.state.usuario.id, q[:80])}
+    except google_contactos.ErrorContactos as error:
+        return {"contactos": [], "motivo": str(error)}
+
+
 @router.get("/api/apps/correo/etiquetas")
 @_con_gmail
 def etiquetas(peticion: Request):

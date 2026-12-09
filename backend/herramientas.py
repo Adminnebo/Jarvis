@@ -680,6 +680,41 @@ def _zernio_disponible() -> bool:
     return zernio.configurado()
 
 
+@herramienta(
+    "Busca a una persona en los contactos de Google de quien habla y en la agenda de su "
+    "telefono, y devuelve su nombre, telefono y correo. Usala cuando pidan el numero o el "
+    "correo de alguien, o antes de escribirle un correo a alguien nombrado sin su direccion.",
+    disponible=_gmail_disponible,
+    texto="El nombre (o parte), el correo o el numero a buscar, tal como lo dijo.",
+)
+def buscar_contacto(texto: str, usuario: str = "") -> str:
+    return _buscar_contacto(texto, usuario)
+
+
+def _buscar_contacto(texto: str, usuario: str) -> str:
+    from . import google_contactos, parecidos, whatsapp_agenda
+
+    lineas, nota, avisar = [], "", False
+    try:
+        for c in google_contactos.buscar(usuario, texto):
+            datos = [f"tel {t}" for t in c["telefonos"]] + [f"correo {x}" for x in c["correos"]]
+            origen = "le escribiste por correo" if c["otro"] else "Google"
+            lineas.append(f"- {c['nombre'] or '(sin nombre)'}: {', '.join(datos) or 'sin datos'} ({origen})")
+    except google_contactos.ErrorContactos as error:
+        nota = str(error)
+        avisar = error.sin_permiso or error.apagado   # con resultados de la agenda, solo esto vale decirlo
+    agenda = whatsapp_agenda.nombres(usuario)
+    digitos = "".join(ch for ch in texto if ch.isdigit())
+    del_telefono = [(n, numero) for numero, n in agenda.items() if numero.isdigit()
+                    and (parecidos.coincide(texto, n) or (len(digitos) >= 4 and digitos in numero))]
+    if not del_telefono and parecidos.tiene_letras(texto):
+        del_telefono = [(n, numero) for numero, n in agenda.items() if numero.isdigit() and parecidos.parecido(texto, n)]
+    lineas += [f"- {n}: tel +{numero} (agenda del telefono)" for n, numero in del_telefono[:8]]
+    if not lineas:
+        return f"No encontre a «{texto}» en tus contactos." + (f" {nota}" if nota else "")
+    return "\n".join(lineas) + (f"\n(Nota: {nota})" if avisar else "")
+
+
 def _correo_disponible() -> bool:
     return _gmail_disponible() or _zernio_disponible()
 
