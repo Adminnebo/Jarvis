@@ -33,7 +33,25 @@ ENVIAR = "https://www.googleapis.com/auth/gmail.send"
 CALENDARIO = "https://www.googleapis.com/auth/calendar.events"
 MODIFICAR = "https://www.googleapis.com/auth/gmail.modify"   # la bandeja de /apps/correo
 CALENDARIOS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"   # lista de calendarios (/apps/calendario)
-PERMISOS = ("openid", "email", LEER, ENVIAR, MODIFICAR, CALENDARIO, CALENDARIOS)
+# Drive, Tareas y Contactos: se piden ya (una sola reconexion) aunque sus funciones lleguen despues.
+DRIVE = "https://www.googleapis.com/auth/drive.readonly"          # buscar y leer su Drive
+DRIVE_PROPIOS = "https://www.googleapis.com/auth/drive.file"      # solo lo que cree Jarvis (guardar PDFs)
+TAREAS = "https://www.googleapis.com/auth/tasks"                  # Google Tasks: ver, crear y completar
+CONTACTOS = "https://www.googleapis.com/auth/contacts.readonly"   # sus contactos de Google
+OTROS_CONTACTOS = "https://www.googleapis.com/auth/contacts.other.readonly"   # a quien le escribio
+PERMISOS = ("openid", "email", LEER, ENVIAR, MODIFICAR, CALENDARIO, CALENDARIOS,
+            DRIVE, DRIVE_PROPIOS, TAREAS, CONTACTOS, OTROS_CONTACTOS)
+
+# Lo que se le muestra a la persona en Integraciones: que concedio de cada cosa.
+PARTES = (
+    ("correo", "Correo", (LEER, ENVIAR)),
+    ("ordenar", "Archivar y marcar correos", (MODIFICAR,)),
+    ("calendario", "Calendario", (CALENDARIO,)),
+    ("calendarios", "Todos tus calendarios", (CALENDARIOS,)),
+    ("drive", "Drive", (DRIVE,)),
+    ("tareas", "Tareas", (TAREAS,)),
+    ("contactos", "Contactos", (CONTACTOS,)),
+)
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/gmail/callback"
 VIGENCIA_ESTADO = 600
 
@@ -193,6 +211,13 @@ def permisos(refresh: str) -> set[str]:
         with _candado:
             conocidos = _permisos.get(clave, set())
     return set(conocidos)
+
+
+def partes_concedidas(refresh: str) -> list[dict]:
+    """[{clave, nombre, concedido}] por cada cosa de PARTES, segun lo que dio la persona."""
+    dados = permisos(refresh)
+    return [{"clave": clave, "nombre": nombre, "concedido": all(p in dados for p in necesarios)}
+            for clave, nombre, necesarios in PARTES]
 
 
 def puede_modificar(refresh: str) -> bool:

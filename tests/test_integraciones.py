@@ -67,6 +67,7 @@ def test_un_whatsapp_malo_es_valueerror():
 def test_catalogo_muestra_gmail_con_su_estado(monkeypatch):
     monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_ID", "x")
     monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_SECRET", "y")
+    monkeypatch.setattr(gmail, "permisos", lambda r: set())   # sin salir a Google
     integraciones.guardar_gmail("u1", "a@gmail.com", "r1", "1")
     app = integraciones.catalogo("u1")[0]
     assert app["app"] == "gmail" and app["disponible"] and app["estado"] == "conectado"
@@ -258,3 +259,40 @@ def test_catalogo_whatsapp_con_evolution(monkeypatch):
     monkeypatch.setenv("EVOLUTION_API_KEY", "k")
     wa = {a["app"]: a for a in integraciones.catalogo("u1")}["whatsapp"]
     assert wa["disponible"] and wa["vincular"] and "QR" in wa["descripcion"]
+
+
+# --- Google: Drive, Tareas y Contactos (se piden ya, las funciones llegan despues) ---
+
+def test_se_piden_drive_tareas_y_contactos():
+    from urllib.parse import parse_qs, urlparse
+    pedidos = parse_qs(urlparse(gmail.url_de_autorizacion("u1")).query)["scope"][0].split()
+    for permiso in (gmail.DRIVE, gmail.DRIVE_PROPIOS, gmail.TAREAS, gmail.CONTACTOS, gmail.OTROS_CONTACTOS,
+                    gmail.LEER, gmail.ENVIAR, gmail.MODIFICAR, gmail.CALENDARIO, gmail.CALENDARIOS):
+        assert permiso in pedidos
+
+
+def test_partes_concedidas(monkeypatch):
+    monkeypatch.setattr(gmail, "permisos", lambda r: {gmail.LEER, gmail.ENVIAR, gmail.TAREAS})
+    partes = {p["clave"]: p["concedido"] for p in gmail.partes_concedidas("r")}
+    assert partes == {"correo": True, "ordenar": False, "calendario": False, "calendarios": False,
+                      "drive": False, "tareas": True, "contactos": False}
+
+
+def test_catalogo_dice_que_dio_en_google(monkeypatch):
+    monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_ID", "x")
+    monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_SECRET", "y")
+    monkeypatch.setattr(gmail, "permisos", lambda r: {gmail.LEER, gmail.ENVIAR, gmail.DRIVE} if r == "r1" else set())
+    apps = {a["app"]: a for a in integraciones.catalogo("u1")}
+    assert apps["gmail"]["nombre"] == "Google" and "permisos" not in apps["gmail"]   # sin conectar
+    integraciones.guardar_gmail("u1", "a@gmail.com", "r1", "1")
+    permisos = {p["clave"]: p["concedido"] for p in {a["app"]: a for a in integraciones.catalogo("u1")}["gmail"]["permisos"]}
+    assert permisos["correo"] and permisos["drive"] and not permisos["tareas"] and not permisos["contactos"]
+
+
+def test_catalogo_sale_aunque_google_no_conteste(monkeypatch):
+    def falla(r):
+        raise gmail.ErrorGmail("Google retiro el acceso a este Gmail.", revocado=True)
+    monkeypatch.setattr(gmail, "permisos", falla)
+    integraciones.guardar_gmail("u1", "a@gmail.com", "r1", "1")
+    app = {a["app"]: a for a in integraciones.catalogo("u1")}["gmail"]
+    assert app["estado"] == "conectado" and app["permisos"] is None

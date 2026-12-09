@@ -11,15 +11,17 @@ const lista = $$("lista-integraciones");
 
 const APPS = {
   gmail: {
-    conectar: "Conectar Gmail", cambiar: "Cambiar de cuenta",
+    conectar: "Conectar Google", cambiar: "Cambiar de cuenta",
     ruta: "/integraciones/gmail/conectar", borrar: "/api/integraciones/gmail",
-    adios: (c) => `¿Desconectar ${c}? Jarvis dejará de leer tu correo y tu calendario de Google.`,
-    nota: "Al conectar, marca también la casilla del calendario si quieres que Jarvis use tu agenda de Google.",
+    adios: (c) => `¿Desconectar ${c}? Jarvis dejará de usar tu correo, calendario, Drive, tareas y contactos de Google.`,
+    nota: "Al conectar, Google te muestra una casilla por cada cosa: márcalas todas para que Jarvis pueda usarlas.",
+    // Si falta algo de lo que se puede dar, un boton para volver a pasar por Google y marcarlo.
+    agregar: "Agregar permisos",
     // El horario va en la tarjeta de Outlook si está conectado; si no, aquí (si dio el calendario).
     extra: (app, apps) => app.calendario && !apps.some((a) => a.app === "outlook" && a.estado === "conectado")
       ? formularioDeHorario() : null,
     avisoConectado: (app) => app.calendario === false
-      ? "Jarvis todavía no puede ver tu calendario de Google: toca Cambiar de cuenta y marca la casilla del calendario."
+      ? "Jarvis todavía no puede ver tu calendario de Google: toca Agregar permisos y marca la casilla del calendario."
       : "",
   },
   whatsapp: {
@@ -67,6 +69,19 @@ function tarjetaBase(app) {
   return tarjeta;
 }
 
+/** Lo que la persona dio en Google: una línea por cosa, con ✓ o con "falta". */
+function listaDePermisos(permisos) {
+  const caja = document.createElement("ul");
+  caja.className = "integracion-permisos";
+  for (const p of permisos) {
+    const fila = document.createElement("li");
+    fila.className = p.concedido ? "si" : "no";
+    fila.textContent = `${p.concedido ? "✓" : "—"} ${p.nombre}${p.concedido ? "" : " (sin permiso)"}`;
+    caja.appendChild(fila);
+  }
+  return caja;
+}
+
 function textoDeEstado(app) {
   if (!app.disponible) return "No disponible todavía.";
   if (app.estado === "conectado") return `Conectado como ${app.cuenta}`;
@@ -89,6 +104,7 @@ function tarjetaApp(app, apps) {
     nota.textContent = aviso;
     tarjeta.appendChild(nota);
   }
+  if (app.estado === "conectado" && app.permisos) tarjeta.appendChild(listaDePermisos(app.permisos));
   if (datos.nota && app.disponible && app.estado !== "conectado") {
     const nota = document.createElement("p");
     nota.className = "fuente-destino";
@@ -116,6 +132,13 @@ function tarjetaApp(app, apps) {
     // (Google da un 403), y en la app eso lo manda al navegador, donde si se puede.
     conectar.target = "_top";
     conectar.textContent = app.estado === "conectado" ? datos.cambiar : datos.conectar;
+    const falta = app.estado === "conectado" && datos.agregar && app.permisos?.some((p) => !p.concedido);
+    if (falta) {
+      // Mismo camino que conectar: Google vuelve a mostrar las casillas, con las que ya dio marcadas.
+      const agregar = conectar.cloneNode();
+      agregar.textContent = datos.agregar;
+      acciones.appendChild(agregar);
+    }
     acciones.appendChild(conectar);
   }
   if (app.estado === "conectado") {
