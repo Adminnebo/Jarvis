@@ -13,9 +13,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import basedatos, evolution_wa, gmail, secretos, whatsapp, zernio
 
 _APPS = [
-    {"app": "gmail", "nombre": "Gmail",
-     "descripcion": "Correo y calendario de Google. Jarvis busca, lee y envia tus correos, te avisa "
-                    "de los importantes y, si das permiso, mira tu agenda y agenda reuniones con Meet.",
+    {"app": "gmail", "nombre": "Google",
+     "descripcion": "Gmail, Calendario, Drive, Tareas y Contactos de Google. Jarvis busca, lee y envia "
+                    "tus correos, te avisa de los importantes, mira tu agenda y agenda reuniones con "
+                    "Meet. Lo que no marques al conectar queda fuera.",
      "configurado": gmail.configurado},
     {"app": "whatsapp", "nombre": "WhatsApp",
      "descripcion": "Conecta tu WhatsApp Business y sigue usando la app en tu telefono. "
@@ -164,11 +165,21 @@ def catalogo(usuario_id: str) -> list[dict]:
             "error": actual["error"] if actual else None,
             "calendario": calendario_google(usuario_id) if app["app"] == "gmail" else None,
         })
+        if app["app"] == "gmail" and actual and actual["estado"] == "conectado" and actual["token"]:
+            salida[-1]["permisos"] = _partes_de_google(actual["token"])
         if app["app"] == "whatsapp" and evolution_wa.configurado():
             # Con Evolution se vincula como WhatsApp Web: QR o codigo, sin Facebook.
             salida[-1]["vincular"] = True
             salida[-1]["descripcion"] = DESCRIPCION_EVOLUTION
     return salida
+
+
+def _partes_de_google(token: str) -> list[dict] | None:
+    """Que concedio en Google; None si Google no contesta ahora (la tarjeta sale igual)."""
+    try:
+        return gmail.partes_concedidas(token)
+    except Exception:   # revocado, sin red...: es solo para mostrar, no debe tumbar el panel
+        return None
 
 
 DESCRIPCION_EVOLUTION = ("Vincula tu WhatsApp escaneando un codigo QR, como WhatsApp Web. Sirve con "
