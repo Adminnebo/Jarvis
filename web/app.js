@@ -1024,6 +1024,9 @@ if (EMBEBIDO) {
     if (e.origin !== location.origin || e.source !== parent || !e.data) return;
     if (e.data.tipo === "abrir-panel" && PANELES[e.data.panel]) {
       document.getElementById(PANELES[e.data.panel])?.click();
+    } else if (e.data.tipo === "cerrar-paneles") {
+      // La mesa de cotizaciones no: puede tener una cotizacion a medias.
+      for (const capa of capasAbiertas()) if (capa.id !== "panel-mesa") capa.hidden = true;
     } else if (e.data.tipo === "contexto") {
       contextoApps.texto = String(e.data.texto || "");
       contextoApps.corto = String(e.data.corto || "");
