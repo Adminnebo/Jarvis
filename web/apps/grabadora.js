@@ -14,8 +14,14 @@ const TIPOS = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
 const BD = "jarvis-grabadora";
 const PRUEBA_S = Number(new URLSearchParams(location.search).get("pedazo_s")) || 0;   // ?pedazo_s=10 para probar
 
+// Reuniones corre en un iframe de estructura.js, y Capacitor en Android solo atiende los
+// plugins que pide el marco principal: con el Capacitor del iframe, iniciar() no volvia nunca
+// y el telefono no grababa nada. Mismo origen, asi que se usa el de arriba (como agenda.js).
 const nativo = () => {
-  const C = window.Capacitor;
+  let C = window.Capacitor;
+  try {
+    if (window.top !== window && window.top.Capacitor) C = window.top.Capacitor;
+  } catch { /* otro origen: el propio */ }
   return C?.isNativePlatform?.() ? C.Plugins?.GrabadoraPresencial || null : null;
 };
 

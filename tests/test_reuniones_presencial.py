@@ -117,6 +117,15 @@ def test_buscar_reuniones_con_los_nombres_puestos():
     assert "Lucas presenta" in herramientas._buscar_reuniones("presenta", "", "", "admin")
 
 
+
+def test_buscar_reuniones_trae_lo_que_se_dijo():
+    from backend import herramientas
+    lista_con_transcripcion()
+    texto = herramientas._buscar_reuniones("LUCAS", "", "", "admin")   # solo esta en lo hablado
+    assert "Lo que se dijo:" in texto and "- Jorge: hola Lucas" in texto
+    assert "- Hablante 2: hola" not in texto   # la frase que no lo nombra no va
+
+
 def test_muestras_de_voz(entrar, monkeypatch):
     from backend import reuniones_voces
     monkeypatch.setattr(reuniones_voces, "recortar", lambda o, i, f, d: d.write_bytes(b"WAV") or True)
