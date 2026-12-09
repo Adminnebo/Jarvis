@@ -303,12 +303,13 @@ def _con_precio(modelo: str) -> None:
         raise NoSeLee(f"el modelo {modelo} no tiene precio en data/precios.json")
 
 
-def _anotar_gasto(modo: str, modelo: str, uso: dict, usuario, gasto: list, segundos: float | None = None) -> None:
+def _anotar_gasto(modo: str, modelo: str, uso: dict, usuario, gasto: list, segundos: float | None = None,
+                  origen: str = ORIGEN) -> None:
     try:
-        registro = consumo.registrar(modo, modelo, uso, segundos=segundos, usuario=usuario, dispositivo=ORIGEN)
+        registro = consumo.registrar(modo, modelo, uso, segundos=segundos, usuario=usuario, dispositivo=origen)
         gasto[0] += float(registro.get("costo") or 0)
     except Exception as error:  # noqa: BLE001 - que se vea en el log: es plata sin anotar
-        print(f"  AVISO: NO SE ANOTO el gasto de leer un archivo de WhatsApp ({modelo}, {uso}): {error}")
+        print(f"  AVISO: NO SE ANOTO el gasto de leer un archivo ({origen}, {modelo}, {uso}): {error}")
 
 
 def _uso(respuesta) -> dict | None:
@@ -333,7 +334,9 @@ def _transcribir(contenido: bytes, mime: str, segundos, usuario, gasto: list) ->
     return getattr(respuesta, "text", "") or ""
 
 
-def _preguntar(instrucciones: str, contenido: list[dict], usuario, gasto: list) -> str:
+def preguntar(instrucciones: str, contenido: list[dict], usuario, gasto: list, origen: str = ORIGEN) -> str:
+    """Le pasa un archivo al modelo de vista y anota el gasto en consumo con `origen`
+    (tambien lo usa google_drive.py)."""
     modelo = modelo_vista()
     _con_precio(modelo)
     respuesta = cerebro.cliente().responses.create(
@@ -341,22 +344,22 @@ def _preguntar(instrucciones: str, contenido: list[dict], usuario, gasto: list) 
         max_output_tokens=2000)
     uso = _uso(respuesta)
     if uso is not None:
-        _anotar_gasto("texto", modelo, uso, usuario, gasto)
+        _anotar_gasto("texto", modelo, uso, usuario, gasto, origen=origen)
     else:
-        print(f"  AVISO: NO SE ANOTO el gasto de leer un archivo de WhatsApp ({modelo}): la respuesta no trajo usage")
+        print(f"  AVISO: NO SE ANOTO el gasto de leer un archivo ({origen}, {modelo}): la respuesta no trajo usage")
     return respuesta.output_text or ""
 
 
 def _mirar_foto(contenido: bytes, mime: str, usuario, gasto: list) -> str:
     url = f"data:{mime};base64,{base64.b64encode(contenido).decode('ascii')}"
-    return _preguntar(INSTRUCCIONES_FOTO, [{"type": "input_image", "image_url": url}], usuario, gasto)
+    return preguntar(INSTRUCCIONES_FOTO, [{"type": "input_image", "image_url": url}], usuario, gasto)
 
 
 def _leer_pdf(contenido: bytes, nombre: str, usuario, gasto: list) -> str:
     datos = f"data:application/pdf;base64,{base64.b64encode(contenido).decode('ascii')}"
     if not nombre.lower().endswith(".pdf"):
         nombre += ".pdf"
-    return _preguntar(INSTRUCCIONES_PDF, [
+    return preguntar(INSTRUCCIONES_PDF, [
         {"type": "input_file", "filename": nombre, "file_data": datos},
         {"type": "input_text", "text": "Lee el documento."},
     ], usuario, gasto)
@@ -370,8 +373,8 @@ def _local(etiqueta: str) -> str:
     return etiqueta.rsplit("}", 1)[-1]
 
 
-def texto_de_oficina(contenido: bytes, clase: str) -> str:
-    """El texto de un .docx, .xlsx o .pptx, en orden y recortado."""
+def texto_de_oficina(contenido: bytes, clase: str, tope: int = MAX_TEXTO * 2) -> str:
+    """El texto de un .docx, .xlsx o .pptx, en orden y recortado a unos `tope` caracteres."""
     try:
         archivo = zipfile.ZipFile(io.BytesIO(contenido))
     except zipfile.BadZipFile as error:
@@ -380,15 +383,15 @@ def texto_de_oficina(contenido: bytes, clase: str) -> str:
         if sum(i.file_size for i in archivo.infolist()) > MAX_DESCOMPRIMIDO:
             raise NoSeLee("el documento es muy grande")
         if clase == "docx":
-            return _parrafos(archivo, ["word/document.xml"], "p", "t")
+            return _parrafos(archivo, ["word/document.xml"], "p", "t", tope)
         if clase == "pptx":
             diapositivas = sorted((n for n in archivo.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                                   key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[-1]).group(1)))
-            return _parrafos(archivo, diapositivas, "p", "t")
-        return _hojas(archivo)
+            return _parrafos(archivo, diapositivas, "p", "t", tope)
+        return _hojas(archivo, tope)
 
 
-def _parrafos(archivo: zipfile.ZipFile, nombres: list[str], parrafo: str, texto: str) -> str:
+def _parrafos(archivo: zipfile.ZipFile, nombres: list[str], parrafo: str, texto: str, tope: int = MAX_TEXTO * 2) -> str:
     salida, largo = [], 0
     for nombre in nombres:
         try:
@@ -402,12 +405,12 @@ def _parrafos(archivo: zipfile.ZipFile, nombres: list[str], parrafo: str, texto:
             if linea:
                 salida.append(linea)
                 largo += len(linea)
-            if largo > MAX_TEXTO * 2:
+            if largo > tope:
                 return "\n".join(salida)
     return "\n".join(salida)
 
 
-def _hojas(archivo: zipfile.ZipFile) -> str:
+def _hojas(archivo: zipfile.ZipFile, tope: int = MAX_TEXTO * 2) -> str:
     compartidos = []
     try:
         for si in ElementTree.fromstring(archivo.read("xl/sharedStrings.xml")).iter():
@@ -441,7 +444,7 @@ def _hojas(archivo: zipfile.ZipFile) -> str:
                 linea = " | ".join(celdas)
                 salida.append(linea)
                 largo += len(linea)
-            if largo > MAX_TEXTO * 2:
+            if largo > tope:
                 return "\n".join(salida)
     return "\n".join(salida)
 

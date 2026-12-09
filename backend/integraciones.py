@@ -16,7 +16,8 @@ _APPS = [
     {"app": "gmail", "nombre": "Google",
      "descripcion": "Gmail, Calendario, Drive, Tareas y Contactos de Google. Jarvis busca, lee y envia "
                     "tus correos, te avisa de los importantes, mira tu agenda y agenda reuniones con "
-                    "Meet. Lo que no marques al conectar queda fuera.",
+                    "Meet, lee tus archivos del Drive (sin cambiar nada), y maneja tus tareas y "
+                    "contactos. Lo que no marques al conectar queda fuera.",
      "configurado": gmail.configurado},
     {"app": "whatsapp", "nombre": "WhatsApp",
      "descripcion": "Conecta tu WhatsApp Business y sigue usando la app en tu telefono. "

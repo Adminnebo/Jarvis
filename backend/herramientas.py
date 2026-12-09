@@ -983,6 +983,67 @@ def confirmar_cambio_evento(usuario: str = "") -> str:
 
 
 # --------------------------------------------------------------------------
+# Google Drive de quien habla (solo lectura)
+# --------------------------------------------------------------------------
+
+def _drive(funcion, *args) -> str:
+    from . import google_drive
+
+    try:
+        return funcion(*args)
+    except google_drive.ErrorDrive as error:
+        return str(error)
+
+
+def _buscar_en_drive(usuario: str, texto: str) -> str:
+    from . import google_drive
+
+    archivos = google_drive.buscar(usuario, texto)
+    if not archivos:
+        return f"No encontre nada con «{texto}» en tu Drive." if texto else "Tu Drive esta vacio."
+    lineas = []
+    for a in archivos:
+        extra = [a["tipo"]] + ([f"modificado {google_drive.fecha_corta(a['modificado'])}"] if a["modificado"] else [])
+        if a["dueno"]:
+            extra.append(f"de {a['dueno']}")
+        lineas.append(f"- {a['nombre']} ({', '.join(extra)}) [id {a['id']}] {a['link']}".rstrip())
+    return "\n".join(lineas)
+
+
+def _leer_de_drive(usuario: str, id_: str, pregunta: str) -> str:
+    from . import google_drive
+
+    a, texto, con_ia = google_drive.leer(usuario, id_, pregunta)
+    cabecera = f"«{a['nombre']}» ({a['tipo']}" + (f", modificado {google_drive.fecha_corta(a['modificado'])}" if a["modificado"] else "") + ")"
+    if con_ia:
+        cabecera += " — lo leyo la IA" + (" para tu pregunta" if pregunta.strip() else "")
+    return f"{cabecera}\n{texto.strip() or '(no tiene texto)'}"
+
+
+@herramienta(
+    "Busca archivos en el Google Drive de quien habla, por nombre o por lo que dicen por dentro. "
+    "Sin texto, los ultimos que se tocaron. Devuelve nombre, tipo, fecha, id y link. Solo lectura: "
+    "Jarvis no guarda ni cambia nada en el Drive.",
+    disponible=_gmail_disponible,
+    texto="Lo que hay que buscar (parte del nombre o una palabra que diga el archivo). Vacio = recientes.",
+)
+def buscar_en_drive(texto: str = "", usuario: str = "") -> str:
+    return _drive(_buscar_en_drive, usuario, texto)
+
+
+@herramienta(
+    "Lee un archivo del Google Drive de quien habla (el id sale de buscar_en_drive). Docs, Sheets, "
+    "Slides, Word, Excel y texto vienen enteros. Los PDF y las fotos los lee la IA y cuestan: pasa "
+    "la pregunta concreta y no vuelvas a leer lo que ya tienes en la conversacion.",
+    disponible=_gmail_disponible,
+    id="El id del archivo.",
+    pregunta="Opcional: lo que la persona quiere saber del archivo (sirve para los PDF y las fotos).",
+)
+def leer_de_drive(id: str, pregunta: str = "", usuario: str = "") -> str:  # noqa: A002
+    return _drive(_leer_de_drive, usuario, id, pregunta)
+
+
+# --------------------------------------------------------------------------
 # Tareas de Google (Google Tasks de quien habla)
 # --------------------------------------------------------------------------
 
