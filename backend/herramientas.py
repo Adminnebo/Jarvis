@@ -742,8 +742,9 @@ def _reuniones_disponible() -> bool:
 
 
 @herramienta(
-    "Busca en las reuniones de Meet que grabó el bot de la persona: resumen, tareas y lo que "
-    "se dijo. Úsala cuando pregunte qué se habló o qué se acordó en una reunión.",
+    "Busca en las reuniones grabadas de la persona (las de Meet que grabó el bot y las "
+    "presenciales que grabó con el teléfono): resumen, tareas y las frases donde se dijo lo "
+    "buscado. Úsala cuando pregunte qué se habló, quién dijo qué o qué se acordó en una reunión.",
     disponible=_reuniones_disponible,
     texto="Palabras a buscar (un cliente, un tema).",
     desde="Opcional: fecha ISO desde la que buscar.",
@@ -767,6 +768,9 @@ def grabar_meet(link: str, titulo: str = "", usuario: str = "") -> str:
     return reuniones.grabar_link(usuario, link, titulo)
 
 
+FRASES_POR_REUNION = 8   # de la transcripcion, las que nombran lo buscado
+
+
 def _buscar_reuniones(texto: str, desde: str, hasta: str, usuario: str) -> str:
     from . import reuniones
     from . import reuniones_datos as rd
@@ -778,8 +782,12 @@ def _buscar_reuniones(texto: str, desde: str, hasta: str, usuario: str) -> str:
     for r in encontradas:
         tareas = "; ".join(f"{t.get('quien')}: {t.get('que')}" + (f" ({t['cuando']})" if t.get("cuando") else "")
                            for t in r.get("tareas") or [])
+        buscado = texto.strip().lower()
+        dichas = [x for x in r.get("transcripcion") or [] if buscado and buscado in str(x.get("texto", "")).lower()]
+        frases = "\n".join(f"- {x.get('quien')}: {str(x.get('texto', ''))[:300]}" for x in dichas[:FRASES_POR_REUNION])
         partes.append(f"{r['titulo']} ({r['inicio'][:16]}): {r.get('resumen') or ''}"
-                      + (f"\nTareas: {tareas}" if tareas else ""))
+                      + (f"\nTareas: {tareas}" if tareas else "")
+                      + (f"\nLo que se dijo:\n{frases}" if frases else ""))
     return "\n\n".join(partes)
 
 
