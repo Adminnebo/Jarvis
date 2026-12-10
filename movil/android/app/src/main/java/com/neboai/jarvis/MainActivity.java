@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NotaVozPlugin.class);     // notas de voz por el auricular al acercar el teléfono a la oreja
         registerPlugin(AgendaPlugin.class);      // los nombres de la agenda del teléfono para los chats de WhatsApp
         registerPlugin(AvisosPlugin.class);      // notificaciones de los mensajes importantes de WhatsApp
+        registerPlugin(com.neboai.jarvis.lentes.LentesPlugin.class);   // conectar los lentes y hablar por ellos
         super.onCreate(savedInstanceState);
         WebView web = getBridge().getWebView();
         // Que una nota pueda sonar aunque el play no venga pegado a un toque (el respaldo de

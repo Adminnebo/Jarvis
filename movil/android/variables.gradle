@@ -1,7 +1,10 @@
 ext {
     minSdkVersion = 29
-    compileSdkVersion = 35
+    // 36 por el SDK de los lentes (Meta): sus dependencias de androidx lo exigen.
+    compileSdkVersion = 36
     targetSdkVersion = 35
+    // Kotlin solo para los lentes (lentes/): el SDK de Meta viene compilado con 2.2.
+    kotlin_version = '2.2.21'
     androidxActivityVersion = '1.9.2'
     androidxAppCompatVersion = '1.7.0'
     androidxCoordinatorLayoutVersion = '1.2.0'

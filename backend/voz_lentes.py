@@ -26,15 +26,17 @@ import asyncio
 import base64
 import json
 import os
+import threading
 import time
 import uuid
 from array import array
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import acceso, cerebro, consumo, continuidad, dispositivos, herramientas, supabase_sesion, voz_registro
+from . import acceso, cerebro, consumo, continuidad, dispositivos, herramientas, memoria, supabase_sesion, voz_registro
 
 URL_REALTIME = "wss://api.openai.com/v1/realtime"
 
@@ -251,6 +253,35 @@ def texto_con_imagen(foto: dict, numero: int) -> str:
     )
 
 
+CAMPOS_DE_ADJUNTO = ("tipo", "titulo", "url", "enlace", "archivo", "codigo", "total")
+
+
+def adjuntos_para_el_chat(adjuntos) -> list[dict]:
+    """Los archivos de una herramienta tal como los pinta el chat de la web.
+
+    Para la app de Jarvis (los lentes dentro de la APK) y para el historial: los
+    mismos campos que la voz en vivo del navegador, con URLs https o /api/.
+    """
+    if not isinstance(adjuntos, list):
+        return []
+    limpios = []
+    for adjunto in adjuntos[:MAX_ADJUNTOS]:
+        if not isinstance(adjunto, dict):
+            continue
+        destino = str(adjunto.get("enlace") or adjunto.get("url") or "")
+        if not (destino.startswith("https://") or destino.startswith("/api/")):
+            continue
+        limpios.append({k: adjunto[k] for k in CAMPOS_DE_ADJUNTO if adjunto.get(k) not in (None, "")})
+    return limpios
+
+
+def resumen_de_adjuntos(adjuntos: list[dict]) -> str:
+    """Lo que queda como texto en el historial (igual que resumenDeAdjuntos de app.js)."""
+    nombres = {"imagen": "imagen", "ficha": "ficha técnica", "cotizacion": "cotización"}
+    partes = [f"{nombres.get(a.get('tipo'), a.get('tipo') or 'archivo')} de {a.get('titulo', '')}" for a in adjuntos]
+    return f"[Enviado al chat: {', '.join(partes)}]"
+
+
 def mensajes_de_adjuntos(adjuntos) -> list[dict]:
     """Los archivos que devuelve una herramienta, como mensajes para el chat de la app.
 
@@ -288,6 +319,19 @@ def mensajes_de_adjuntos(adjuntos) -> list[dict]:
 
 # --- Quien entra ---
 
+def mismo_origen(ws: WebSocket) -> bool:
+    """Con la cookie, solo desde Jarvis mismo.
+
+    Un navegador manda la cookie aunque el WebSocket lo abra otra pagina (de otro
+    subdominio, por ejemplo), y la cabecera Origin dice quien fue. La app nativa no
+    manda Origin: sin cabecera se acepta, porque ningun navegador la omite.
+    """
+    origen = ws.headers.get("origin")
+    if not origen:
+        return True
+    return (urlsplit(origen).netloc or "").lower() == (ws.headers.get("host") or "").lower()
+
+
 def quien_entra(ws: WebSocket):
     """(usuario, dispositivo) de quien abre el WebSocket, o None si no puede.
 
@@ -304,6 +348,8 @@ def quien_entra(ws: WebSocket):
             return None
         usuario, aparato = hallado
         return usuario, aparato["tipo"]
+    if not mismo_origen(ws):
+        return None
     if acceso.protegido():
         usuario = acceso.usuario_de_token(ws.cookies.get(acceso.COOKIE))
     else:
@@ -331,6 +377,29 @@ async def _abrir_openai(modelo: str):
     )
 
 
+_candado_historial = threading.Lock()
+
+
+def al_historial(id_usuario: str, lote: list[dict]) -> None:
+    """Lo hablado por los lentes queda en el chat de la persona, como la voz de la web.
+
+    Asi lo ve despues en Jarvis y el texto sigue la conversacion donde quedo.
+    """
+    turnos = []
+    for evento in lote:
+        if evento["tipo"] == "dicho":
+            turnos.append({"role": "user" if evento["quien"] == "tu" else "assistant", "content": evento["texto"]})
+        elif evento["tipo"] == "adjuntos":
+            turnos.append({"role": "assistant", "content": resumen_de_adjuntos(evento["lista"]),
+                           "adjuntos": evento["lista"]})
+    if not turnos or not id_usuario:
+        return
+    with _candado_historial:
+        mensajes = memoria.cargar_conversacion(id_usuario)
+        mensajes.extend(turnos)
+        memoria.guardar_conversacion(id_usuario, mensajes)
+
+
 class _Registro:
     """Lo que se dijo y lo que devolvio cada herramienta, por lotes a voz_registro.
 
@@ -351,18 +420,26 @@ class _Registro:
         if texto and texto.strip():
             self.eventos.append({"ts": self._ahora(), "tipo": "dicho", "quien": quien, "texto": texto.strip()})
 
+    def adjuntos(self, lista: list[dict]) -> None:
+        if lista:
+            self.eventos.append({"ts": self._ahora(), "tipo": "adjuntos", "lista": lista})
+
     def herramienta(self, nombre: str, argumentos: str, resultado, ms: int) -> None:
         self.eventos.append({"ts": self._ahora(), "tipo": "herramienta", "nombre": nombre,
                              "argumentos": argumentos, "resultado": resultado, "ms": ms})
 
     def _guardar(self, lote: list[dict]) -> None:
         try:
-            voz_registro.guardar(self.sesion, self.dispositivo, lote)
+            voz_registro.guardar(self.sesion, self.dispositivo, [e for e in lote if e["tipo"] != "adjuntos"])
             for evento in lote:
                 if evento["tipo"] == "dicho":
                     continuidad.anotar_turno(self.usuario.id, evento["quien"], evento["texto"], self.dispositivo)
         except Exception as error:  # noqa: BLE001 - perder el registro no corta la voz
             print(f"  Voz de lentes: no se guardo el registro ({type(error).__name__}: {error}).")
+        try:
+            al_historial(self.usuario.id, lote)
+        except Exception as error:  # noqa: BLE001
+            print(f"  Voz de lentes: no se guardo en el historial ({type(error).__name__}: {error}).")
 
     async def vaciar(self, minimo: int = 6) -> None:
         if len(self.eventos) < max(1, minimo):
@@ -482,6 +559,11 @@ async def atender(ws: WebSocket) -> None:
                     herramientas.ejecutar_completo, nombre, argumentos, usuario.id, usuario, dispositivo)
                 for mensaje in mensajes_de_adjuntos(adjuntos):
                     await a_la_app(mensaje)
+                # La app de Jarvis los pinta como la voz del navegador (las otras apps lo ignoran).
+                para_el_chat = adjuntos_para_el_chat(adjuntos)
+                if para_el_chat:
+                    registro.adjuntos(para_el_chat)
+                    await a_la_app({"tipo": "adjuntos", "lista": para_el_chat})
         except Exception as error:  # noqa: BLE001 - el modelo recibe el error y lo explica
             resultado = f"La herramienta fallo: {error}"
         ms = round((time.perf_counter() - inicio) * 1000)
@@ -554,8 +636,10 @@ async def atender(ws: WebSocket) -> None:
                     anotar(consumo.registrar, "voz", modelo, uso)
                 estado["respondiendo"] = False
                 await pedir_respuesta_si_toca()
+                # Cada turno al historial en cuanto termina: el chat lo muestra al abrirse
+                # y no se pierde si la conexion se corta antes del cierre ordenado.
+                await registro.vaciar(minimo=1)
                 await a_la_app({"tipo": "finTurno"})
-                await registro.vaciar()
             elif t == "error":
                 error = ev.get("error") or {}
                 mensaje = error.get("message") or "Realtime devolvio un error."

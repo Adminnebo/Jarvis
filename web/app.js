@@ -2,9 +2,11 @@
 
    Dos modos que comparten memoria e historial:
      - texto: escribes o dictas con la Web Speech API, responde el backend.
-     - voz en vivo: audio directo con OpenAI Realtime sobre WebRTC. */
+     - voz en vivo: audio directo con OpenAI Realtime sobre WebRTC; en la app del
+       telefono, con los lentes conectados, va por los lentes (lentes.js). */
 
 import { crearSesionDeVoz } from "./voz.js";
+import { crearSesionDeLentes, vozPorLentes } from "./lentes.js";
 import { abrirPanelFuentes } from "./fuentes.js";
 import { abrirPanelConsumo } from "./consumo.js";
 import { prepararImagen } from "./imagen.js";
@@ -348,8 +350,9 @@ campo.addEventListener("keydown", (evento) => {
   const texto = campo.value.trim();
   campo.value = "";
 
-  // En vivo el texto entra por el canal de datos y sale hablado.
-  if (sesionViva) {
+  // En vivo el texto entra por el canal de datos y sale hablado. Por los lentes no hay
+  // ese canal: lo escrito va al chat de siempre.
+  if (sesionViva && !sesionViva.porLentes) {
     burbuja("usuario", texto);
     guardarTurno("user", texto);
     sesionViva.escribir(texto);
@@ -474,6 +477,11 @@ async function guardarTurno(role, content, adjuntos = null) {
 }
 
 async function abrirVozEnVivo() {
+  // En la app, con los lentes conectados, la conversacion va por ellos.
+  btnVivo.disabled = true;
+  const porLentes = await vozPorLentes();
+  btnVivo.disabled = false;
+  if (sesionViva) return;   // dos toques seguidos
   // El modo texto y el de voz se pelean por el microfono.
   callar();
   queremosEscuchar = false;
@@ -485,10 +493,14 @@ async function abrirVozEnVivo() {
   btnVivo.classList.add("activo");
   btnVivo.textContent = "Cortar";
   campo.placeholder = "Escribe y te responde hablando...";
-  medidor.hidden = false;
-  btnImagen.hidden = false;
+  // Por los lentes no hay medidor ni adjuntar imagen: Jarvis les toma la foto.
+  medidor.hidden = porLentes;
+  btnImagen.hidden = porLentes;
 
-  sesionViva = crearSesionDeVoz({
+  // Por los lentes, Jarvis guarda solo lo dicho en el historial (guardaSola).
+  const guardar = (...turno) => { if (!sesionViva?.guardaSola) guardarTurno(...turno); };
+  const crear = porLentes ? crearSesionDeLentes : crearSesionDeVoz;
+  sesionViva = crear({
     onEstado: (modo, texto) => {
       const animacion = { escuchando: "escuchando", conectando: "pensando" }[modo] || null;
       estadoVisual(animacion, texto);
@@ -496,7 +508,7 @@ async function abrirVozEnVivo() {
 
     onUsuario: (texto) => {
       burbuja("usuario", texto);
-      guardarTurno("user", texto);
+      guardar("user", texto);
     },
 
     onRespuestaParcial: (fragmento) => {
@@ -508,7 +520,7 @@ async function abrirVozEnVivo() {
 
     onRespuestaCompleta: (texto) => {
       orbe.classList.remove("hablando");
-      if (texto.trim()) guardarTurno("assistant", texto.trim());
+      if (texto.trim()) guardar("assistant", texto.trim());
       burbujaViva = null;
       cargarEstado();
     },
@@ -525,7 +537,17 @@ async function abrirVozEnVivo() {
 
     onAdjuntos: (adjuntos) => {
       burbujaDeAdjuntos(adjuntos);
-      guardarTurno("assistant", resumenDeAdjuntos(adjuntos), adjuntos);
+      guardar("assistant", resumenDeAdjuntos(adjuntos), adjuntos);
+    },
+
+    // La foto que Jarvis le pidio a los lentes (o al telefono), para ver que vio.
+    onFoto: (url, delTelefono) => {
+      const nodo = burbuja("usuario imagen");
+      const miniatura = document.createElement("img");
+      miniatura.src = url;
+      miniatura.alt = delTelefono ? "Foto del teléfono" : "Foto de los lentes";
+      miniatura.onload = aLoUltimo;
+      nodo.appendChild(miniatura);
     },
 
     // Una herramienta de la mesa termino: la tabla se abre (o se repinta) y
@@ -548,7 +570,7 @@ async function abrirVozEnVivo() {
     const datos = await sesionViva.conectar();
     burbuja("jarvis", "").remove();
     estadoVisual("escuchando", "En vivo. Habla cuando quieras.");
-    $("meta").textContent = `${datos.modelo} · en vivo`;
+    $("meta").textContent = porLentes ? "por los lentes · en vivo" : `${datos.modelo} · en vivo`;
   } catch (error) {
     burbuja("error", `No pude abrir la voz en vivo: ${motivoDeVoz(error)}`);
     cerrarVozEnVivo();
@@ -754,7 +776,7 @@ configurarMesa({
   // Lo que se cambia a mano en la tabla se le cuenta a Jarvis: en vivo, sin
   // que hable; y en el historial, para el chat escrito.
   alCambiarAMano: (nota, corto) => {
-    sesionViva?.contexto(nota);
+    sesionViva?.contexto?.(nota);
     guardarTurno("user", `[Desde la tabla] ${corto}`);
   },
   alEmitir: (nombre, resultado, adjuntos) => {
@@ -764,7 +786,7 @@ configurarMesa({
     } else {
       burbuja("error", resultado);
     }
-    sesionViva?.contexto(
+    sesionViva?.contexto?.(
       `Se emitio «${nombre}» con el boton de la tabla de la pantalla, no por voz. ` +
       `Resultado: ${resultado}`,
     );

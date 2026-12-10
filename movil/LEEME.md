@@ -24,6 +24,20 @@ a la oreja.
   sin ver y los quita cuando se leen (READ de Evolution o Jarvis). Al tocar uno, la página
   recibe el evento `abrir` y abre el chat. `ArranqueReceptor` lo vuelve a conectar al prender
   el teléfono. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
+- `lentes/` (Kotlin, desde la v7): los lentes Ray-Ban Meta, lo que antes hacía la app aparte
+  Jarvis Lentes. `LentesPlugin.kt` es el puente `Lentes` que usa `web/lentes.js`: en
+  Integraciones > Reloj y lentes, «Conectar lentes» va paso a paso (permisos de micrófono y
+  dispositivos cercanos → registrar Jarvis en la app Meta AI, que se abre encima y vuelve sola
+  → permiso de la cámara de los lentes, que también da Meta AI). Con los lentes conectados,
+  «Voz en vivo» habla por ellos: `LentesServicio.kt` (servicio en primer plano `microphone` +
+  `connectedDevice`, sigue con la pantalla apagada, notificación con «Terminar») corre
+  `voz/SesionEnVivo.kt`, que sube el PCM del micrófono de los lentes a `/api/voz/vivo` con la
+  cookie de la app (`Cuenta.kt`) y pone la respuesta en sus parlantes. Sin lentes cerca va por el
+  teléfono. `audio/` y `camara/` son los de la app Jarvis Lentes, sin cambios (ver sus
+  comentarios: SCO, fotos con el micrófono en pausa, el SDK en preview). Android 12 o más nuevo
+  para los lentes; en Meta AI hace falta el modo desarrollador (Ajustes › Información de la app,
+  5 toques en la versión) para la cámara. El SDK (`com.meta.wearable:mwdat-*` 0.9.0) se baja de
+  GitHub Packages con `GITHUB_TOKEN` (en Actions el del workflow; en local `gh auth token`).
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con
   «Terminar»). Graba OGG/Opus mono 16 kHz en pedazos de 5 min y los sube él mismo
@@ -42,7 +56,7 @@ desconocidos». Con el secreto `JARVIS_APK_FIRMA` (un keystore PKCS12 en base64,
 `jarvis-apk-notas-auricular/firma/`) todas salen con la misma firma y se instalan encima: el
 workflow se la pasa a Gradle (`JARVIS_APK_FIRMA_ARCHIVO`) y no sube el APK si salió con otra.
 Sin el secreto, cada compilación tiene otra firma y hay que desinstalar la anterior. Local: `npm ci && npx cap sync android && cd android && ./gradlew assembleDebug`
-(JDK 21 + Android SDK). Android 10 o más nuevo.
+(JDK 21 + Android SDK; para el SDK de los lentes, `GITHUB_TOKEN=$(gh auth token)`). Android 10 o más nuevo (los lentes, 12).
 
 Conectar Gmail/Outlook (Integraciones) conviene hacerlo desde el navegador: Google
 no deja iniciar sesión dentro de una WebView.
