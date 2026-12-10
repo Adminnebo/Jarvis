@@ -99,7 +99,7 @@ def test_ir_valida_contra_el_guion():
     presentacion.guardar("u1", GUION)
     hecho = presentacion.mover("u1", "ir", "1", "2")
     assert isinstance(hecho, herramientas.ConAdjuntos) and "Impacto en la meta" in hecho.texto
-    assert hecho.adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "ir", "esperar_voz": True,
+    assert hecho.adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "ir", "esperar_voz": False,
                                "objetivo": 1, "pantalla": 2}]
     assert "no tiene pantallas" in presentacion.mover("u1", "ir", "2")
     assert "No hay objetivo 7" in presentacion.mover("u1", "ir", "7")
@@ -130,3 +130,11 @@ def test_habla_como_quien_lo_sabe_sin_prometer_ni_alarmar():
     assert "Nunca prometas resultados" in texto and "levante alarmas" in texto
     assert "No digas 'guion'" in texto and "Guion de la presentacion" not in texto
     assert "Impacto en la meta" in texto   # el conocimiento sigue entrando
+
+
+def test_moverse_es_inmediato_y_entiende_punto_y_ventana():
+    presentacion.guardar("u1", GUION)
+    assert "'ventana'" in presentacion.instruccion("u1") and "de inmediato" in presentacion.instruccion("u1")
+    paneles_jh.activar("u1", "presentacion", "tok")
+    assert all(presentacion.mover("u1", a).adjuntos[0]["esperar_voz"] is False
+               for a in ("siguiente", "anterior", "portada", "notas", "presentar", "pausar"))
