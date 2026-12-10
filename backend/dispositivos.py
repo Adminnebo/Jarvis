@@ -1,10 +1,15 @@
-"""Vinculacion de dispositivos (relojes) por codigo.
+"""Vinculacion de aparatos (reloj, lentes) por codigo.
 
 Cualquier Usuario ya logueado en Jarvis -por contrasena, por panel o por una
-cuenta de organizacion- puede generar un codigo desde el navegador y
-escribirlo en el reloj para vincularlo. El reloj lo canjea una sola vez por un
-token propio, que manda como 'Authorization: Bearer <token>' en cada pedido;
-no vuelve a pedir nada despues del primer vinculo.
+cuenta de organizacion- puede generar un codigo desde Integraciones y pasarlo
+al aparato para vincularlo. El aparato lo canjea una sola vez por un token
+propio, que manda como 'Authorization: Bearer <token>' en cada pedido; no
+vuelve a pedir nada despues del primer vinculo.
+
+Cada aparato es de una persona (decision de Ed, 2026-12-10): habla con su
+memoria, sus herramientas y sus integraciones, y su gasto se le anota a ella y
+a su organizacion con el margen, con el tipo del aparato como dispositivo.
+Un token de aparato solo abre lo que el aparato necesita (acceso.RUTAS_DE_APARATOS).
 """
 
 import hashlib
@@ -15,6 +20,9 @@ from datetime import datetime, timedelta, timezone
 from . import acceso, basedatos, cuentas, supabase_sesion
 
 VIGENCIA_CODIGO = timedelta(minutes=10)
+
+# Lo que se puede vincular, con el nombre que lleva si no se le pone otro.
+TIPOS = {"reloj": "Reloj", "lentes": "Lentes"}
 
 # Sin 0/O ni 1/I/L: se escriben a mano en la pantalla chica de un reloj.
 _ALFABETO = "".join(c for c in string.ascii_uppercase + string.digits if c not in "0O1IL")
@@ -28,19 +36,21 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def generar_codigo(usuario_id: str) -> dict:
+def generar_codigo(usuario_id: str, tipo: str = "reloj") -> dict:
     """Un codigo nuevo para esa persona. Reemplaza el anterior si tenia uno."""
+    if tipo not in TIPOS:
+        raise ValueError(f"No se vincula un aparato de tipo {tipo!r}.")
     codigo = "".join(secrets.choice(_ALFABETO) for _ in range(6))
     expira = _ahora() + VIGENCIA_CODIGO
 
     with basedatos.conexion() as con:
         con.execute("DELETE FROM codigos_vinculo WHERE usuario_id = ?", (usuario_id,))
         con.execute(
-            "INSERT INTO codigos_vinculo (codigo, usuario_id, expira) VALUES (?, ?, ?)",
-            (codigo, usuario_id, expira.isoformat()),
+            "INSERT INTO codigos_vinculo (codigo, usuario_id, expira, tipo) VALUES (?, ?, ?, ?)",
+            (codigo, usuario_id, expira.isoformat(), tipo),
         )
 
-    return {"codigo": codigo, "vence_en": int(VIGENCIA_CODIGO.total_seconds())}
+    return {"codigo": codigo, "tipo": tipo, "vence_en": int(VIGENCIA_CODIGO.total_seconds())}
 
 
 def vincular(codigo: str, nombre: str = "") -> tuple[str, str] | None:
@@ -55,7 +65,7 @@ def vincular(codigo: str, nombre: str = "") -> tuple[str, str] | None:
 
     with basedatos.conexion() as con:
         fila = con.execute(
-            "SELECT usuario_id, expira FROM codigos_vinculo WHERE codigo = ?", (codigo,)
+            "SELECT usuario_id, expira, tipo FROM codigos_vinculo WHERE codigo = ?", (codigo,)
         ).fetchone()
         if fila is None:
             return None
@@ -66,31 +76,33 @@ def vincular(codigo: str, nombre: str = "") -> tuple[str, str] | None:
             return None
 
         usuario_id = fila["usuario_id"]
+        tipo = fila["tipo"] if fila["tipo"] in TIPOS else "reloj"
         token = secrets.token_urlsafe(32)
         con.execute(
-            "INSERT INTO dispositivos (id, usuario_id, nombre, token_hash, creado) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO dispositivos (id, usuario_id, nombre, token_hash, creado, tipo) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             (
                 secrets.token_hex(8),
                 usuario_id,
-                (nombre or "").strip() or "Reloj",
+                (nombre or "").strip()[:60] or TIPOS[tipo],
                 _hash_token(token),
                 _ahora().isoformat(),
+                tipo,
             ),
         )
 
     return usuario_id, token
 
 
-def usuario_de_token(token: str) -> acceso.Usuario | None:
-    """El dueno del reloj que manda este token, o None si no vale."""
+def aparato_de_token(token: str) -> tuple[acceso.Usuario, dict] | None:
+    """(dueno, {id, tipo, nombre}) del aparato que manda este token, o None si no vale."""
     if not token:
         return None
 
     hash_token = _hash_token(token)
     with basedatos.conexion() as con:
         fila = con.execute(
-            "SELECT usuario_id FROM dispositivos WHERE token_hash = ?", (hash_token,)
+            "SELECT id, usuario_id, nombre, tipo FROM dispositivos WHERE token_hash = ?", (hash_token,)
         ).fetchone()
         if fila is None:
             return None
@@ -98,9 +110,18 @@ def usuario_de_token(token: str) -> acceso.Usuario | None:
             "UPDATE dispositivos SET ultimo_uso = ? WHERE token_hash = ?",
             (_ahora().isoformat(), hash_token),
         )
-        usuario_id = fila["usuario_id"]
 
-    return _usuario_para(usuario_id)
+    usuario = _usuario_para(fila["usuario_id"])
+    if usuario is None:
+        return None
+    tipo = fila["tipo"] if fila["tipo"] in TIPOS else "reloj"   # los de antes no tenian tipo
+    return usuario, {"id": fila["id"], "tipo": tipo, "nombre": fila["nombre"]}
+
+
+def usuario_de_token(token: str) -> acceso.Usuario | None:
+    """El dueno del aparato que manda este token, o None si no vale."""
+    hallado = aparato_de_token(token)
+    return hallado[0] if hallado else None
 
 
 def _usuario_para(usuario_id: str) -> acceso.Usuario | None:
@@ -130,7 +151,7 @@ def usuario_para(usuario_id: str) -> acceso.Usuario | None:
 def dispositivos_de(usuario_id: str) -> list[dict]:
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT id, nombre, creado, ultimo_uso FROM dispositivos "
+            "SELECT id, nombre, COALESCE(tipo, 'reloj') AS tipo, creado, ultimo_uso FROM dispositivos "
             "WHERE usuario_id = ? ORDER BY creado",
             (usuario_id,),
         ).fetchall()

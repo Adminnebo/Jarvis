@@ -468,6 +468,19 @@ def es_libre(ruta: str) -> bool:
     return ruta in LIBRES or bool(LIBRES_PATRON.match(ruta))
 
 
+# Lo unico que abre el token de un aparato vinculado (reloj, lentes): hablar con
+# Jarvis por texto o por voz, sus herramientas y anotar su gasto. Un reloj
+# perdido no lee el correo ni cambia integraciones desde fuera de la voz.
+RUTAS_DE_APARATOS = (
+    "/api/estado", "/api/chat", "/api/herramienta", "/api/consumo/voz", "/api/dispositivos/yo",
+    "/api/voz/config", "/api/voz/sesion", "/api/voz/sdp", "/api/voz/traza", "/api/voz/hablar",
+)
+
+
+def abre_un_aparato(ruta: str, metodo: str) -> bool:
+    return ruta in RUTAS_DE_APARATOS or (ruta == "/api/voz/registro" and metodo == "POST")
+
+
 def exige_admin(ruta: str, metodo: str) -> bool:
     """Que solo puede hacer quien administra Jarvis.
 

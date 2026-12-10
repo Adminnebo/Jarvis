@@ -169,16 +169,23 @@ async def guardia(peticion: Request, siguiente):
     if acceso.obligatorio():
         return HTMLResponse(acceso.pagina_sin_proteger(), status_code=503)
 
-    # Un reloj vinculado manda su propio token por header, sin cookie. Se
-    # revisa antes que la cookie porque un dispositivo no tiene una.
+    # Un aparato vinculado (reloj, lentes) manda su propio token por header,
+    # sin cookie. Se revisa antes que la cookie porque un aparato no tiene una.
     dispositivo = "navegador"
     autorizacion = peticion.headers.get("authorization", "")
     peticion.state.token_panel = None
+    peticion.state.aparato = None
 
     if autorizacion.lower().startswith("bearer "):
         portador = autorizacion[7:].strip()
-        usuario = dispositivos.usuario_de_token(portador)
-        dispositivo = "reloj"
+        hallado = dispositivos.aparato_de_token(portador)
+        usuario, dispositivo = None, "reloj"
+        if hallado:
+            usuario, peticion.state.aparato = hallado
+            dispositivo = peticion.state.aparato["tipo"]
+            if not acceso.abre_un_aparato(ruta, peticion.method):
+                return JSONResponse(status_code=403, content={
+                    "error": "Eso no se puede hacer desde un aparato vinculado: hazlo desde la app."})
         if usuario is None and portador.count(".") == 2:
             # Un token de Supabase: Jarvis dentro de un panel de JH (jarvis-widget.js).
             usuario = supabase_sesion.entrar(portador)
@@ -864,6 +871,36 @@ async def negociar_voz(peticion: Request):
     return Response(content=respuesta, media_type="application/sdp")
 
 
+class PeticionDeHablar(BaseModel):
+    texto: str = ""
+
+
+@app.post("/api/voz/hablar")
+def hablar_frase(peticion_http: Request, peticion: PeticionDeHablar):
+    """Una frase en voz (MP3), para el reloj cuando contesta por texto: pide una por una
+    segun se completan, asi suena con la primera. Lo que antes hacia su puente, pero
+    anotado a la persona y a su organizacion, con el aparato como dispositivo."""
+    from . import sala_voz
+
+    texto = " ".join((peticion.texto or "").split())
+    if not texto:
+        return JSONResponse(status_code=400, content={"error": "Falta el texto."})
+    if len(texto) > 600:
+        return JSONResponse(status_code=400, content={"error": "Frase demasiado larga."})
+    try:
+        mp3, uso = sala_voz.sintetizar(texto, os.getenv("JARVIS_VOZ", "marin"), cerebro.clave_openai())
+    except Exception as error:  # noqa: BLE001 - el reloj cae en su voz local
+        print(f"[voz/hablar] {error}")
+        return JSONResponse(status_code=502, content={"error": "No pude sintetizar la voz."})
+    if uso:
+        try:
+            consumo.registrar("tts", sala_voz.MODELO, uso, usuario=peticion_http.state.usuario,
+                              dispositivo=peticion_http.state.dispositivo)
+        except Exception as error:  # noqa: BLE001
+            print(f"[voz/hablar] no se anoto el consumo: {error}")
+    return Response(content=mp3, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
 class PasoDeTraza(BaseModel):
     t: float = 0.0      # segundos desde que abrio la sesion
     e: str = ""         # que paso
@@ -1343,10 +1380,36 @@ def reiniciar_conversacion(peticion: Request):
     return {"ok": True}
 
 
+class PeticionDeCodigo(BaseModel):
+    tipo: str = "reloj"
+
+
 @app.post("/api/dispositivos/codigo")
-def crear_codigo_de_vinculo(peticion: Request):
-    """Lo pide el navegador de alguien ya logueado, para escribirlo en el reloj."""
-    return dispositivos.generar_codigo(peticion.state.usuario.id)
+def crear_codigo_de_vinculo(peticion: Request, datos: PeticionDeCodigo | None = None):
+    """Lo pide la app de alguien ya logueado (Integraciones), para pasarlo al aparato."""
+    tipo = (datos.tipo if datos else "reloj").strip().lower()
+    if tipo not in dispositivos.TIPOS:
+        return JSONResponse(status_code=400, content={"error": "Solo se vinculan relojes y lentes."})
+    return dispositivos.generar_codigo(peticion.state.usuario.id, tipo)
+
+
+@app.get("/api/dispositivos/yo")
+def quien_soy_como_aparato(peticion: Request):
+    """El aparato pregunta de quien es, para decirlo en su pantalla."""
+    aparato = getattr(peticion.state, "aparato", None)
+    if not aparato:
+        return JSONResponse(status_code=400, content={"error": "Esto es solo para un aparato vinculado."})
+    return {**aparato, "persona": peticion.state.usuario.nombre}
+
+
+@app.delete("/api/dispositivos/yo")
+def desvincularme(peticion: Request):
+    """El aparato se desvincula solo (boton Desvincular del reloj): sale de la lista
+    de su dueno y su token deja de valer."""
+    aparato = getattr(peticion.state, "aparato", None)
+    if not aparato:
+        return JSONResponse(status_code=400, content={"error": "Esto es solo para un aparato vinculado."})
+    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, aparato["id"])}
 
 
 class PeticionDeVinculo(BaseModel):

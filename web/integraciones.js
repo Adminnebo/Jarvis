@@ -1,6 +1,7 @@
-/* Panel de Integraciones: una tarjeta por app (Gmail, WhatsApp, Outlook) y, si
-   hay alguna conectada, la tarjeta "Avisos" con las reglas de "importante" y el
-   WhatsApp donde llegan los avisos. Outlook trae además el horario laboral. */
+/* Panel de Integraciones: una tarjeta por app (Gmail, WhatsApp, Outlook), la de
+   "Reloj y lentes" (los aparatos de la persona) y, si hay alguna conectada, la
+   tarjeta "Avisos" con las reglas de "importante" y el WhatsApp donde llegan los
+   avisos. Outlook trae además el horario laboral. */
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
@@ -50,6 +51,7 @@ async function pintar() {
   const { apps } = await (await fetch("/api/integraciones")).json();
   lista.innerHTML = "";
   for (const app of apps) lista.appendChild(APPS[app.app] ? tarjetaApp(app, apps) : tarjetaBase(app));
+  lista.appendChild(await tarjetaAparatos());
   if (apps.some((a) => a.estado === "conectado")) lista.appendChild(await tarjetaAvisos());
 }
 
@@ -255,6 +257,108 @@ function bloqueDeVinculo(alCerrar) {
     mostrar(datos);
     if (!datos.error) temporizador = setTimeout(sondear, 3000);
   });
+  return bloque;
+}
+
+/* Reloj y lentes: cada aparato es de la persona (su memoria, sus integraciones, su
+   gasto). Se vincula con un código de 6 letras que el aparato canjea una vez. */
+const APARATOS = { reloj: "Reloj", lentes: "Lentes" };
+
+async function tarjetaAparatos() {
+  const tarjeta = tarjetaBase({
+    nombre: "Reloj y lentes",
+    descripcion: "Habla con Jarvis desde tu reloj con tu misma cuenta: tus correos, tu WhatsApp, "
+      + "tu calendario y tu memoria. Los lentes se conectarán aquí mismo en una próxima versión de la app.",
+  });
+  let aparatos = [];
+  try {
+    aparatos = (await (await fetch("/api/dispositivos")).json()).dispositivos || [];
+  } catch { /* sin red: la tarjeta sale igual, sin la lista */ }
+
+  const estado = document.createElement("p");
+  estado.className = "integracion-estado" + (aparatos.length ? " ok" : "");
+  estado.textContent = aparatos.length
+    ? `${aparatos.length === 1 ? "Un aparato vinculado" : `${aparatos.length} aparatos vinculados`}.`
+    : "Ningún aparato vinculado.";
+  tarjeta.appendChild(estado);
+
+  for (const a of aparatos) {
+    const fila = document.createElement("div");
+    fila.className = "fuente-acciones aparato";
+    const texto = document.createElement("span");
+    texto.className = "fuente-destino";
+    const uso = a.ultimo_uso ? `último uso ${new Date(a.ultimo_uso).toLocaleString("es")}` : "todavía sin usar";
+    texto.textContent = `${a.nombre} (${APARATOS[a.tipo] || a.tipo}) · ${uso}`;
+    const quitar = document.createElement("button");
+    quitar.className = "boton-mini peligro";
+    quitar.textContent = "Desvincular";
+    quitar.addEventListener("click", async () => {
+      if (!confirm(`¿Desvincular ${a.nombre}? Dejará de poder hablar con Jarvis hasta que lo vincules otra vez.`)) return;
+      await fetch(`/api/dispositivos/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+      pintar();
+    });
+    fila.append(texto, quitar);
+    tarjeta.appendChild(fila);
+  }
+
+  const acciones = document.createElement("div");
+  acciones.className = "fuente-acciones";
+  const vincular = document.createElement("button");
+  vincular.className = "boton-mini";
+  vincular.textContent = "Vincular reloj";
+  vincular.addEventListener("click", () => {
+    acciones.hidden = true;
+    tarjeta.appendChild(bloqueDeCodigo("reloj", () => { acciones.hidden = false; }));
+  });
+  acciones.appendChild(vincular);
+  tarjeta.appendChild(acciones);
+  return tarjeta;
+}
+
+function bloqueDeCodigo(tipo, alCerrar) {
+  const bloque = document.createElement("div");
+  bloque.className = "vinculo";
+  bloque.innerHTML = `
+    <p class="vinculo-mensaje" role="status">Pidiendo un código…</p>
+    <p class="vinculo-codigo" hidden></p>
+    <ol class="vinculo-pasos fuente-destino">
+      <li>Abre Jarvis en el ${tipo === "lentes" ? "teléfono de los lentes" : "reloj"} y toca <b>Vincular</b>.</li>
+      <li>Escribe este código. Sirve una sola vez.</li>
+    </ol>
+    <div class="fuente-acciones">
+      <button type="button" class="boton-mini vinculo-listo">Ya lo vinculé</button>
+      <button type="button" class="boton-mini vinculo-cancelar">Cancelar</button>
+    </div>`;
+  const $ = (sel) => bloque.querySelector(sel);
+  let reloj = null;
+  const cerrar = () => { clearInterval(reloj); bloque.remove(); alCerrar(); };
+  $(".vinculo-cancelar").addEventListener("click", cerrar);
+  $(".vinculo-listo").addEventListener("click", () => { clearInterval(reloj); pintar(); });
+
+  (async () => {
+    try {
+      const r = await fetch("/api/dispositivos/codigo", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tipo }),
+      });
+      const datos = await r.json();
+      if (!r.ok) throw new Error(datos.error || "No se pudo pedir el código.");
+      let restantes = datos.vence_en;
+      $(".vinculo-codigo").textContent = datos.codigo;
+      $(".vinculo-codigo").hidden = false;
+      const contar = () => {
+        if (!bloque.isConnected) { clearInterval(reloj); return; }
+        const m = Math.floor(restantes / 60), s = String(restantes % 60).padStart(2, "0");
+        $(".vinculo-mensaje").textContent = restantes > 0 ? `Tu código (vence en ${m}:${s}):` : "El código venció. Cancela y pide otro.";
+        if (restantes <= 0) { clearInterval(reloj); $(".vinculo-codigo").hidden = true; }
+        restantes -= 1;
+      };
+      contar();
+      reloj = setInterval(contar, 1000);
+    } catch (error) {
+      $(".vinculo-mensaje").textContent = error.message || "Sin conexión con Jarvis.";
+      $(".vinculo-mensaje").classList.add("integracion-mensaje", "mal");
+    }
+  })();
   return bloque;
 }
 
