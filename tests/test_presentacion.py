@@ -122,3 +122,11 @@ def test_la_herramienta_devuelve_la_orden_a_la_voz():
         "mover_presentacion", json.dumps({"accion": "siguiente"}), "u1")
     assert "siguiente" in texto and adjuntos[0]["accion"] == "siguiente"
     assert "mover_presentacion" in {e["name"] for e in herramientas.esquemas()}
+
+
+def test_habla_como_quien_lo_sabe_sin_prometer_ni_alarmar():
+    presentacion.guardar("u1", GUION)
+    texto = presentacion.instruccion("u1")
+    assert "Nunca prometas resultados" in texto and "levante alarmas" in texto
+    assert "No digas 'guion'" in texto and "Guion de la presentacion" not in texto
+    assert "Impacto en la meta" in texto   # el conocimiento sigue entrando
