@@ -5,11 +5,26 @@
  *
  * Habla con Jarvis con el token de Supabase del panel (sin cookies). Solo aparece si la
  * persona puede usar Jarvis. Todo vive en un shadow root: no toca los estilos del panel.
+ *
+ * Opcionales, para la presentacion del Plan 2027 (panel "presentacion"):
+ *   getGuion: () => objeto   el guion entero; se manda a /api/presentacion/guion antes de hablar
+ *   onAccion: (orden) => {}  Jarvis mueve la pagina (adjunto {tipo: "presentacion", accion, ...})
+ *   JarvisWidget.presentador: conectar(), decir(texto) -> "terminado" | "interrumpido" | "cortado",
+ *                             callar(), enVivo()
+ * Una pagina que ya tiene su Jarvis y muestra otras en iframes pone window.JARVIS_ANFITRION = true
+ * antes de cargarlo: los iframes del mismo origen no montan un segundo Jarvis.
  * Ver docs/superpowers/specs/2026-11-23-jarvis-en-paneles-jh-design.md.
  */
 (function () {
   "use strict";
   if (window.JarvisWidget && window.JarvisWidget.init) return;
+  // Dentro de una pagina que ya tiene su Jarvis (la presentacion): uno solo, el de arriba.
+  try {
+    if (window.top !== window && window.top.JARVIS_ANFITRION) {
+      window.JarvisWidget = { init: function () {}, abrir: function () {} };
+      return;
+    }
+  } catch (e) { /* otro origen: este iframe no ve al de arriba y sigue normal */ }
 
   var BASE = (function () {
     try { return new URL(document.currentScript.src).origin; } catch (e) { return "https://asistente.neboaiconsulting.com"; }
@@ -78,6 +93,32 @@
   }
   function $(sel) { return raiz.querySelector(sel); }
 
+  // Las ordenes de Jarvis para la pagina (mover la presentacion). Los archivos no se
+  // muestran aqui: el widget nunca los pinto.
+  function manejarAdjuntos(lista) {
+    (lista || []).forEach(function (a) {
+      if (a && a.tipo === "presentacion" && opciones.onAccion) {
+        try { opciones.onAccion(a); } catch (e) { console.error("[jarvis] onAccion", e); }
+      }
+    });
+  }
+
+  // El guion entero (no cabe en el contexto): se manda antes de cada pregunta y de
+  // cada llamada en vivo, asi un reinicio de Jarvis no lo deja sin el.
+  async function mandarGuion() {
+    if (!opciones.getGuion) return;
+    var guion;
+    try { guion = opciones.getGuion(); } catch (e) { return; }
+    if (!guion) return;
+    try {
+      await fetch(BASE + "/api/presentacion/guion", {
+        method: "POST", credentials: "omit",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token(), "X-Jarvis-Panel": opciones.panel },
+        body: JSON.stringify(guion),
+      });
+    } catch (e) { /* sin guion Jarvis sigue, solo sabe menos */ }
+  }
+
   function pintarChip() {
     var c = contextoActual();
     $(".chip").hidden = !c;
@@ -114,6 +155,7 @@
     $(".msjs").appendChild(est);
     var resp = null, texto = "", herramientas = false;
     try {
+      await mandarGuion();
       var r = await fetch(BASE + "/api/chat", {
         method: "POST", credentials: "omit",
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token() },
@@ -143,6 +185,8 @@
           } else if (ev.tipo === "herramienta") {
             herramientas = true;
             est.textContent = ev.dato === "consultar_panel" ? "Consultando el panel…" : "Usando " + String(ev.dato).replace(/_/g, " ") + "…";
+          } else if (ev.tipo === "adjuntos") {
+            manejarAdjuntos(ev.dato);
           } else if (ev.tipo === "error") {
             burbuja("err", ev.dato);
           }
@@ -288,6 +332,60 @@
   // ---------------------------------------------------------------------------
   var vivo = null, vivoListo = false, contextoEnviado = "", moduloVoz = null, ultimaActividad = 0, relojVivo = null;
   var SILENCIO_MAX = 3 * 60 * 1000;
+  var encenderVivo = null;   // lo arma montarVozEnVivo; lo usa tambien el presentador
+
+  // ---------------------------------------------------------------------------
+  // Presentador: la pagina le pide a Jarvis que diga algo y espera a que termine de
+  // hablar (o a que alguien lo interrumpa) para seguir. Asi la presentacion avanza
+  // sola y se pausa con un boton, una tecla o la voz.
+  // ---------------------------------------------------------------------------
+  var espera = null;   // { listo, hecha, tope }
+
+  function resolverEspera(como) {
+    if (!espera) return;
+    var e = espera;
+    espera = null;
+    clearTimeout(e.tope);
+    e.listo(como);
+  }
+
+  function dormir(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // Sin respuesta en curso, sin herramientas y sin audio durante medio segundo: entre
+  // pedir una respuesta y que OpenAI diga que empezo hay un hueco que no se ve.
+  async function hastaQueEsteQuieto() {
+    var quietos = 0;
+    for (var i = 0; i < 160 && vivo; i++) {
+      quietos = vivo.ocupada() ? 0 : quietos + 1;
+      if (quietos >= 4) return;
+      await dormir(150);
+    }
+  }
+
+  var presentador = {
+    enVivo: function () { return !!(vivo && vivoListo); },
+    conectar: async function () {
+      if (!raiz || !encenderVivo) return false;
+      if (!vivo) return encenderVivo();
+      for (var i = 0; i < 100 && vivo && !vivoListo; i++) await dormir(200);
+      return !!(vivo && vivoListo);
+    },
+    decir: async function (texto) {
+      resolverEspera("cortado");
+      if (!vivo || !vivoListo) return "cortado";
+      await hastaQueEsteQuieto();
+      if (!vivo) return "cortado";
+      return new Promise(function (listo) {
+        espera = { listo: listo, hecha: false, tope: setTimeout(function () { resolverEspera("terminado"); }, 4 * 60 * 1000) };
+        ultimaActividad = Date.now();
+        vivo.escribir(texto);
+      });
+    },
+    callar: function () {
+      resolverEspera("cortado");
+      if (vivo) vivo.callar();
+    },
+  };
 
   function cargarVoz() {
     if (!moduloVoz) moduloVoz = import(BASE + "/voz.js").catch(function (e) { moduloVoz = null; throw e; });
@@ -314,6 +412,7 @@
       boton.title = activo ? "Cortar la llamada" : "Hablar en vivo";
       $(".orbe").classList.toggle("envivo", activo);
       $("header .mini").classList.toggle("envivo", activo);
+      window.dispatchEvent(new CustomEvent("jarvis:vivo", { detail: activo }));
       area.placeholder = activo ? "Habla, o escribe y te responde hablando…" : "Escribe o dicta…";
     };
     var terminar = function () {
@@ -324,19 +423,37 @@
       avisar(null);
     };
 
-    boton.addEventListener("click", async function () {
+    boton.addEventListener("click", function () {
       if (vivo) { vivo.cerrar(); return; }
+      encenderVivo();
+    });
+    encenderVivo = async function () {
+      if (vivo) return false;
       var modulo;
       try { modulo = await cargarVoz(); }
-      catch (e) { burbuja("err", "No pude cargar la voz en vivo. Recarga el panel e intenta de nuevo."); return; }
+      catch (e) { burbuja("err", "No pude cargar la voz en vivo. Recarga el panel e intenta de nuevo."); return false; }
+      if (vivo) return false;
       var c = contextoActual();
       contextoEnviado = c ? c.texto : "";
       var sesion = modulo.crearSesionDeVoz({
         onEstado: function (modo, texto) {
           if (modo === "listo") { vivoListo = true; avisar("En vivo: te escucho."); }
-          else if (modo === "escuchando") { actividad(); avisar("Te escucho…"); }
+          else if (modo === "escuchando") { actividad(); avisar("Te escucho…"); resolverEspera("interrumpido"); }
           else avisar(texto);
         },
+        onRespuestaFin: function () {
+          if (!espera) return;
+          espera.hecha = true;
+          var e = espera;
+          // Si no sono nada (o ya callo), no va a llegar el aviso de fin de audio.
+          setTimeout(function () { if (espera === e && !e.sonando) resolverEspera("terminado"); }, 700);
+        },
+        onAudio: function (si) {
+          if (!espera) return;
+          espera.sonando = si;
+          if (!si && espera.hecha) resolverEspera("terminado");
+        },
+        onAdjuntos: manejarAdjuntos,
         onUsuario: function (texto) { actividad(); burbuja("yo", texto); if (aviso) $(".msjs").appendChild(aviso); },
         onRespuestaParcial: function (fragmento) {
           actividad();
@@ -352,7 +469,7 @@
           window.dispatchEvent(new CustomEvent("jarvis:herramientas"));
         },
         onError: function (mensaje) { burbuja("err", mensaje); },
-        onCierre: terminar,
+        onCierre: function () { resolverEspera("cortado"); terminar(); },
       }, {
         base: BASE,
         cabeceras: function () { return { "Authorization": "Bearer " + token(), "X-Jarvis-Panel": opciones.panel }; },
@@ -363,6 +480,7 @@
       actividad();
       avisar("Conectando…");
       try {
+        await mandarGuion();   // antes de negociar: la voz lo lleva en sus instrucciones
         await sesion.conectar();
       } catch (e) {
         var n = e && e.name;
@@ -371,7 +489,7 @@
           : n === "NotFoundError" ? "No encontré ningún micrófono conectado."
           : "No pude abrir la voz en vivo: " + ((e && e.message) || "error desconocido"));
         try { sesion.cerrar(); } catch (_) { terminar(); }
-        return;
+        return false;
       }
       relojVivo = setInterval(function () {
         if (vivo && Date.now() - ultimaActividad > SILENCIO_MAX) {
@@ -379,7 +497,8 @@
           vivo.cerrar();
         }
       }, 15000);
-    });
+      return true;
+    };
     window.addEventListener("pagehide", function () { if (vivo) vivo.cerrar(); });
   }
 
@@ -396,8 +515,9 @@
       var estado = await r.json();
       nombre = estado.nombre || "Jarvis";
     } catch (e) { return; }
-    if (document.body) montar(); else document.addEventListener("DOMContentLoaded", montar);
+    var listo = function () { montar(); window.dispatchEvent(new CustomEvent("jarvis:listo")); };
+    if (document.body) listo(); else document.addEventListener("DOMContentLoaded", listo);
   }
 
-  window.JarvisWidget = { init: init, abrir: function () { if (raiz) abrir(true); } };
+  window.JarvisWidget = { init: init, abrir: function () { if (raiz) abrir(true); }, presentador: presentador };
 })();

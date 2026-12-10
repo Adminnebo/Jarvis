@@ -1,0 +1,124 @@
+"""Jarvis dentro de la presentacion del Plan 2027: el guion, las instrucciones y la
+herramienta que mueve la pagina."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import acceso, cerebro, herramientas, paneles_jh, presentacion, supabase_sesion
+from backend.main import app
+
+PANEL = {"Authorization": "Bearer ana.jwt.firma", "X-Jarvis-Panel": "presentacion"}
+
+GUION = {
+    "titulo": "Plan Estrategico 2027 de JH",
+    "evento": "Jornada de planificacion, 25 personas",
+    "objetivos": [
+        {"clave": "CRECIMIENTO", "titulo": "Aumentar las ventas en un 20%",
+         "pantallas": [{"titulo": "Chats de Camila", "muestra": "la bandeja de Camila"},
+                       {"titulo": "Impacto en la meta", "muestra": "la proyeccion de los 600 M"}],
+         "ya": ["Camila cotiza 24/7"], "viene": ["Seguimiento automatico"], "pregunta": "Mesa 1"},
+        {"clave": "EXPANSION", "titulo": "Concluir la tienda de Punta Cana", "pantallas": []},
+    ],
+    "cifras": ["Reactivacion: 8,276 clientes, unos RD$ 40 M"],
+    "indicaciones": ["Tono tranquilo"],
+    "otra_cosa": "se descarta",
+}
+
+
+@pytest.fixture
+def con_panel(monkeypatch):
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    ana = acceso.Usuario("sb-ana", "Ana", "usuario")
+    monkeypatch.setattr(supabase_sesion, "entrar", lambda t: ana if t == "ana.jwt.firma" else None)
+    monkeypatch.setattr(supabase_sesion, "revalidar", lambda u: u)
+    paneles_jh._activos.clear()
+    presentacion._guiones.clear()
+    return TestClient(app)
+
+
+def test_guarda_el_guion_y_entra_en_el_chat(con_panel, monkeypatch):
+    r = con_panel.post("/api/presentacion/guion", headers=PANEL, json=GUION)
+    assert r.status_code == 200 and r.json() == {"ok": True, "objetivos": 2}
+    assert "otra_cosa" not in presentacion.guion("sb-ana")
+
+    vistos = []
+
+    def responder(mensajes, usuario, extra, dispositivo):
+        vistos.append((extra, dispositivo))
+        yield {"tipo": "texto", "dato": "ok"}
+
+    monkeypatch.setattr(cerebro, "responder", responder)
+    con_panel.post("/api/chat", headers=PANEL, json={"mensaje": "presenta tu", "panel": "presentacion",
+                                                     "contexto": "Objetivo 01, pantalla 2"})
+    ((extra, dispositivo),) = vistos
+    assert dispositivo == "panel-presentacion"
+    assert "mover_presentacion" in extra and "Impacto en la meta" in extra and "8,276" in extra
+    assert "Objetivo 01, pantalla 2" in extra and "consultar_panel" in extra
+    assert "Sin pantallas" in extra   # Punta Cana se menciona, no se abre
+
+
+def test_el_guion_pide_el_token_del_panel(con_panel):
+    assert con_panel.post("/api/presentacion/guion", json=GUION).status_code == 401
+    malo = con_panel.post("/api/presentacion/guion", headers=PANEL, json={"objetivos": []})
+    assert malo.status_code == 400
+
+
+def test_el_guion_es_de_cada_persona_y_se_recorta(con_panel):
+    largo = dict(GUION, objetivos=[{"clave": "X" * 500, "titulo": "t" * 5000,
+                                    "pantallas": [{"titulo": "p", "muestra": "m" * 5000}] * 40}])
+    presentacion.guardar("sb-ana", largo)
+    g = presentacion.guion("sb-ana")
+    assert len(g["objetivos"][0]["clave"]) == 60 and len(g["objetivos"][0]["pantallas"]) == presentacion.MAX_LISTA
+    assert presentacion.guion("otra") is None
+    assert len(presentacion.instruccion("sb-ana")) < presentacion.MAX_GUION + 3000
+
+
+def test_la_voz_lleva_el_guion(con_panel, monkeypatch):
+    presentacion.guardar("sb-ana", GUION)
+    vistos = {}
+    monkeypatch.setattr(cerebro, "negociar_webrtc", lambda oferta, usuario, extra="": vistos.update(extra=extra) or "v=0")
+    r = con_panel.post("/api/voz/sdp?panel=presentacion&contexto=portada", content="v=0 oferta", headers=PANEL)
+    assert r.status_code == 200
+    assert "Chats de Camila" in vistos["extra"] and "portada" in vistos["extra"]
+
+
+# --- la herramienta ---
+
+def test_mover_solo_desde_la_presentacion():
+    paneles_jh._activos.clear()
+    assert "presentacion" in presentacion.mover("u1", "siguiente")
+    paneles_jh.activar("u1", "cobranzas", "tok")
+    assert "presentacion" in presentacion.mover("u1", "siguiente")
+
+
+def test_ir_valida_contra_el_guion():
+    paneles_jh.activar("u1", "presentacion", "tok")
+    presentacion.guardar("u1", GUION)
+    hecho = presentacion.mover("u1", "ir", "1", "2")
+    assert isinstance(hecho, herramientas.ConAdjuntos) and "Impacto en la meta" in hecho.texto
+    assert hecho.adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "ir", "esperar_voz": True,
+                               "objetivo": 1, "pantalla": 2}]
+    assert "no tiene pantallas" in presentacion.mover("u1", "ir", "2")
+    assert "No hay objetivo 7" in presentacion.mover("u1", "ir", "7")
+    assert "tiene 2 pantallas" in presentacion.mover("u1", "ir", "1", "9")
+    assert "numero del objetivo" in presentacion.mover("u1", "ir", "")
+    assert "no existe" in presentacion.mover("u1", "bailar")
+
+
+def test_pausar_es_ya_y_presentar_no_habla():
+    paneles_jh.activar("u1", "presentacion", "tok")
+    pausa = presentacion.mover("u1", "pausar")
+    assert pausa.adjuntos[0]["accion"] == "pausar" and pausa.adjuntos[0]["esperar_voz"] is False
+    sigue = presentacion.mover("u1", "presentar")
+    assert sigue.adjuntos[0]["accion"] == "presentar" and "No digas nada" in sigue.texto
+
+
+def test_la_herramienta_devuelve_la_orden_a_la_voz():
+    paneles_jh.activar("u1", "presentacion", "tok")
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "mover_presentacion", json.dumps({"accion": "siguiente"}), "u1")
+    assert "siguiente" in texto and adjuntos[0]["accion"] == "siguiente"
+    assert "mover_presentacion" in {e["name"] for e in herramientas.esquemas()}

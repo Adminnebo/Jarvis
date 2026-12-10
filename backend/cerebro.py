@@ -497,7 +497,9 @@ def responder(
                 llamada.name, llamada.arguments, usuario.id, usuario, dispositivo
             )
             if adjuntos:
-                adjuntos_del_turno.extend(adjuntos)
+                # Una orden para la pagina (mover la presentacion) se usa una vez: no
+                # queda en el historial, donde el chat de Jarvis la pintaria vacia.
+                adjuntos_del_turno.extend(a for a in adjuntos if not a.get("orden"))
                 yield {"tipo": "adjuntos", "dato": adjuntos}
             entrada.append(
                 {

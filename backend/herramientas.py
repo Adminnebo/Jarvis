@@ -1167,6 +1167,19 @@ def confirmar_accion_panel(usuario: str = "") -> str:
     return _accion_panel(acciones_panel.confirmar, usuario)
 
 
+@herramienta(
+    "Mueve la presentacion del Plan 2027 de JH cuando te hablan desde ella: ir a un objetivo o pantalla, "
+    "siguiente, anterior, portada, notas, presentar (que avance sola y tu cuentes cada pantalla) o pausar.",
+    accion="ir, siguiente, anterior, portada, notas, presentar o pausar.",
+    objetivo="Solo para ir: numero del objetivo (1 a 5).",
+    pantalla="Solo para ir: numero de la pantalla dentro del objetivo (1 = la primera). Vacio: la primera.",
+)
+def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.mover(usuario, accion, objetivo, pantalla)
+
+
 def _chat(funcion, *args) -> str:
     from . import whatsapp_chats
 
