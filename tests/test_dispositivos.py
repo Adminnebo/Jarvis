@@ -248,3 +248,12 @@ def test_el_reloj_pide_voz_y_se_anota_a_su_dueno(monkeypatch):
 
     assert cliente.post("/api/voz/hablar", headers=h, json={"texto": ""}).status_code == 400
     assert cliente.post("/api/voz/hablar", headers=h, json={"texto": "a" * 601}).status_code == 400
+
+
+def test_el_aparato_se_desvincula_solo_y_su_token_deja_de_valer(monkeypatch):
+    cliente, h, org = _cliente_con_aparato(monkeypatch)
+    assert len(dispositivos.dispositivos_de(org.id)) == 1
+    r = cliente.delete("/api/dispositivos/yo", headers=h)
+    assert r.status_code == 200 and r.json()["borrado"] is True
+    assert dispositivos.dispositivos_de(org.id) == []
+    assert cliente.get("/api/dispositivos/yo", headers=h).status_code == 401

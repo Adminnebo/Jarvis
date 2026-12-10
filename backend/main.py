@@ -1402,6 +1402,16 @@ def quien_soy_como_aparato(peticion: Request):
     return {**aparato, "persona": peticion.state.usuario.nombre}
 
 
+@app.delete("/api/dispositivos/yo")
+def desvincularme(peticion: Request):
+    """El aparato se desvincula solo (boton Desvincular del reloj): sale de la lista
+    de su dueno y su token deja de valer."""
+    aparato = getattr(peticion.state, "aparato", None)
+    if not aparato:
+        return JSONResponse(status_code=400, content={"error": "Esto es solo para un aparato vinculado."})
+    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, aparato["id"])}
+
+
 class PeticionDeVinculo(BaseModel):
     codigo: str
     nombre: str = ""
