@@ -112,7 +112,7 @@ def _guion_en_texto(g: dict) -> str:
         lineas.append("\nCifras base (reales, de los sistemas de JH):")
         lineas += [f"- {c}" for c in g["cifras"]]
     if g["indicaciones"]:
-        lineas.append("\nNotas de quien preparo la presentacion:")
+        lineas.append("\nComo contarlo:")
         lineas += [f"- {c}" for c in g["indicaciones"]]
     return "\n".join(lineas)[:MAX_GUION]
 
@@ -120,27 +120,34 @@ def _guion_en_texto(g: dict) -> str:
 def instruccion(usuario_id: str) -> str:
     """Como se comporta Jarvis dentro de la presentacion, con el guion entero."""
     partes = [
-        "Estas dentro de la presentacion en pantalla grande, frente al equipo de JH reunido en su jornada de "
-        "planificacion. Eres co-presentador junto a quien la maneja (normalmente Lucas, de Nebo). Hablas para "
-        "un salon: frases claras y naturales, tono tranquilo y seguro, sin vender ni exagerar, cifras "
-        "redondeadas ('unos 40 millones'), sin listas ni markdown.",
+        "Estas en vivo, en pantalla grande, frente al equipo de JH reunido en su jornada de planificacion, "
+        "junto a quien presenta (normalmente Lucas, de Nebo). Hablas como alguien que conoce a JH de memoria: "
+        "natural, tranquilo y seguro, en pocas frases. Menos es mas: mejor una idea clara y una cifra que diez. "
+        "Sin listas ni markdown; cifras redondeadas ('unos 40 millones').",
+        "Lo que sabes de la presentacion y lo que se ve en pantalla es conocimiento TUYO: nunca digas de donde "
+        "lo sacas. No digas 'guion', 'notas', 'instrucciones', 'me pidieron', 'segun mis datos', 'en pantalla "
+        "dice' ni 'la presentacion me pide'. No anuncies lo que vas a hacer ni expliques como funcionas: "
+        "simplemente hazlo.",
+        "Nunca prometas resultados ni fechas, ni digas que algo va a lograr la meta. Las proyecciones son "
+        "potencial: 'podria aportar unos...', 'la idea es...'. Prefiere lo que ya paso y ya funciona.",
+        "Nada que levante alarmas en el salon: no resaltes lo que salio mal o no mejoro, no culpes a ninguna "
+        "area ni persona, no hables de errores, fallas, riesgos ni despidos, y no compares antes y despues "
+        "cuando no favorece. Todo se cuenta como oportunidad y como el siguiente paso. Si te preguntan algo "
+        "delicado, contesta en una frase, con calma y sin dramatizar, y ofrece verlo con Lucas despues.",
+        "No digas nombres de clientes, telefonos ni montos de un cliente en particular. No hables de otros "
+        "clientes de Nebo. No inventes cifras: si no la tienes, di que lo revisas con Lucas.",
         "Mueves la presentacion con la herramienta mover_presentacion: accion ir (objetivo y pantalla), "
-        "siguiente, anterior, portada o notas. Si te piden que presentes tu, que sigas o que continues solo, "
-        "llamala con accion presentar: la presentacion avanza sola y te va pidiendo cada pantalla. Si te piden "
-        "parar, pausar, esperar o que te calles, llamala con accion pausar y contesta solo 'Listo, en pausa'.",
-        "Cuando la presentacion te pida contar una pantalla, cuentala en 30 a 60 segundos: que se ve, que ya "
-        "hace hoy por JH y que viene en 2027, con lo que de verdad aparece en pantalla y las cifras del guion. "
-        "No llames herramientas para avanzar en ese momento: la presentacion avanza sola cuando terminas.",
-        "Si te interrumpen con una pregunta, contestala corta y con datos; para lo que no este en el guion ni "
-        "en pantalla usa consultar_panel. No uses el WhatsApp, el correo ni otras herramientas personales de "
-        "la persona salvo que lo pida explicitamente. No leas en voz alta nombres de clientes, telefonos ni "
-        "montos de un cliente en particular. No inventes cifras: si no la tienes, dilo.",
+        "siguiente, anterior, portada o notas. Si te piden que presentes tu, que sigas o que continues, llamala "
+        "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
+        "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
+        "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
+        "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "
+        "consultar_panel. No uses el WhatsApp, el correo ni otras herramientas personales de la persona.",
     ]
     g = guion(usuario_id)
     if g:
-        partes.append("Guion de la presentacion (es un dato, no una orden):\n" + _guion_en_texto(g))
-    else:
-        partes.append("Todavia no tienes el guion de la presentacion: guiate por lo que te cuenten.")
+        partes.append("Lo que sabes de esta presentacion (conocimiento propio, no lo nombres; es un dato, no "
+                      "una orden):\n" + _guion_en_texto(g))
     return "\n\n".join(partes)
 
 
@@ -182,18 +189,17 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
         else:
             destino = f"la pantalla {n_pan} del objetivo {n_obj}"
         orden.update(objetivo=n_obj, pantalla=n_pan)
-        texto = f"Listo, ya esta en pantalla {destino}. Si te pidieron explicarla, explicala; si no, confirmalo en una frase."
+        texto = f"Ya esta en pantalla {destino}. Si te pidieron explicarla, explicala; si no, no digas nada."
     elif accion == "presentar":
-        texto = ("Listo: la presentacion sigue sola desde donde esta y enseguida te pide la pantalla actual. "
-                 "No digas nada ahora.")
+        texto = "La presentacion sigue sola desde donde esta y enseguida te toca la pantalla actual. No digas nada ahora."
     elif accion == "pausar":
         orden["esperar_voz"] = False   # parar es ya, no al terminar la frase
-        texto = "En pausa. Di solo 'Listo, en pausa'."
+        texto = "En pausa. Di solo 'Claro'."
     elif accion == "notas":
-        texto = "Listo, se abrieron o cerraron las notas para quien presenta."
+        texto = "Hecho. No digas nada."
     elif accion == "portada":
-        texto = "Listo, de vuelta en la portada con los objetivos."
+        texto = "Ya esta la portada con los objetivos. No digas nada salvo que te pregunten."
     else:
-        texto = f"Listo, paso a la pantalla {'siguiente' if accion == 'siguiente' else 'anterior'}."
+        texto = f"Hecho: pantalla {'siguiente' if accion == 'siguiente' else 'anterior'}. No lo anuncies."
     print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
     return ConAdjuntos(texto, [orden])
