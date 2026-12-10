@@ -381,11 +381,13 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       // --- Lo que responde Jarvis ---
       case "output_audio_buffer.started":
         puerta?.jarvisEmpiezaAHablar();
+        marcarSonando(true);
         break;
 
       case "output_audio_buffer.stopped":
       case "output_audio_buffer.cleared":
         puerta?.jarvisTermina("termino el audio");
+        marcarSonando(false);
         break;
 
       case "response.output_audio_transcript.delta":
@@ -420,6 +422,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         anotarConsumo(evento.response?.usage);
         // Si mientras tanto acabo una herramienta, ahora si toca responder.
         intentarResponder();
+        avisar("onRespuestaFin", evento.response?.status || "");
         break;
 
       case "error":
@@ -466,6 +469,31 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
   const ESPERA_HERRAMIENTA = 25000;
 
+  /* Si Jarvis se esta oyendo. El audio se genera mas rapido de lo que suena: la
+     respuesta ya termino y en los parlantes todavia va la frase. */
+  let sonando = false;
+  const esperas = new Set();
+
+  function marcarSonando(si) {
+    sonando = si;
+    avisar("onAudio", si);
+    [...esperas].forEach((e) => (si ? e.empezo() : e.hecho()));
+  }
+
+  /* Hasta que Jarvis deje de sonar. Si todavia no suena se le da un momento por
+     si el audio arranca tarde; con tope, por si el navegador no avisa. */
+  function hastaQueCalle(tope = 45000) {
+    return new Promise((listo) => {
+      let reloj = null;
+      const espera = {
+        hecho() { clearTimeout(reloj); esperas.delete(espera); listo(); },
+        empezo() { clearTimeout(reloj); reloj = setTimeout(espera.hecho, tope); },
+      };
+      esperas.add(espera);
+      reloj = setTimeout(espera.hecho, sonando ? tope : 600);
+    });
+  }
+
   async function resolverFuncion(item) {
     avisar("onHerramienta", item.name);
     herramientasEnCurso++;
@@ -485,6 +513,9 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       const datos = await respuesta.json();
       resultado = datos.resultado;
       // Lo que la herramienta manda al chat va a la pantalla, no al modelo.
+      // Con esperar_voz (mover la presentacion) se espera a que termine la
+      // frase: si no, la pantalla cambia mientras todavia habla de la anterior.
+      if (datos.adjuntos?.some((a) => a?.esperar_voz)) await hastaQueCalle();
       if (datos.adjuntos?.length) avisar("onAdjuntos", datos.adjuntos);
       // Si la mesa de cotizaciones esta en pantalla, el modelo lo sabe y no
       // lee la tabla en voz alta.
@@ -566,6 +597,18 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     }));
   }
 
+  /* Que Jarvis se calle ya: corta la respuesta y lo que falta por sonar. */
+  function callar() {
+    respuestaPendiente = false;
+    if (respuestaActiva) enviar({ type: "response.cancel" });
+    enviar({ type: "output_audio_buffer.clear" });
+  }
+
+  /* Si se le puede hablar sin pisar una respuesta (decir algo por la presentacion). */
+  function ocupada() {
+    return respuestaActiva || respuestaPendiente || herramientasEnCurso > 0 || sonando;
+  }
+
   function silenciar(silencio) {
     if (pista) pista.enabled = !silencio;
   }
@@ -582,8 +625,9 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     conexion?.close();
     if (audio) audio.srcObject = null;
     conexion = canal = pista = audio = puerta = null;
+    [...esperas].forEach((e) => e.hecho());
     avisar("onCierre");
   }
 
-  return { conectar, cerrar, escribir, contexto, silenciar, adjuntarImagen, espacioParaImagen };
+  return { conectar, cerrar, escribir, contexto, silenciar, callar, ocupada, adjuntarImagen, espacioParaImagen };
 }

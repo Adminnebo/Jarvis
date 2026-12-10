@@ -72,6 +72,20 @@ PANELES: dict[str, dict] = {
             "cliente": ("/api/jarvis/clientes/{codigo}", [], "ficha de un cliente con eventos y llamadas (codigo)"),
         },
     },
+    # La presentacion del Plan 2027 (portaljh/presentacion): recorre las pantallas de los
+    # otros paneles, asi que sus consultas llevan la ruta entera. El guion y la herramienta
+    # para moverla estan en presentacion.py.
+    "presentacion": {
+        "nombre": "Presentación del Plan 2027", "prefijo": "",
+        "consultas": {
+            "seguimiento": ("/cotizaciones/api/jarvis/seguimiento", [],
+                            "resumen del seguimiento de cotizaciones (compro/seguimiento/perdido)"),
+            "embudo": ("/cotizaciones/api/jarvis/embudo", [], "oportunidades por etapa del embudo"),
+            "cotizaciones": ("/cotizaciones/api/jarvis/cotizaciones", ["dias", "q"], "cotizaciones recientes (dias)"),
+            "reactivacion": ("/reactivacion/api/jarvis/resumen", [], "clientes inactivos de reactivacion por estado"),
+            "cartera": ("/cobranzas/api/jarvis/cartera", ["limite"], "resumen de la cartera de cobranzas"),
+        },
+    },
 }
 
 _activos: dict[str, tuple[dict, float]] = {}
@@ -115,19 +129,27 @@ def _parametros(plantilla: str, permitidos: list[str]) -> list[str]:
     return [c for c in ("id", "numero", "codigo") if "{" + c + "}" in plantilla] + list(permitidos)
 
 
-def instruccion(panel: str) -> str:
+def instruccion(panel: str, usuario_id: str = "") -> str:
     """Lo que Jarvis tiene que saber estando dentro de un panel."""
+    if panel == "presentacion":
+        from . import presentacion   # importa herramientas: aqui adentro para no hacer un ciclo
+
+        return presentacion.instruccion(usuario_id) + "\n\n" + _consultas(panel)
     p = PANELES[panel]
-    lineas = [f"- {nombre} (parametros: {', '.join(_parametros(plantilla, permitidos)) or 'ninguno'}): {desc}"
-              for nombre, (plantilla, permitidos, desc) in p["consultas"].items()]
     return (f"Estas dentro del panel {p['nombre']} de JH. Aqui 'chats', 'conversaciones', 'clientes', "
             "'cotizaciones', 'cobros' y parecidos son LOS DE ESTE PANEL: para cualquier pregunta sobre ellos "
             "llama SIEMPRE primero a consultar_panel, antes de responder. No uses buscar_chats, leer_chat, "
             "buscar_correos ni otras herramientas personales para esto: esas son el WhatsApp y el correo propios "
             "de la persona y solo van si lo pide explicitamente ('mi WhatsApp', 'mi correo'). "
-            "Consultas disponibles (parametros en JSON):\n" + "\n".join(lineas)
+            + _consultas(panel)
             + "\nSi la consulta devuelve una lista vacia o un error, dilo tal cual. Si algo no esta en estas "
             "consultas, dilo; no inventes datos." + _acciones(panel))
+
+
+def _consultas(panel: str) -> str:
+    lineas = [f"- {nombre} (parametros: {', '.join(_parametros(plantilla, permitidos)) or 'ninguno'}): {desc}"
+              for nombre, (plantilla, permitidos, desc) in PANELES[panel]["consultas"].items()]
+    return "Consultas de consultar_panel (parametros en JSON):\n" + "\n".join(lineas)
 
 
 def _acciones(panel: str) -> str:

@@ -67,6 +67,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_salas,
     reuniones_trabajo,
     paneles_jh,
+    presentacion,
     supabase_sesion,
     version,
     voz_registro,
@@ -590,7 +591,7 @@ def sala(peticion_http: Request, peticion: PeticionDeSala):
     token_panel = getattr(peticion_http.state, "token_panel", None)
     if token_panel and paneles_jh.existe(peticion.panel):
         paneles_jh.activar(usuario.id, peticion.panel, token_panel)
-        extra += "\n\n" + paneles_jh.instruccion(peticion.panel)
+        extra += "\n\n" + paneles_jh.instruccion(peticion.panel, usuario.id)
 
     texto, errores, herramientas = "", [], []
     for evento in cerebro.responder([{"role": "user", "content": mensaje}], usuario, extra, dispositivo, guardar=False):
@@ -651,7 +652,7 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
     token_panel = getattr(peticion_http.state, "token_panel", None)
     if token_panel and paneles_jh.existe(peticion.panel):
         paneles_jh.activar(usuario.id, peticion.panel, token_panel)
-        extra = (extra + "\n\n" if extra else "") + paneles_jh.instruccion(peticion.panel)
+        extra = (extra + "\n\n" if extra else "") + paneles_jh.instruccion(peticion.panel, usuario.id)
         dispositivo = f"panel-{peticion.panel}"
     if peticion.breve and dispositivo == "navegador":
         # El reloj no se loguea: entra con la clave del puente, igual que
@@ -669,6 +670,20 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/api/presentacion/guion")
+def guion_de_presentacion(peticion_http: Request, datos: dict):
+    """La presentacion del Plan 2027 manda aqui su guion entero (ver presentacion.py).
+
+    Solo desde un panel de JH, con su token: el guion queda a nombre de quien la presenta.
+    """
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "El guion solo lo manda la presentacion del panel."})
+    try:
+        return presentacion.guardar(peticion_http.state.usuario.id, datos)
+    except presentacion.GuionInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
 
 
 @app.get("/api/fuentes/tipos")
@@ -847,7 +862,7 @@ async def negociar_voz(peticion: Request):
     panel = peticion.query_params.get("panel", "")
     if getattr(peticion.state, "token_panel", None) and paneles_jh.existe(panel):
         paneles_jh.activar(peticion.state.usuario.id, panel, peticion.state.token_panel)
-        extra = paneles_jh.instruccion(panel)
+        extra = paneles_jh.instruccion(panel, peticion.state.usuario.id)
         abierto = _texto_de_contexto(peticion.state.usuario, peticion.query_params.get("contexto", ""))
         if abierto:
             extra += "\n\n" + abierto

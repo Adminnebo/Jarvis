@@ -523,7 +523,10 @@ async function abrirVozEnVivo() {
 
     onHerramienta: (nombre) => estadoVisual("pensando", `Consultando ${nombre}...`),
 
-    onAdjuntos: (adjuntos) => {
+    onAdjuntos: (todos) => {
+      // Las ordenes para una pagina (mover la presentacion) no son archivos.
+      const adjuntos = todos.filter((a) => !a.orden);
+      if (!adjuntos.length) return;
       burbujaDeAdjuntos(adjuntos);
       guardarTurno("assistant", resumenDeAdjuntos(adjuntos), adjuntos);
     },
