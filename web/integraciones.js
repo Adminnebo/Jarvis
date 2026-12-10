@@ -5,6 +5,7 @@
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
+import { bloqueDeLentes } from "./lentes.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
@@ -261,7 +262,8 @@ function bloqueDeVinculo(alCerrar) {
 }
 
 /* Reloj y lentes: cada aparato es de la persona (su memoria, sus integraciones, su
-   gasto). Se vincula con un código de 6 letras que el aparato canjea una vez. */
+   gasto). El reloj se vincula con un código de 6 letras que canjea una vez; los lentes
+   se conectan aquí mismo desde la app del teléfono (lentes.js) y usan su sesión. */
 const APARATOS = { reloj: "Reloj", lentes: "Lentes" };
 
 async function tarjetaAparatos() {
@@ -279,7 +281,7 @@ async function tarjetaAparatos() {
   estado.className = "integracion-estado" + (aparatos.length ? " ok" : "");
   estado.textContent = aparatos.length
     ? `${aparatos.length === 1 ? "Un aparato vinculado" : `${aparatos.length} aparatos vinculados`}.`
-    : "Ningún aparato vinculado.";
+    : "Reloj: ninguno vinculado.";
   tarjeta.appendChild(estado);
 
   for (const a of aparatos) {
@@ -303,7 +305,7 @@ async function tarjetaAparatos() {
 
   const acciones = document.createElement("div");
   acciones.className = "fuente-acciones";
-  for (const tipo of ["reloj", "lentes"]) {
+  for (const tipo of ["reloj"]) {
     const vincular = document.createElement("button");
     vincular.className = "boton-mini";
     vincular.textContent = `Vincular ${APARATOS[tipo].toLowerCase()}`;
@@ -314,6 +316,8 @@ async function tarjetaAparatos() {
     acciones.appendChild(vincular);
   }
   tarjeta.appendChild(acciones);
+  // Los lentes, paso por paso desde aquí (en la app); sin códigos.
+  tarjeta.appendChild(bloqueDeLentes(enLaApp()));
   return tarjeta;
 }
 
