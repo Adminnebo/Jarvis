@@ -267,8 +267,8 @@ const APARATOS = { reloj: "Reloj", lentes: "Lentes" };
 async function tarjetaAparatos() {
   const tarjeta = tarjetaBase({
     nombre: "Reloj y lentes",
-    descripcion: "Habla con Jarvis desde tu reloj con tu misma cuenta: tus correos, tu WhatsApp, "
-      + "tu calendario y tu memoria. Los lentes se conectarán aquí mismo en una próxima versión de la app.",
+    descripcion: "Habla con Jarvis desde tu reloj o tus lentes con tu misma cuenta: tus correos, "
+      + "tu WhatsApp, tu calendario y tu memoria. Lo que gasten se anota a tu nombre.",
   });
   let aparatos = [];
   try {
@@ -303,14 +303,16 @@ async function tarjetaAparatos() {
 
   const acciones = document.createElement("div");
   acciones.className = "fuente-acciones";
-  const vincular = document.createElement("button");
-  vincular.className = "boton-mini";
-  vincular.textContent = "Vincular reloj";
-  vincular.addEventListener("click", () => {
-    acciones.hidden = true;
-    tarjeta.appendChild(bloqueDeCodigo("reloj", () => { acciones.hidden = false; }));
-  });
-  acciones.appendChild(vincular);
+  for (const tipo of ["reloj", "lentes"]) {
+    const vincular = document.createElement("button");
+    vincular.className = "boton-mini";
+    vincular.textContent = `Vincular ${APARATOS[tipo].toLowerCase()}`;
+    vincular.addEventListener("click", () => {
+      acciones.hidden = true;
+      tarjeta.appendChild(bloqueDeCodigo(tipo, () => { acciones.hidden = false; }));
+    });
+    acciones.appendChild(vincular);
+  }
   tarjeta.appendChild(acciones);
   return tarjeta;
 }
@@ -322,7 +324,9 @@ function bloqueDeCodigo(tipo, alCerrar) {
     <p class="vinculo-mensaje" role="status">Pidiendo un código…</p>
     <p class="vinculo-codigo" hidden></p>
     <ol class="vinculo-pasos fuente-destino">
-      <li>Abre Jarvis en el ${tipo === "lentes" ? "teléfono de los lentes" : "reloj"} y toca <b>Vincular</b>.</li>
+      <li>${tipo === "lentes"
+        ? "Abre la app <b>Jarvis Lentes</b> en el teléfono de los lentes y toca <b>Vincular</b>."
+        : "Abre Jarvis en el reloj y toca <b>Código</b>."}</li>
       <li>Escribe este código. Sirve una sola vez.</li>
     </ol>
     <div class="fuente-acciones">
