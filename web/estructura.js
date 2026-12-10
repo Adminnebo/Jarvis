@@ -215,8 +215,9 @@ const ICONOS_AJUSTES = {
 function abrirAjustes(boton, conAvisos = false) {
   const menu = $("menu-ajustes");
   const admin = estado.rol === "admin";
-  // Integraciones y el reloj son de cada persona; lo de abajo, solo del super admin.
-  const items = [["integraciones", "Integraciones"], ["dispositivos", "Reloj"]];
+  // Integraciones es de cada persona (ahi tambien se vinculan el reloj y los lentes);
+  // lo de abajo, solo del super admin.
+  const items = [["integraciones", "Integraciones"]];
   if (admin) {
     items.push(null, "Administración", ["consumo", "Consumo"], ["fuentes", "Fuentes"]);
     if (estado.esAdminOrg) items.push(["organizacion", "Organización"]);

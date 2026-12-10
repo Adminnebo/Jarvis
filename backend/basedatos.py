@@ -427,6 +427,8 @@ _COLUMNAS_NUEVAS = (
     ("reunion_pedazos", "inicio_s", "INTEGER"),  # segundo de la reunión en que empieza
     ("reuniones", "sala", "TEXT"),             # código de la sala de una presencial (salas.py)
     ("whatsapp_nombres", "telefono", "TEXT"),  # el número de un chat @lid que lo esconde
+    ("dispositivos", "tipo", "TEXT"),          # reloj / lentes (NULL = reloj, los de antes)
+    ("codigos_vinculo", "tipo", "TEXT"),       # lo que se va a vincular con ese codigo
 )
 
 

@@ -302,10 +302,10 @@ def test_el_dispositivo_no_puede_con_rutas_de_admin(cliente):
     cliente.cookies.clear()
     token = cliente.post("/api/dispositivos/vincular", json={"codigo": codigo}).json()["token"]
 
-    # Aunque el dueno del reloj sea el admin, el dispositivo hereda su rol:
-    # esto documenta el comportamiento actual, no una restriccion aparte.
+    # Aunque el dueno del reloj sea el admin, el aparato solo abre lo de hablar
+    # con Jarvis (acceso.RUTAS_DE_APARATOS): desde 2026-12-10 no administra nada.
     respuesta = cliente.get("/api/fuentes", headers={"Authorization": f"Bearer {token}"})
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == 403
 
 
 def test_listar_y_revocar_mis_dispositivos(cliente):

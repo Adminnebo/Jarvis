@@ -8,7 +8,6 @@ import { crearSesionDeVoz } from "./voz.js";
 import { abrirPanelFuentes } from "./fuentes.js";
 import { abrirPanelConsumo } from "./consumo.js";
 import { prepararImagen } from "./imagen.js";
-import { abrirPanelDispositivos } from "./dispositivos.js";
 import { abrirPanelIntegraciones } from "./integraciones.js";
 import { iniciarAvisos } from "./avisos.js";
 import { abrirPanelOrganizacion } from "./organizacion.js";
@@ -684,7 +683,8 @@ $("btn-cerrar-panel").addEventListener("click", () => {
 
 $("btn-fuentes").addEventListener("click", abrirPanelFuentes);
 $("btn-consumo").addEventListener("click", abrirPanelConsumo);
-$("btn-dispositivos").addEventListener("click", abrirPanelDispositivos);
+// El reloj y los lentes se vinculan desde Integraciones (un solo lugar).
+$("btn-dispositivos").addEventListener("click", abrirPanelIntegraciones);
 $("btn-integraciones").addEventListener("click", abrirPanelIntegraciones);
 $("btn-cerrar-integraciones").addEventListener("click", () => { $("panel-integraciones").hidden = true; });
 $("btn-cerrar-avisos").addEventListener("click", () => { $("panel-avisos").hidden = true; });
@@ -908,8 +908,6 @@ async function cargarEstado() {
     }
     // Integraciones y avisos son de cada persona, no solo del super admin.
     $("btn-integraciones").hidden = false;
-    // El reloj tambien es de cada persona: vincula y ve solo los suyos (/api/dispositivos).
-    $("btn-dispositivos").hidden = false;
     $("btn-app-whatsapp").hidden = false;
     $("btn-app-correo").hidden = false;
     $("btn-app-calendario").hidden = false;

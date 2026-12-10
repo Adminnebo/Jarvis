@@ -127,3 +127,124 @@ def test_una_cuenta_normal_vincula_su_reloj_y_solo_ve_los_suyos(monkeypatch):
     assert vinculo is not None
     lista = cliente.get("/api/dispositivos", headers=ana_h).json()["dispositivos"]
     assert [d["nombre"] for d in lista] == ["Reloj de Ana"]
+
+
+# --------------------------------------------------------------------------
+# Reloj y lentes de cada persona (2026-12-10): tipo, rutas que abre y gasto
+# --------------------------------------------------------------------------
+
+def _cliente_con_aparato(monkeypatch, tipo="reloj"):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    org = cuentas.crear_organizacion("Acme", "Lucas", "lucas@acme.com", "una-clave-larga")
+    _, token = dispositivos.vincular(dispositivos.generar_codigo(org.id, tipo)["codigo"])
+    return TestClient(app), {"Authorization": f"Bearer {token}"}, org
+
+
+def _consumo_de(usuario_id):
+    from backend import basedatos
+
+    with basedatos.conexion() as con:
+        return [dict(f) for f in con.execute(
+            "SELECT modo, modelo, usuario_id, organizacion_id, dispositivo, costo FROM consumo "
+            "WHERE usuario_id = ? ORDER BY id", (usuario_id,))]
+
+
+def test_el_codigo_dice_que_se_vincula_y_el_aparato_queda_con_ese_tipo():
+    info = dispositivos.generar_codigo("jorge", "lentes")
+    assert info["tipo"] == "lentes"
+    dispositivos.vincular(info["codigo"])
+    dispositivos.vincular(dispositivos.generar_codigo("jorge")["codigo"], "Galaxy Watch")
+    lista = dispositivos.dispositivos_de("jorge")
+    assert [(d["nombre"], d["tipo"]) for d in lista] == [("Lentes", "lentes"), ("Galaxy Watch", "reloj")]
+
+
+def test_no_se_vincula_un_tipo_desconocido():
+    import pytest
+
+    with pytest.raises(ValueError):
+        dispositivos.generar_codigo("jorge", "tostadora")
+
+
+def test_un_reloj_de_antes_sin_tipo_sigue_siendo_reloj():
+    from backend import basedatos
+
+    _, token = dispositivos.vincular(dispositivos.generar_codigo("jorge")["codigo"])
+    with basedatos.conexion() as con:
+        con.execute("UPDATE dispositivos SET tipo = NULL")
+    assert dispositivos.dispositivos_de("jorge")[0]["tipo"] == "reloj"
+
+
+def test_el_aparato_sabe_de_quien_es(monkeypatch):
+    cliente, h, org = _cliente_con_aparato(monkeypatch, "lentes")
+    r = cliente.get("/api/dispositivos/yo", headers=h)
+    assert r.status_code == 200
+    assert r.json()["tipo"] == "lentes" and r.json()["nombre"] == "Lentes"
+    assert r.json()["persona"] == "Lucas"
+
+
+def test_el_token_del_aparato_solo_abre_lo_de_hablar(monkeypatch):
+    cliente, h, _ = _cliente_con_aparato(monkeypatch)
+    assert cliente.get("/api/integraciones", headers=h).status_code == 403
+    assert cliente.post("/api/dispositivos/codigo", headers=h).status_code == 403   # no vincula otros
+    assert cliente.get("/api/dispositivos", headers=h).status_code == 403
+    assert cliente.get("/api/voz/config", headers=h).status_code == 200
+
+
+def test_pedir_codigo_de_lentes_desde_la_app_y_rechazar_otro_tipo(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend import acceso, supabase_sesion
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    ana = acceso.Usuario("sb-ana-lentes", "Ana", "usuario")
+    monkeypatch.setattr(supabase_sesion, "entrar", lambda t: ana if t == "ana.jwt.firma" else None)
+    monkeypatch.setattr(supabase_sesion, "revalidar", lambda u: u)
+    cliente = TestClient(app)
+    h = {"Authorization": "Bearer ana.jwt.firma"}
+    r = cliente.post("/api/dispositivos/codigo", headers=h, json={"tipo": "lentes"})
+    assert r.status_code == 200 and r.json()["tipo"] == "lentes"
+    assert cliente.post("/api/dispositivos/codigo", headers=h, json={"tipo": "tostadora"}).status_code == 400
+    assert cliente.post("/api/dispositivos/codigo", headers=h).json()["tipo"] == "reloj"   # la web de antes
+
+
+def test_el_gasto_de_voz_del_reloj_es_de_su_dueno_y_su_organizacion(monkeypatch):
+    cliente, h, org = _cliente_con_aparato(monkeypatch)
+    uso = {"input_tokens": 100, "output_tokens": 50,
+           "input_token_details": {"text_tokens": 20, "audio_tokens": 80},
+           "output_token_details": {"text_tokens": 10, "audio_tokens": 40}}
+    assert cliente.post("/api/consumo/voz", headers=h, json={"uso": uso}).status_code == 200
+    filas = _consumo_de(org.id)
+    assert len(filas) == 1
+    assert filas[0]["organizacion_id"] == org.organizacion_id
+    assert filas[0]["dispositivo"] == "reloj"
+    assert filas[0]["costo"] > 0
+
+
+def test_el_reloj_pide_voz_y_se_anota_a_su_dueno(monkeypatch):
+    from backend import cerebro, sala_voz
+
+    cliente, h, org = _cliente_con_aparato(monkeypatch)
+    monkeypatch.setattr(cerebro, "clave_openai", lambda: "sk-prueba")
+    pedidos = []
+
+    def sintetizar(texto, voz, clave, instrucciones=""):
+        pedidos.append((texto, voz))
+        return b"ID3mp3", {"input_tokens": 12, "output_tokens": 300, "total_tokens": 312}
+
+    monkeypatch.setattr(sala_voz, "sintetizar", sintetizar)
+    r = cliente.post("/api/voz/hablar", headers=h, json={"texto": "  Hola,   Lucas. "})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and r.content == b"ID3mp3"
+    assert pedidos == [("Hola, Lucas.", "marin")]
+    fila = _consumo_de(org.id)[0]
+    assert (fila["modo"], fila["dispositivo"], fila["organizacion_id"]) == ("tts", "reloj", org.organizacion_id)
+    assert fila["costo"] > 0
+
+    assert cliente.post("/api/voz/hablar", headers=h, json={"texto": ""}).status_code == 400
+    assert cliente.post("/api/voz/hablar", headers=h, json={"texto": "a" * 601}).status_code == 400
