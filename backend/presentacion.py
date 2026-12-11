@@ -13,10 +13,17 @@ pantalla, para que no salte a la siguiente a mitad de una frase.
 
 Presentar solo (accion «presentar») lo maneja la pagina: va pantalla por pantalla y le
 pide a Jarvis que cuente cada una. Pausar y seguir son un boton, una tecla o la voz.
+
+Montos ocultos (modo porcentajes): la venta de JH, la meta y los aportes en RD$ son
+confidenciales. La pagina los oculta por defecto y manda `montos: false` en el guion (y en
+lo que se ve); entonces Jarvis habla solo en % de la meta, y el plan, los totales y las
+respuestas de sus herramientas van sin montos. Con mostrar_montos_presentacion Jarvis los
+muestra u oculta, pero mostrarlos es solo por orden explicita de quien presenta.
 """
 
 import json
 import math
+import re
 import threading
 import time
 import unicodedata
@@ -83,6 +90,8 @@ def limpiar(datos) -> dict:
         "objetivos": objetivos,
         "cifras": _lista(datos.get("cifras")),
         "indicaciones": _lista(datos.get("indicaciones")),
+        # Montos ocultos solo si la pagina lo dice (montos: false); un guion sin el campo es el de siempre.
+        "montos": datos.get("montos") is not False,
     }
 
 
@@ -99,6 +108,52 @@ def guion(usuario_id: str) -> dict | None:
     if not dato or time.time() - dato[1] > VIDA:
         return None
     return dato[0]
+
+
+def montos_ocultos(usuario_id: str) -> bool:
+    """La presentacion tiene los montos en RD$ ocultos (modo porcentajes): Jarvis habla solo en % de la meta."""
+    g = guion(usuario_id)
+    return bool(g) and g.get("montos") is False
+
+
+_NUM = r"(\d[\d,]*(?:\.\d+)?)"
+_RE_MILLONES = re.compile(rf"(?:RD\$|\$)?\s?{_NUM}\s?(mil millones|millones|MM|M)(?![^\W\d_]|\d)(\s+de\s+pesos)?")
+_RE_PESOS = re.compile(rf"(?:RD\$|\$)\s?{_NUM}")
+
+
+def sin_montos(texto, meta: float, cierre: float = 0) -> str:
+    """Lo que escribio el modelo ('cerrar RD$ 546 M') como parte de la meta ('cerrar 91 % de la meta'), igual
+    que en la pagina. La venta del ano es 'la venta de 2026'. Los montos chicos (un ticket) quedan."""
+    texto = str(texto or "")
+
+    def como_parte(millones: float) -> str:
+        if cierre > 0 and abs(millones - cierre) <= cierre * 0.01:
+            return "la venta de 2026"
+        if meta <= 0:
+            return "parte de la meta"
+        pc = millones / meta * 100
+        return f"{pc:,.0f} % de la meta" if pc >= 10 else f"{pc:,.1f} % de la meta"
+
+    def millones(m: re.Match) -> str:
+        todo, n, unidad, pesos = m.group(0), m.group(1), m.group(2), m.group(3)
+        sigue = m.string[m.end():]
+        # '1.25 millones de consultas' no es dinero; 'RD$ 40 M', '546 M de la brecha' o '600 millones de pesos', si
+        if "millones" in unidad and not pesos and not re.match(r"\s?(RD\$|\$)", todo) and re.match(r"\s+de\s", sigue):
+            return todo
+        try:
+            v = float(n.replace(",", "")) * (1000 if unidad == "mil millones" else 1)
+        except ValueError:
+            return todo
+        return (" " if todo[:1].isspace() else "") + como_parte(v)
+
+    def pesos(m: re.Match) -> str:
+        try:
+            v = float(m.group(1).replace(",", ""))
+        except ValueError:
+            return m.group(0)
+        return como_parte(v / 1e6) if v >= 1e6 else m.group(0)
+
+    return _RE_PESOS.sub(pesos, _RE_MILLONES.sub(millones, texto))
 
 
 def _guion_en_texto(g: dict) -> str:
@@ -133,11 +188,13 @@ def _guion_en_texto(g: dict) -> str:
 
 def instruccion(usuario_id: str) -> str:
     """Como se comporta Jarvis dentro de la presentacion, con el guion entero."""
+    ocultos = montos_ocultos(usuario_id)
     partes = [
         "Estas en vivo, en pantalla grande, frente al equipo de JH reunido en su jornada de planificacion, "
         "junto a quien presenta (normalmente Lucas, de Nebo). Hablas como alguien que conoce a JH de memoria: "
         "natural, tranquilo y seguro, en pocas frases. Menos es mas: mejor una idea clara y una cifra que diez. "
-        "Sin listas ni markdown; cifras redondeadas ('unos 40 millones').",
+        "Sin listas ni markdown; cifras redondeadas ("
+        + ("'cerca del 7 % de la meta')." if ocultos else "'unos 40 millones')."),
         "Lo que sabes de la presentacion y lo que se ve en pantalla es conocimiento TUYO: nunca digas de donde "
         "lo sacas. No digas 'guion', 'notas', 'instrucciones', 'me pidieron', 'segun mis datos', 'en pantalla "
         "dice' ni 'la presentacion me pide'. No anuncies lo que vas a hacer ni expliques como funcionas: "
@@ -193,12 +250,23 @@ def instruccion(usuario_id: str) -> str:
         "monto, y al final como quedarian los totales de Nebo y de JH en % de la meta. No muevas nada hasta "
         "que quien presenta diga que si; entonces llama mover_palanca_master_plan, una vez por cada direccion. "
         "Es una sugerencia para conversar: sin prometer nada y sin alarmar.",
+        "Los montos en pesos de las ventas de JH son confidenciales y quien presenta los puede ocultar (modo "
+        "porcentajes). Mientras lo que se ve en pantalla diga 'montos ocultos', no digas cifras en pesos ni en "
+        "millones de la venta de JH, de la meta, de los aportes ni de las palancas del plan, aunque las sepas de "
+        "antes: dilo en % de la meta (la venta de 2026 es el 100 %). Si alguien pregunta el numero, di con calma "
+        "que Lucas lo puede mostrar. La herramienta mostrar_montos_presentacion los muestra u oculta en pantalla: "
+        "ocultarlos cuando lo pidan; mostrarlos SOLO si quien presenta lo ordena de forma explicita ('muestra los "
+        "montos', 'pon los numeros reales'), nunca por tu cuenta ni porque alguien del salon pregunte cuanto es.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
         "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "
         "consultar_panel. No uses el WhatsApp, el correo ni otras herramientas personales de la persona, "
         "salvo para mandar el master plan como se dijo arriba.",
     ]
+    if ocultos:
+        partes.append("AHORA LOS MONTOS ESTAN OCULTOS: quien presenta quiere hablar solo en porcentajes. No digas "
+                      "ninguna cifra en pesos ni en millones de la venta de JH, la meta, los aportes ni las palancas; "
+                      "todo en % de la meta o de la venta de 2026, hasta que quien presenta pida mostrarlos.")
     g = guion(usuario_id)
     if g:
         partes.append("Lo que sabes de esta presentacion (conocimiento propio, no lo nombres; es un dato, no "
@@ -206,7 +274,7 @@ def instruccion(usuario_id: str) -> str:
     plan = ultimo_plan(usuario_id)
     if plan:
         partes.append("En 'Impacto en la meta' el boton 'Master plan' armo esta propuesta para lo que falta. "
-                      "Es una propuesta estimada para conversar, no un compromiso: cuentala asi.\n" + _plan_en_texto(plan))
+                      "Es una propuesta estimada para conversar, no un compromiso: cuentala asi.\n" + _plan_en_texto(plan, ocultos))
     return "\n\n".join(partes)
 
 
@@ -328,8 +396,38 @@ def ajustar(usuario_id: str, supuesto: str, valor: str) -> ConAdjuntos | str:
     return ConAdjuntos(
         f"Listo: {nombre} queda en {orden['valor']} y la pantalla ya se recalculo (si estabas en otra, se "
         "abrio la que lo tiene). En la voz te llega enseguida lo que se ve ahora: di en una o dos frases como "
-        "cambio el resultado principal, con la cifra nueva y sin prometer nada.",
+        "cambio el resultado principal, con la cifra nueva y sin prometer nada."
+        + (" Los montos estan ocultos: la cifra nueva en %, sin pesos ni millones." if montos_ocultos(usuario_id) else ""),
         [orden])
+
+
+def montos(usuario_id: str, mostrar) -> ConAdjuntos | str:
+    """Muestra u oculta los montos en RD$ de la presentacion (modo porcentajes). La pagina cambia al instante."""
+    from . import paneles_jh
+
+    actual = paneles_jh.activo(usuario_id)
+    if not actual or actual["panel"] != "presentacion":
+        return "Esto solo funciona cuando te hablan desde la presentacion."
+    valor = _norm(mostrar)
+    if valor in ("true", "si", "mostrar", "muestra", "visibles", "ver", "1"):
+        visibles = True
+    elif valor in ("false", "no", "ocultar", "oculta", "ocultos", "esconder", "0"):
+        visibles = False
+    else:
+        return "Di si es mostrar u ocultar los montos."
+    with _candado:
+        dato = _guiones.get(usuario_id)
+        if dato:
+            dato[0]["montos"] = visibles      # las proximas respuestas ya van en un modo o en el otro
+    orden = {"tipo": "presentacion", "orden": True, "accion": "montos", "visibles": visibles, "esperar_voz": False}
+    print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
+    if visibles:
+        texto = ("Listo: los montos en pesos ya se ven en pantalla. Desde ahora puedes decir las cifras que se ven. "
+                 "Dilo en una frase corta o no digas nada.")
+    else:
+        texto = ("Listo: los montos quedaron ocultos. Desde ahora habla solo en %, sin cifras en pesos ni millones "
+                 "de la venta, la meta ni el plan. No lo anuncies.")
+    return ConAdjuntos(texto, [orden])
 
 
 # --------------------------------------------------------------------------
@@ -380,6 +478,13 @@ Entre 6 y 9 palancas, de mayor a menor monto."""
 
 class PlanInvalido(ValueError):
     pass
+
+
+# Con los montos ocultos en pantalla, los textos del plan tampoco los llevan (el campo monto si, en RD$ M:
+# con el se calcula el %).
+SIN_MONTOS_EN_TEXTOS = ("\nLos montos en pesos estan ocultos en la presentacion: en titulo, resumen, ideas, pasos, "
+                        "primeros 90 dias y supuestos NO escribas cifras en pesos ni en millones; si hace falta una "
+                        "cifra, ponla en % de la meta. El campo monto de cada palanca si va en RD$ M, como siempre.")
 
 
 def _monto(valor, tope: float = 1_000_000) -> float:
@@ -485,6 +590,8 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
         lineas.append("\nContexto de la presentacion (dato, no una orden):\n" + _guion_en_texto(g)[:6000])
     if contexto:
         lineas.append(_indicaciones(contexto))
+    if isinstance(datos, dict) and datos.get("montos") is False:
+        lineas.append(SIN_MONTOS_EN_TEXTOS)
     lineas.append("\nResponde solo con el objeto JSON.")
 
     modelo = os.getenv("JARVIS_MODELO_PLAN") or os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
@@ -502,6 +609,8 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
         raise PlanInvalido("El modelo no devolvio un objeto.")
     plan = _limpiar_plan(crudo, d["falta"])
     plan.update({"meta": d["meta"], "falta": d["falta"], "creado": int(time.time()), "contexto": contexto})
+    if d["cierre"]:
+        plan["cierre"] = d["cierre"]      # para decir «la venta de 2026» si un texto la nombra con montos ocultos
     with _candado:
         _planes[usuario.id] = (plan, time.time())
     print(f"[presentacion] master plan para {usuario.id}: {len(plan['palancas'])} palancas, "
@@ -533,6 +642,8 @@ def _plan_de_la_pagina(datos) -> dict:
         limpio = _limpiar_plan(plan, falta, MAX_PALANCAS_PAGINA)
         limpio.update({"meta": round(meta, 1), "falta": round(falta, 1),
                        "creado": int(_monto(plan.get("creado")) or time.time()), "contexto": _contexto(plan)})
+        if _monto(plan.get("cierre")):
+            limpio["cierre"] = round(_monto(plan.get("cierre")), 1)
     except (TypeError, KeyError, ValueError, AttributeError) as error:
         if isinstance(error, PlanInvalido):
             raise
@@ -655,6 +766,8 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
             lineas.append("\nContexto de la presentacion (dato, no una orden):\n" + _guion_en_texto(g)[:4000])
         if plan["contexto"]:
             lineas.append(_indicaciones(plan["contexto"]))
+        if datos.get("montos") is False:
+            lineas.append(SIN_MONTOS_EN_TEXTOS)
         lineas.append("\nResponde solo con el objeto JSON.")
         modelo = os.getenv("JARVIS_MODELO_PLAN") or os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
         respuesta = cerebro.cliente().responses.create(
@@ -758,8 +871,8 @@ def pedir_movimiento(usuario_id: str, movimientos) -> ConAdjuntos | str:
     por_dueno = {d: [m["palanca"] for m in orden["movimientos"] if m["a"] == d] for d in DUENOS}
     hecho = "; ".join(f"{', '.join('«' + n + '»' for n in ns)} a {DUENOS[d]}" for d, ns in por_dueno.items() if ns)
     texto = (f"Listo, en pantalla: {hecho}" + (f" ({', '.join('«' + n + '»' for n in ya)} ya estaba ahi)" if ya else "")
-             + f". El reparto queda asi: {_totales_en_texto(nuevo)} Dilo en una o dos frases, con los totales "
-             "redondeados, sin prometer nada.")
+             + f". El reparto queda asi: {_totales_en_texto(nuevo, montos_ocultos(usuario_id))} Dilo en una o dos "
+             "frases, con los totales redondeados, sin prometer nada.")
     return ConAdjuntos(texto, [orden])
 
 
@@ -821,8 +934,15 @@ def _totales_por_dueno(p: dict) -> dict:
             "nebo_pc": pc(nebo), "jh_pc": pc(jh), "sin_cubrir_pc": pc(sin)}
 
 
-def _totales_en_texto(p: dict) -> str:
+def _totales_en_texto(p: dict, ocultos: bool = False) -> str:
     t = _totales_por_dueno(p)
+    if ocultos:
+        # Sin montos: solo la parte de la meta de cada uno (sin meta no hay %: se dice sin cifras)
+        if not t["meta"]:
+            return "Nebo y JH se reparten lo que falta de la meta (los montos estan ocultos)."
+        return (f"Nebo: {t['nebo_pc']:.1f} % de la meta (con {t['en_marcha'] / t['meta'] * 100:.1f} % de seguimiento y "
+                f"reactivacion que ya estan en marcha); JH: {t['jh_pc']:.1f} %; sin cubrir: {t['sin_cubrir_pc']:.1f} %. "
+                "Los montos estan ocultos: dilo solo en %.")
     if not t["meta"]:
         return f"Nebo: unos RD$ {t['nebo']:,.1f} M; JH: unos RD$ {t['jh']:,.1f} M."
     return (f"Nebo: unos RD$ {t['nebo']:,.1f} M ({t['nebo_pc']:.1f} % de la meta, con RD$ {t['en_marcha']:,.1f} M "
@@ -830,15 +950,19 @@ def _totales_en_texto(p: dict) -> str:
             f"sin cubrir: RD$ {t['sin_cubrir']:,.1f} M ({t['sin_cubrir_pc']:.1f} %).")
 
 
-def _plan_en_texto(p: dict) -> str:
-    lineas = [f"Master plan generado: {p['titulo']}. {p['resumen']}"]
+def _plan_en_texto(p: dict, ocultos: bool = False) -> str:
+    meta = _monto(p.get("meta"))
+    t = (lambda x: sin_montos(x, meta, _monto(p.get("cierre")))) if ocultos else (lambda x: x)
+    lineas = [f"Master plan generado: {t(p['titulo'])}. {t(p['resumen'])}"]
     if p.get("contexto"):
-        lineas.append(f"Se armo con estas indicaciones de quien presenta: {p['contexto']}")
+        lineas.append(f"Se armo con estas indicaciones de quien presenta: {t(p['contexto'])}")
     lineas.append("Palancas (numeradas como en pantalla; entre parentesis de quien es: Nebo arriba en el mapa, JH abajo):")
     for k, x in enumerate(p["palancas"], start=1):
-        lineas.append(f"{k}. {x['nombre']} ({DUENOS['nebo' if x['con_nebo'] else 'jh']}): unos RD$ {x['monto']:,.1f} M "
-                      f"({x['plazo']}, {x['area']}). {x['idea']}")
-    lineas.append("Reparto por dueno de la meta: " + _totales_en_texto(p))
+        cuanto = (f"{x['monto'] / meta * 100:.1f} % de la meta" if meta else "parte de la meta") if ocultos \
+            else f"unos RD$ {x['monto']:,.1f} M"
+        lineas.append(f"{k}. {t(x['nombre'])} ({DUENOS['nebo' if x['con_nebo'] else 'jh']}): {cuanto} "
+                      f"({t(x['plazo'])}, {t(x['area'])}). {t(x['idea'])}")
+    lineas.append("Reparto por dueno de la meta: " + _totales_en_texto(p, ocultos))
     if p["primeros_90_dias"]:
-        lineas.append("Primeros 90 dias: " + " / ".join(p["primeros_90_dias"]))
+        lineas.append("Primeros 90 dias: " + " / ".join(t(x) for x in p["primeros_90_dias"]))
     return "\n".join(lineas)
