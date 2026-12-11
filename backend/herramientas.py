@@ -1200,6 +1200,21 @@ def ajustar_supuesto(supuesto: str, valor: str, usuario: str = ""):
 
 
 @herramienta(
+    "Pasa palancas del master plan de la presentacion del Plan 2027 de un dueno al otro: de Nebo (arriba en el "
+    "mapa, lo que empujan sus herramientas) a JH (abajo, lo que hace su gente) o al reves. No cambia montos ni "
+    "llama al modelo; en pantalla se puede deshacer. Usala cuando digan 'pasa lo de Punta Cana a JH', 'que Nebo "
+    "se encargue de proyectos', 'eso es de JH', o despues de que acepten un reparto que sugeriste (una llamada "
+    "por cada direccion).",
+    palancas="Una o varias palancas, por su nombre como sale en el plan (o su numero), separadas por comas o «y».",
+    a="nebo o jh: a quien pasan.",
+)
+def mover_palanca_master_plan(palancas: str, a: str, usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.pedir_movimiento(usuario, [(p, a) for p in presentacion.separar_palancas(usuario, palancas)])
+
+
+@herramienta(
     "Edita el master plan de la presentacion del Plan 2027 (pantalla 'Impacto en la meta'): cambia una palanca "
     "por otra propuesta, la quita o agrega una nueva. Usala cuando digan 'no, eso no lo vamos a hacer, que "
     "otra cosa propones', 'quita lo de X', 'cambia X por algo de Y', 'agrega algo de Z'.",

@@ -295,6 +295,69 @@ def test_jarvis_pide_la_edicion_a_la_pagina(con_panel):
     assert isinstance(presentacion.pedir_edicion("sb-ana", "cambiar", ""), str)
 
 
+def _plan_con_duenos():
+    plan = json.loads(json.dumps(PLAN_PAGINA))
+    plan["palancas"].append({"nombre": "Contratistas e industria", "monto": 20, "confianza": "baja", "idea": "Obras."})
+    plan["palancas"][2]["con_nebo"] = True          # Credito selectivo: de Nebo; el resto de JH
+    return plan
+
+
+def test_jarvis_pasa_una_palanca_de_dueno(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": _plan_con_duenos()})
+    r = presentacion.pedir_movimiento("sb-ana", [("lo de punta cana", "Nebo")])
+    assert isinstance(r, herramientas.ConAdjuntos)
+    assert r.adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "moverplan", "esperar_voz": False,
+                           "movimientos": [{"palanca": "Punta Cana y Este", "a": "nebo"}]}]
+    # El servidor ya cuenta el reparto nuevo: 54 en marcha + 32 + 110 = 196 de Nebo.
+    plan = presentacion.ultimo_plan("sb-ana")
+    assert next(p for p in plan["palancas"] if p["nombre"] == "Punta Cana y Este")["con_nebo"] is True
+    assert "RD$ 196.0 M (32.7 % de la meta" in r.texto and "1. Punta Cana y Este (Nebo)" in presentacion.instruccion("sb-ana")
+    assert isinstance(presentacion.pedir_movimiento("sb-ana", [("punta cana", "los dos")]), str)
+
+
+def test_palanca_desconocida_no_mueve_nada(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": _plan_con_duenos()})
+    antes = json.dumps(presentacion.ultimo_plan("sb-ana"))
+    r = presentacion.pedir_movimiento("sb-ana", [("punta cana", "nebo"), ("marcianos", "nebo")])
+    assert isinstance(r, str) and "«marcianos»" in r and "No movi nada" in r
+    assert "1. Punta Cana y Este (JH)" in r and "Crédito selectivo (Nebo)" in r
+    assert json.dumps(presentacion.ultimo_plan("sb-ana")) == antes
+    presentacion._planes.clear()
+    assert "no hay un master plan" in presentacion.pedir_movimiento("sb-ana", [("1", "jh")])
+    paneles_jh._activos.clear()
+    assert "presentacion" in presentacion.pedir_movimiento("sb-ana", [("1", "jh")])
+
+
+def test_la_herramienta_mueve_varias_palancas(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": _plan_con_duenos()})
+    # «y» separa, salvo dentro de un nombre del plan ('Punta Cana y Este', 'Contratistas e industria').
+    assert presentacion.separar_palancas("sb-ana", "Punta Cana y Este, ferreterias y contratistas e industria") == [
+        "palanca 1", "ferreterias", "palanca 4"]
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "mover_palanca_master_plan", json.dumps({"palancas": "Punta Cana y Este, la 2 y contratistas e industria",
+                                                 "a": "Nebo"}), "sb-ana")
+    assert [m for m in adjuntos[0]["movimientos"]] == [
+        {"palanca": "Punta Cana y Este", "a": "nebo"}, {"palanca": "Red de ferreterías", "a": "nebo"},
+        {"palanca": "Contratistas e industria", "a": "nebo"}]
+    assert "Contratistas e industria" in texto and "a Nebo" in texto
+    assert all(p["con_nebo"] for p in presentacion.ultimo_plan("sb-ana")["palancas"])
+    assert "mover_palanca_master_plan" in {e["name"] for e in herramientas.esquemas()}
+
+
+def test_el_plan_en_texto_dice_de_quien_es_cada_palanca_y_los_totales(con_panel):
+    presentacion.guardar_plan("sb-ana", {"plan": _plan_con_duenos()})
+    texto = presentacion._plan_en_texto(presentacion.ultimo_plan("sb-ana"))
+    assert "1. Punta Cana y Este (JH): unos RD$ 110.0 M" in texto and "3. Crédito selectivo (Nebo)" in texto
+    # meta 600, falta 546: 54 en marcha + 32 de Nebo = 86; JH 110 + 48 + 20 = 178; sin cubrir 546 - 210 = 336.
+    assert "Nebo: unos RD$ 86.0 M (14.3 % de la meta" in texto
+    assert "JH: unos RD$ 178.0 M (29.7 %)" in texto and "sin cubrir: RD$ 336.0 M (56.0 %)" in texto
+    instr = presentacion.instruccion("sb-ana")
+    assert "mover_palanca_master_plan" in instr and "como los repartirias" in instr and "diga que si" in instr
+
+
 def test_master_plan_respeta_las_indicaciones_de_quien_presenta(con_panel, monkeypatch):
     pedido = {}
 
