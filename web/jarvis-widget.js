@@ -113,12 +113,18 @@
 
   // Las ordenes de Jarvis para la pagina (mover la presentacion). Los archivos no se
   // muestran aqui: el widget nunca los pinto.
+  // Devuelve una promesa que se cumple cuando la pagina termino (p. ej. cambio un supuesto y recalculo):
+  // entonces, en la voz, Jarvis recibe lo que se ve ahora antes de contestar.
   function manejarAdjuntos(lista) {
+    var pendientes = [];
     (lista || []).forEach(function (a) {
       if (a && a.tipo === "presentacion" && opciones.onAccion) {
-        try { opciones.onAccion(a); } catch (e) { console.error("[jarvis] onAccion", e); }
+        try { pendientes.push(Promise.resolve(opciones.onAccion(a))); } catch (e) { console.error("[jarvis] onAccion", e); }
       }
     });
+    var cambia = (lista || []).some(function (a) { return a && a.tipo === "presentacion" && a.accion === "ajustar"; });
+    return Promise.all(pendientes.map(function (p) { return p.catch(function () {}); }))
+      .then(function () { if (cambia) enviarPantalla(true); });
   }
 
   // El guion entero (no cabe en el contexto): se manda antes de cada pregunta y de

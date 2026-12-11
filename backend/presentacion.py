@@ -148,6 +148,11 @@ def instruccion(usuario_id: str) -> str:
         "preguntan por un mes, un ano, una linea o un numero de lo que se ve, contesta con esa cifra, "
         "redondeada al hablar, como quien lo esta mirando. Si lo que preguntan no esta en pantalla, usa "
         "consultar_panel.",
+        "Los numeros subrayados de 'Impacto en la meta' y 'Cobrar antes del vencimiento' son supuestos que "
+        "se pueden cambiar en vivo. Si te piden cambiar uno ('cambiame este porcentaje a 50', 'a ver con 15 "
+        "dias'), llama ajustar_supuesto de inmediato con su nombre y el numero; la pantalla se recalcula sola. "
+        "Despues di en una o dos frases como cambio el resultado, con la cifra nueva. Si no queda claro cual "
+        "numero, pregunta cual.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
         "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "
@@ -212,3 +217,34 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
         texto = f"Hecho: pantalla {'siguiente' if accion == 'siguiente' else 'anterior'}. No lo anuncies."
     print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
     return ConAdjuntos(texto, [orden])
+
+
+def ajustar(usuario_id: str, supuesto: str, valor: str) -> ConAdjuntos | str:
+    """Cambia un supuesto editable de la presentacion (los numeros subrayados de 'Impacto en la meta'
+    y 'Cobrar antes del vencimiento'). La pagina lo busca por su nombre, lo cambia y recalcula todo."""
+    from . import paneles_jh
+
+    actual = paneles_jh.activo(usuario_id)
+    if not actual or actual["panel"] != "presentacion":
+        return "Esto solo funciona cuando te hablan desde la presentacion."
+    nombre = _texto(supuesto, 120)
+    if not nombre:
+        return "Falta cual supuesto cambiar (su nombre, como sale en 'Supuestos en pantalla')."
+    crudo = str(valor or "").strip().replace(" ", "")
+    if "," in crudo and "." not in crudo and len(crudo.split(",")[-1]) != 3:
+        crudo = crudo.replace(",", ".")          # 1,5 -> 1.5 (decimal con coma)
+    crudo = crudo.replace(",", "").replace("%", "").replace("RD$", "").replace("$", "")
+    try:
+        numero = float(crudo)
+    except ValueError:
+        return f"«{valor}» no es un numero."
+    if numero < 0 or numero > 1_000_000:
+        return "Ese numero no tiene sentido para un supuesto."
+    orden = {"tipo": "presentacion", "orden": True, "accion": "ajustar", "supuesto": nombre,
+             "valor": int(numero) if numero.is_integer() else numero, "esperar_voz": False}
+    print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
+    return ConAdjuntos(
+        f"Listo: {nombre} queda en {orden['valor']} y la pantalla ya se recalculo (si estabas en otra, se "
+        "abrio la que lo tiene). En la voz te llega enseguida lo que se ve ahora: di en una o dos frases como "
+        "cambio el resultado principal, con la cifra nueva y sin prometer nada.",
+        [orden])
