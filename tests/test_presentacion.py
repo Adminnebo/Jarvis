@@ -984,3 +984,86 @@ def test_un_guion_sin_apertura_sigue_valiendo():
     assert "Apertura (laminas" not in presentacion.instruccion("u1")
     paneles_jh.activar("u1", "presentacion", "tok")
     assert presentacion.mover("u1", "apertura") == "Esta presentacion no tiene laminas de apertura."
+
+
+# --------------------------------------------------------------------------
+# Montos ocultos (modo porcentajes): la venta, la meta y los aportes en RD$ no se dicen
+# --------------------------------------------------------------------------
+GUION_SIN_MONTOS = {**GUION, "montos": False, "cifras": ["Meta de ventas: vender un 20 % mas que en 2026."]}
+CONFIDENCIAL = ("RD$", "3,000", "600 M", "600.0 M", "546")
+
+
+def test_sin_el_campo_el_guion_es_el_de_siempre(con_panel):
+    presentacion.guardar("sb-ana", GUION)
+    assert presentacion.guion("sb-ana")["montos"] is True and not presentacion.montos_ocultos("sb-ana")
+    instr = presentacion.instruccion("sb-ana")
+    assert "AHORA LOS MONTOS ESTAN OCULTOS" not in instr and "'unos 40 millones'" in instr
+    assert "mostrar_montos_presentacion" in instr      # la regla del marcador y de la herramienta va siempre
+
+
+def test_con_montos_ocultos_jarvis_habla_en_porcentajes(con_panel):
+    presentacion.guardar("sb-ana", GUION_SIN_MONTOS)
+    presentacion.guardar_plan("sb-ana", {"plan": {**_plan_con_duenos(), "titulo": "Plan para cerrar RD$ 546 M",
+                                                  "resumen": "Cubre unos RD$ 468 M de la brecha.", "cierre": 3000}})
+    assert presentacion.montos_ocultos("sb-ana")
+    instr = presentacion.instruccion("sb-ana")
+    assert "AHORA LOS MONTOS ESTAN OCULTOS" in instr and "cerca del 7 % de la meta" in instr
+    plan = instr[instr.index("Master plan generado"):]
+    assert not any(c in plan for c in CONFIDENCIAL), plan
+    assert "Plan para cerrar 91 % de la meta" in plan and "1. Punta Cana y Este (JH): 18.3 % de la meta" in plan
+    assert "Nebo: 14.3 % de la meta" in plan and "JH: 29.7 %" in plan and "sin cubrir: 56.0 %" in plan
+
+
+def test_sin_montos_pasa_los_montos_a_parte_de_la_meta():
+    f = lambda t: presentacion.sin_montos(t, 600, 3000)  # noqa: E731
+    assert f("Plan para cerrar RD$ 546 M") == "Plan para cerrar 91 % de la meta"
+    assert f("cubrir RD$ 40 M y 600 millones de pesos") == "cubrir 6.7 % de la meta y 100 % de la meta"
+    assert f("sobre ventas de RD$ 3,000 M") == "sobre ventas de la venta de 2026"
+    assert f("cubrir 546 M de la brecha") == "cubrir 91 % de la meta de la brecha"
+    assert f("RD$ 3,000,000,000 en el ano") == "la venta de 2026 en el ano"
+    # no es dinero de la venta: queda
+    assert f("1.25 millones de consultas, ticket de RD$ 50,000, T1 2027") == "1.25 millones de consultas, ticket de RD$ 50,000, T1 2027"
+
+
+def test_jarvis_muestra_u_oculta_los_montos(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar("sb-ana", GUION_SIN_MONTOS)
+    texto, adjuntos = herramientas.ejecutar_completo("mostrar_montos_presentacion", json.dumps({"mostrar": "mostrar"}), "sb-ana")
+    assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "montos", "visibles": True, "esperar_voz": False}]
+    assert not presentacion.montos_ocultos("sb-ana") and "ya se ven" in texto
+    texto, adjuntos = herramientas.ejecutar_completo("mostrar_montos_presentacion", json.dumps({"mostrar": "ocultar"}), "sb-ana")
+    assert adjuntos[0]["visibles"] is False and presentacion.montos_ocultos("sb-ana") and "solo en %" in texto
+    assert isinstance(presentacion.montos("sb-ana", "quizas"), str)
+    assert "mostrar_montos_presentacion" in {e["name"] for e in herramientas.esquemas()}
+    paneles_jh._activos.clear()
+    assert "presentacion" in presentacion.montos("sb-ana", "mostrar")
+
+
+def test_con_montos_ocultos_las_herramientas_no_dicen_montos(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar("sb-ana", GUION_SIN_MONTOS)
+    presentacion.guardar_plan("sb-ana", {"plan": _plan_con_duenos()})
+    r = presentacion.pedir_movimiento("sb-ana", [("lo de punta cana", "Nebo")])
+    assert isinstance(r, herramientas.ConAdjuntos) and "RD$" not in r.texto and "32.7 % de la meta" in r.texto
+    a = presentacion.ajustar("sb-ana", "Reactivacion en por ciento de la meta", "10")
+    assert "sin pesos ni millones" in a.texto and a.adjuntos[0]["valor"] == 10
+
+
+def test_master_plan_sin_montos_pide_textos_sin_cifras_en_pesos(con_panel, monkeypatch):
+    pedidos = []
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedidos.append(kw)
+                return _RespuestaFalsa(json.dumps({"titulo": "Plan", "resumen": "r", "palancas": [
+                    {"nombre": "Punta Cana", "monto": 100, "confianza": "media", "como": ["x"]}]}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    datos = {"meta": 600, "cierre": 3000, "pct": 20, "falta": 546, "aportes": []}
+    assert con_panel.post("/api/presentacion/master-plan", headers=PANEL, json=datos).status_code == 200
+    assert con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={**datos, "montos": False}).status_code == 200
+    assert presentacion.SIN_MONTOS_EN_TEXTOS not in pedidos[0]["input"]
+    assert presentacion.SIN_MONTOS_EN_TEXTOS in pedidos[1]["input"]
+    assert presentacion.ultimo_plan("sb-ana")["cierre"] == 3000

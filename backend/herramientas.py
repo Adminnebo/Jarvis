@@ -1201,6 +1201,19 @@ def ajustar_supuesto(supuesto: str, valor: str, usuario: str = ""):
 
 
 @herramienta(
+    "Muestra u oculta los montos en pesos (RD$) de las ventas de JH en la presentacion del Plan 2027 (modo "
+    "porcentajes: con los montos ocultos todo se ve en % de la meta). Ocultarlos cuando lo pidan ('oculta los "
+    "montos', 'pon todo en porcentaje'). Mostrarlos SOLO si quien presenta lo ordena de forma explicita ('muestra "
+    "los montos', 'pon los numeros reales'), nunca por tu cuenta ni porque alguien del salon pregunte cuanto es.",
+    mostrar="mostrar u ocultar.",
+)
+def mostrar_montos_presentacion(mostrar: str, usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.montos(usuario, mostrar)
+
+
+@herramienta(
     "Pasa palancas del master plan de la presentacion del Plan 2027 de un dueno al otro: de Nebo (arriba en el "
     "mapa, lo que empujan sus herramientas) a JH (abajo, lo que hace su gente) o al reves. No cambia montos ni "
     "llama al modelo; en pantalla se puede deshacer. Usala cuando digan 'pasa lo de Punta Cana a JH', 'que Nebo "
