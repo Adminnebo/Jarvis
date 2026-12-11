@@ -388,6 +388,22 @@
     }
   }
 
+  // Lo que dice la persona, para la pagina: «jarvis:usuario» con el texto y cuando empezo a decirlo
+  // (desde, en ms; 0 si no se sabe). La presentacion lo usa para cancelar un envio en cuenta regresiva
+  // con «cancela», «para», «no»... dicho DESPUES de que empezo la cuenta.
+  var hablaDesde = {};
+  function anotarHabla(item) {
+    if (!item) return;
+    var claves = Object.keys(hablaDesde);
+    if (claves.length > 40) delete hablaDesde[claves[0]];
+    hablaDesde[item] = Date.now();
+  }
+  function contarLoDicho(texto, item) {
+    var desde = (item && hablaDesde[item]) || 0;
+    if (item) delete hablaDesde[item];
+    try { window.dispatchEvent(new CustomEvent("jarvis:usuario", { detail: { texto: String(texto || ""), desde: desde } })); } catch (e) {}
+  }
+
   var presentador = {
     enVivo: function () { return !!(vivo && vivoListo); },
     conectar: async function () {
@@ -463,9 +479,9 @@
       var c = contextoActual();
       contextoEnviado = c ? c.texto : "";
       var sesion = modulo.crearSesionDeVoz({
-        onEstado: function (modo, texto) {
+        onEstado: function (modo, texto, item) {
           if (modo === "listo") { vivoListo = true; pantallaEnviada = ""; enviarPantalla(true); avisar("En vivo: te escucho."); }
-          else if (modo === "escuchando") { actividad(); avisar("Te escucho…"); resolverEspera("interrumpido"); }
+          else if (modo === "escuchando") { actividad(); anotarHabla(item); avisar("Te escucho…"); resolverEspera("interrumpido"); }
           else avisar(texto);
         },
         onRespuestaFin: function () {
@@ -481,7 +497,10 @@
           if (!si && espera.hecha) resolverEspera("terminado");
         },
         onAdjuntos: manejarAdjuntos,
-        onUsuario: function (texto) { actividad(); burbuja("yo", texto); if (aviso) $(".msjs").appendChild(aviso); },
+        onUsuario: function (texto, item) {
+          actividad(); burbuja("yo", texto); if (aviso) $(".msjs").appendChild(aviso);
+          contarLoDicho(texto, item);
+        },
         onRespuestaParcial: function (fragmento) {
           actividad();
           if (!respuesta) respuesta = burbuja("j", "");

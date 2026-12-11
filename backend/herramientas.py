@@ -1246,7 +1246,7 @@ def preparar_envio_master_plan(whatsapp: str = "", correos: str = "", mensaje: s
 
 @herramienta(
     "Manda el master plan preparado con preparar_envio_master_plan. Usala SOLO despues de que quien presenta "
-    "confirme a quien va con un si claro.",
+    "confirme a quien va con un si claro. No sale de una: la pantalla cuenta 10 segundos con un boton Cancelar.",
 )
 def confirmar_envio_master_plan(usuario: str = ""):
     from . import envio_plan
@@ -1255,18 +1255,35 @@ def confirmar_envio_master_plan(usuario: str = ""):
 
 
 @herramienta(
-    "Manda YA el master plan de la presentacion del Plan 2027 en PDF a un grupo guardado (p. ej. «Equipo de "
-    "JH»), por el correo de quien presenta. Este camino NO pide confirmacion ni pregunta a quien: quien "
-    "presenta lo pidio asi para los grupos. Usala cuando digan 'manda el master plan al equipo de JH', 'mandalo "
-    "al equipo', 'a la gente de JH', 'al grupo X'. Si todavia no hay master plan, la pagina lo arma primero y "
-    "despues lo manda. Para personas sueltas usa preparar_envio_master_plan.",
-    grupo="El grupo tal cual lo dijeron ('equipo de JH', 'el equipo', 'la gente de JH').",
+    "Manda el master plan de la presentacion del Plan 2027 en PDF a un grupo guardado (p. ej. «Equipo de "
+    "JH», «Equipo de Nebo»), por el correo de quien presenta, sin preparar ni confirmar. No sale de una: la "
+    "pantalla muestra a quien va con una cuenta de 10 segundos y un boton Cancelar, y tu dices la frase que "
+    "te devuelve (a quien va y que hay 10 segundos para cancelar). Usa SOLO el grupo que la persona nombro, "
+    "con sus palabras: nunca adivines ni elijas otro parecido. Si no nombro un grupo claro, o hay duda entre "
+    "dos, pregunta a cual ANTES de llamarla. Si mientras corre la cuenta dicen 'cancela', 'para', 'no', "
+    "'espera', 'no lo mandes' o 'detente', llama cancelar_envio_master_plan. Si todavia no hay master plan, "
+    "la pagina lo arma primero y la cuenta empieza cuando esta listo. Para personas sueltas usa "
+    "preparar_envio_master_plan.",
+    grupo="El grupo exactamente como lo nombro la persona ('equipo de Nebo', 'el equipo de JH').",
+    lo_que_dijo="Las palabras literales de la persona al pedirlo, tal cual las dijo, sin corregirlas (p. ej. "
+                "'manda el master plan al equipo de Nebo'). Con ellas se comprueba el grupo.",
     mensaje="Opcional: el texto que va con el PDF, solo si lo dijeron en la misma frase. Vacio: uno corto por defecto.",
 )
-def enviar_master_plan_a_grupo(grupo: str, mensaje: str = "", usuario: str = ""):
+def enviar_master_plan_a_grupo(grupo: str, lo_que_dijo: str, mensaje: str = "", usuario: str = ""):
     from . import envio_plan
 
-    return envio_plan.enviar_a_grupo(usuario, grupo, mensaje)
+    return envio_plan.enviar_a_grupo(usuario, grupo, lo_que_dijo, mensaje)
+
+
+@herramienta(
+    "Para el envio del master plan que esta en la cuenta regresiva de 10 segundos (o esperando a que se arme "
+    "el plan para mandarlo): no sale nada y la pantalla dice «Cancelado». Llamala de inmediato si, despues de "
+    "pedir un envio, dicen 'cancela', 'para', 'no', 'espera', 'no lo mandes', 'detente' o algo asi.",
+)
+def cancelar_envio_master_plan(usuario: str = ""):
+    from . import envio_plan
+
+    return envio_plan.cancelar(usuario)
 
 
 def _chat(funcion, *args) -> str:
