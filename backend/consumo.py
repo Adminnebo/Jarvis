@@ -28,13 +28,16 @@ MAXIMO_REGISTROS = 5000
 # Los modos que se registran. 'sesion' (lo que duro una sesion de voz) y
 # 'apertura' (que se abrio una) solo cuentan tiempo y sesiones: no cuestan ni se
 # cobran, y no son consultas.
-MODOS = ("texto", "voz", "transcripcion", "tts", "cotizacion", "sesion", "apertura")
+MODOS = ("texto", "voz", "transcripcion", "tts", "cotizacion", "pdf", "whatsapp", "correo", "sesion", "apertura")
 SIN_COSTO = ("sesion", "apertura")
 # Los que un navegador o un puente pueden informar por /api/consumo/voz.
 MODOS_INFORMADOS = ("voz", "transcripcion", "tts", "apertura")
 
 MODELO_TRANSCRIPCION = "gpt-live-transcribe"
 MODELO_PDF = "pdfco"
+# Los envios que salen por las cuentas de la persona (presentacion: mandar el master plan).
+MODELO_WHATSAPP = "evolution"
+MODELO_CORREO = "gmail"
 
 
 def archivo() -> "object":
@@ -116,6 +119,11 @@ PRECIOS_POR_DEFECTO = {
     # PDF.co cobra en creditos (una cotizacion de una pagina, ~9). El precio
     # del credito depende del plan de la cuenta: este es el del Basic.
     MODELO_PDF: {"credito": 0.0006, "confirmado": False},
+    # Un documento por el WhatsApp de la persona (su instancia de Evolution) y un correo
+    # por su Gmail. Sin precio conocido: cada envio cuenta como un credito a 0, para
+    # poder contarlos ya y ponerles precio despues en data/precios.json.
+    MODELO_WHATSAPP: {"credito": 0.0, "confirmado": False},
+    MODELO_CORREO: {"credito": 0.0, "confirmado": False},
 }
 
 
@@ -479,6 +487,32 @@ def registrar_cotizacion(creditos: float) -> dict | None:
         return None
 
 
+def registrar_unidades(modo: str, modelo: str, unidades: float = 1, usuario=None,
+                       dispositivo: str = "navegador") -> dict | None:
+    """Anota algo que se cobra por unidad y no por tokens: un PDF (en los creditos que
+    diga el servicio), un documento por WhatsApp o un correo (uno cada uno). El precio
+    sale de la tabla (casilla «credito»); sin precio queda en cero y se cuenta igual.
+
+    Nunca debe tumbar el envio: ya salio.
+    """
+    try:
+        id_usuario, organizacion, dispositivo = _a_quien_se_le_anota(usuario, dispositivo)
+        return _guardar({
+            "cuando": datetime.now().isoformat(timespec="seconds"),
+            "modo": modo,
+            "modelo": modelo,
+            "usuario_id": id_usuario,
+            "organizacion_id": organizacion,
+            "dispositivo": dispositivo,
+            **casillas_vacias(),
+            # En 'tokens' van las unidades que cobra el proveedor (creditos o envios).
+            "tokens": int(unidades or 0),
+            "costo": round(calcular_costo(modelo, casillas_vacias(), creditos=unidades), 6),
+        })
+    except Exception:  # noqa: BLE001 - contabilizar no es critico
+        return None
+
+
 def todos() -> list[dict]:
     """Los registros mas recientes, del mas viejo al mas nuevo."""
     with basedatos.conexion() as con:
@@ -742,6 +776,9 @@ UNIDADES = {
     "transcripcion": "minutos",
     "tts": "respuestas leidas",
     "cotizacion": "cotizaciones",
+    "pdf": "PDF",
+    "whatsapp": "envios",
+    "correo": "correos",
 }
 
 
@@ -794,7 +831,7 @@ def agrupar_por_origen(registros: list[dict]) -> list[dict]:
         })
         concepto["cantidad"] += (registro.get("segundos") or 0) / 60 \
             if modo == "transcripcion" else 1
-        if modo == "cotizacion":
+        if modo in ("cotizacion", "pdf"):
             concepto["creditos"] += registro.get("tokens", 0)
         concepto["costo"] += costo
         concepto["cobrado"] += cobrado

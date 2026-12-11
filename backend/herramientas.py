@@ -1213,6 +1213,31 @@ def editar_master_plan(cambio: str, palanca: str = "", pedido: str = "", usuario
     return presentacion.pedir_edicion(usuario, cambio, palanca, pedido)
 
 
+@herramienta(
+    "Prepara (no lo manda) el envio del master plan de la presentacion del Plan 2027 en PDF, por el WhatsApp "
+    "y/o el correo de quien presenta. Usala cuando digan 'mandale el plan a X por WhatsApp' o 'mandalo al "
+    "correo Y'. Devuelve a quien va para confirmarlo.",
+    whatsapp="Opcional: a quien por WhatsApp, separados por coma: nombres como los dijeron ('Pedro', 'Tulio "
+             "Nunez'; se buscan en la agenda de su WhatsApp) o numeros.",
+    correos="Opcional: correos separados por coma, tal cual los dijeron.",
+    mensaje="Opcional: el texto que va con el PDF, si lo dictaron. Vacio: uno corto por defecto.",
+)
+def preparar_envio_master_plan(whatsapp: str = "", correos: str = "", mensaje: str = "", usuario: str = "") -> str:
+    from . import envio_plan
+
+    return envio_plan.preparar(usuario, whatsapp, correos, mensaje)
+
+
+@herramienta(
+    "Manda el master plan preparado con preparar_envio_master_plan. Usala SOLO despues de que quien presenta "
+    "confirme a quien va con un si claro.",
+)
+def confirmar_envio_master_plan(usuario: str = ""):
+    from . import envio_plan
+
+    return envio_plan.confirmar(usuario)
+
+
 def _chat(funcion, *args) -> str:
     from . import whatsapp_chats
 

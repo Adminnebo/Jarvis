@@ -416,3 +416,247 @@ def test_jarvis_revisa_la_palanca_contra_el_ultimo_plan(con_panel):
     assert "se esta quitando" in r.texto.lower()
     falla = presentacion.pedir_edicion("sb-ana", "cambiar", "marcianos")
     assert isinstance(falla, str) and "No encuentro esa palanca" in falla and "Punta Cana y Este" in falla
+
+
+# --- mandar el master plan por WhatsApp y correo ---
+
+from backend import consumo, envio_plan, evolution_wa, gmail, google_contactos, integraciones, whatsapp_chats  # noqa: E402
+
+HTML_PLAN = "<!DOCTYPE html><html><body><h1>Master plan</h1></body></html>"
+
+
+class _Http:
+    def __init__(self, status=200, datos=None, contenido=b""):
+        self.status_code, self._datos, self.content = status, datos, contenido
+
+    def json(self):
+        if self._datos is None:
+            raise ValueError("no es json")
+        return self._datos
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+@pytest.fixture
+def con_cuentas(con_panel, monkeypatch):
+    """Ana con su WhatsApp y su Gmail conectados, y pdfjh, Evolution y Gmail de mentira."""
+    integraciones.preparar_evolution("sb-ana")
+    integraciones.conectar_evolution("sb-ana", "18495551111")
+    integraciones.guardar_gmail("sb-ana", "ana@jh.com", "refresh-1", "100")
+    monkeypatch.setattr(evolution_wa, "asegurar_eventos", lambda inst, url: None)
+    monkeypatch.setattr(gmail, "token_de_acceso", lambda r: "tok")
+    vistos = {"pdf": [], "wa": [], "correo": []}
+
+    def post(url, headers=None, json=None, timeout=None):
+        vistos["pdf"].append(json)
+        return _Http(datos={"url": "https://pdfjh/archivo.pdf", "credits": 0, "error": False})
+
+    monkeypatch.setattr(envio_plan.httpx, "post", post)
+    monkeypatch.setattr(envio_plan.httpx, "get", lambda url, timeout=None: _Http(contenido=b"%PDF-1.7 plan"))
+    monkeypatch.setattr(evolution_wa, "enviar_archivo",
+                        lambda inst, jid, mime, nombre, b64, pie="": vistos["wa"].append((inst, jid, mime, nombre, b64, pie)) or "id1")
+    monkeypatch.setattr(gmail, "enviar_mime", lambda token, crudo, hilo=None: vistos["correo"].append((token, crudo)) or {"id": "m1"})
+    return con_panel, vistos
+
+
+def test_envio_cuentas_conectadas(con_cuentas):
+    cliente, _ = con_cuentas
+    r = cliente.get("/api/presentacion/envio", headers=PANEL)
+    assert r.status_code == 200
+    assert r.json() == {"whatsapp": {"cuenta": "+1 849-555-1111"}, "correo": {"cuenta": "ana@jh.com"}}
+    assert TestClient(cliente.app).get("/api/presentacion/envio").status_code in (401, 403)
+
+
+def test_envio_sin_cuentas_da_null(con_panel):
+    assert con_panel.get("/api/presentacion/envio", headers=PANEL).json() == {"whatsapp": None, "correo": None}
+
+
+def test_manda_el_plan_por_whatsapp_y_correo(con_cuentas, monkeypatch):
+    import base64
+    import email
+    from email import policy
+
+    cliente, vistos = con_cuentas
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "archivo": "Master plan/JH 2027", "mensaje": "Para el lunes",
+        "whatsapp": ["809-555-1234", "18095551234@s.whatsapp.net", "+34 600 111 222"],
+        "correos": ["pedro@jh.com"]})
+    assert r.status_code == 200, r.text
+    datos = r.json()
+    assert datos["enviados"] == 3
+    assert [(x["tipo"], x["destino"], x["ok"]) for x in datos["resultados"]] == [
+        ("whatsapp", "18095551234@s.whatsapp.net", True), ("whatsapp", "34600111222@s.whatsapp.net", True),
+        ("correo", "pedro@jh.com", True)]
+    assert len(vistos["pdf"]) == 1 and vistos["pdf"][0]["html"] == HTML_PLAN     # se convierte una vez
+    inst, jid, mime, nombre, b64, pie = vistos["wa"][0]
+    assert mime == "application/pdf" and nombre == "Master plan JH 2027.pdf" and pie == "Para el lunes"
+    assert base64.b64decode(b64) == b"%PDF-1.7 plan"
+    ((token, crudo),) = vistos["correo"]
+    correo = email.message_from_bytes(crudo, policy=policy.default)
+    assert token == "tok" and correo["To"] == "pedro@jh.com" and correo["From"] == "ana@jh.com"
+    assert correo["Subject"] == "Master plan JH 2027" and "Para el lunes" in correo.get_body(("html",)).get_content()
+    (adjunto,) = list(correo.iter_attachments())
+    assert adjunto.get_filename() == "Master plan JH 2027.pdf" and adjunto.get_content() == b"%PDF-1.7 plan"
+
+    # sin mensaje va el pie por defecto, y un envio que falla no frena a los demas
+    def falla(inst, jid, *a, **k):
+        raise evolution_wa.ErrorEvolution("no existe en WhatsApp")
+
+    vistos["wa"].clear()
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8495550000"], "correos": ["x@y.com"]})
+    assert r.json()["enviados"] == 2
+    assert vistos["wa"][0][5] == envio_plan.PIE_POR_DEFECTO and vistos["wa"][0][3] == "Master plan JH 2027.pdf"
+    monkeypatch.setattr(evolution_wa, "enviar_archivo", falla)
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8495550000"], "correos": ["x@y.com"]})
+    assert r.json()["enviados"] == 1
+    assert r.json()["resultados"][0] == {"tipo": "whatsapp", "destino": "18495550000@s.whatsapp.net", "ok": False,
+                                        "error": "no existe en WhatsApp"}
+
+
+def test_cada_envio_queda_en_el_consumo(con_cuentas):
+    cliente, _ = con_cuentas
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8095551234", "8295551234"], "correos": ["a@b.com"]})
+    assert r.json()["enviados"] == 3
+    registros = consumo.todos()
+    por_modo = {}
+    for x in registros:
+        por_modo.setdefault(x["modo"], []).append(x)
+    assert len(por_modo["pdf"]) == 1 and len(por_modo["whatsapp"]) == 2 and len(por_modo["correo"]) == 1
+    for x in por_modo["pdf"] + por_modo["whatsapp"] + por_modo["correo"]:
+        assert x["usuario_id"] == "sb-ana" and x["dispositivo"] == "panel-presentacion" and x["costo"] == 0
+    assert por_modo["pdf"][0]["modelo"] == consumo.MODELO_PDF
+    assert por_modo["whatsapp"][0]["modelo"] == "evolution" and por_modo["whatsapp"][0]["tokens"] == 1
+    assert por_modo["correo"][0]["modelo"] == "gmail"
+    # salen en el tablero, por origen y concepto
+    (origen,) = [o for o in consumo.consultar("7d")["por_origen"] if o["origen"] == "panel-presentacion"]
+    assert {c["modo"]: c["cantidad"] for c in origen["conceptos"]} == {"pdf": 1, "whatsapp": 2, "correo": 1}
+
+
+def test_numeros_de_telefono():
+    assert envio_plan.jid_de("809 555 1234") == "18095551234@s.whatsapp.net"
+    assert envio_plan.jid_de("(829) 555-1234") == "18295551234@s.whatsapp.net"
+    assert envio_plan.jid_de("+1 849 555 1234") == "18495551234@s.whatsapp.net"
+    assert envio_plan.jid_de("+34 600 111 222") == "34600111222@s.whatsapp.net"
+    assert envio_plan.jid_de("18095551234@s.whatsapp.net") == "18095551234@s.whatsapp.net"
+    for malo in ("12345", "7865551234", "grupo@g.us"):
+        with pytest.raises(envio_plan.EnvioInvalido):
+            envio_plan.jid_de(malo)
+    assert envio_plan.nombre_de_archivo("  ../plan:2027.PDF ") == "plan 2027.pdf"
+    assert envio_plan.nombre_de_archivo("") == "Master plan JH 2027.pdf"
+
+
+def test_sin_whatsapp_conectado_es_409(con_panel, monkeypatch):
+    integraciones.guardar_gmail("sb-ana", "ana@jh.com", "refresh-1", "100")
+    monkeypatch.setattr(envio_plan.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no")))
+    r = con_panel.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8095551234"], "correos": ["a@b.com"]})
+    assert r.status_code == 409 and r.json()["falta"] == "whatsapp"
+    integraciones.preparar_evolution("sb-ana")
+    integraciones.conectar_evolution("sb-ana", "18495551111")
+    integraciones.marcar_desconectado("sb-ana", "x")          # Gmail
+    monkeypatch.setattr(evolution_wa, "asegurar_eventos", lambda inst, url: None)
+    r = con_panel.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8095551234"], "correos": ["a@b.com"]})
+    assert r.status_code == 409 and r.json()["falta"] == "correo"
+
+
+def test_limites_y_datos_malos(con_cuentas):
+    cliente, vistos = con_cuentas
+    enviar = lambda **d: cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL,  # noqa: E731
+                                      json={"html": HTML_PLAN, **d})
+    once = [f"80955500{i:02d}" for i in range(11)]
+    assert enviar(whatsapp=once).status_code == 400
+    assert enviar(whatsapp=once[:6], correos=[f"p{i}@jh.com" for i in range(5)]).status_code == 400
+    assert enviar(whatsapp=once[:10]).status_code == 200
+    assert enviar().status_code == 400                                       # nadie
+    assert enviar(correos=["no-es-correo"]).status_code == 400
+    assert enviar(whatsapp=["123"]).status_code == 400
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": "x" * (3 * 1024 * 1024 + 1), "correos": ["a@b.com"]})
+    assert r.status_code == 400
+    assert cliente.post("/api/presentacion/master-plan/enviar", json={"html": HTML_PLAN}).status_code in (401, 403)
+
+
+def test_si_pdfjh_falla_es_502(con_cuentas, monkeypatch):
+    cliente, vistos = con_cuentas
+    monkeypatch.setattr(envio_plan.httpx, "post", lambda *a, **k: _Http(500, {"error": True, "message": "caido"}))
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
+        "html": HTML_PLAN, "whatsapp": ["8095551234"]})
+    assert r.status_code == 502 and not vistos["wa"]
+
+
+def test_contactos_de_los_dos_lados_y_sin_romper(con_cuentas, monkeypatch):
+    cliente, _ = con_cuentas
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre",
+                        lambda uid, q: [{"nombre": "Pedro Diaz", "numero": "18095551234"}])
+    monkeypatch.setattr(google_contactos, "para_el_correo",
+                        lambda uid, q, limite=8: [{"nombre": "Pedro D", "correo": "pedro@jh.com"}])
+    r = cliente.get("/api/presentacion/envio/contactos?q=pedro", headers=PANEL)
+    assert r.json() == {"contactos": [
+        {"tipo": "whatsapp", "nombre": "Pedro Diaz", "destino": "18095551234@s.whatsapp.net",
+         "detalle": "+1 809 555 1234"},
+        {"tipo": "correo", "nombre": "Pedro D", "destino": "pedro@jh.com", "detalle": "pedro@jh.com"}]}
+    monkeypatch.setattr(google_contactos, "para_el_correo",
+                        lambda *a, **k: (_ for _ in ()).throw(google_contactos.ErrorContactos("sin permiso")))
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre",
+                        lambda uid, q: [{"nombre": f"P{i}", "numero": f"180955500{i:02d}"} for i in range(20)])
+    r = cliente.get("/api/presentacion/envio/contactos?q=pe", headers=PANEL)
+    assert r.status_code == 200 and len(r.json()["contactos"]) == 12
+    assert cliente.get("/api/presentacion/envio/contactos?q=p", headers=PANEL).json() == {"contactos": []}
+
+
+def test_por_voz_prepara_y_confirma_con_la_orden(con_cuentas, monkeypatch):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre",
+                        lambda uid, q: [{"nombre": "Pedro Diaz", "numero": "18095551234"}] if "pedro" in q.lower() else [])
+    # sin plan no se puede
+    sin = herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"whatsapp": "Pedro"}), "sb-ana")
+    assert "no hay master plan" in sin.lower()
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    texto = herramientas.ejecutar("preparar_envio_master_plan", json.dumps(
+        {"whatsapp": "Pedro, 829 555 0000", "correos": "gerencia@jh.com", "mensaje": "Para revisarlo"}), "sb-ana")
+    assert "Pedro Diaz (+1 809 555 1234)" in texto and "+1 829 555 0000" in texto and "gerencia@jh.com" in texto
+    assert "NO enviado" in texto and "confirmar_envio_master_plan" in texto
+    texto, adjuntos = herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")
+    assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
+                         "whatsapp": ["18095551234@s.whatsapp.net", "18295550000@s.whatsapp.net"],
+                         "correos": ["gerencia@jh.com"], "mensaje": "Para revisarlo"}]
+    assert "frase" in texto
+    # un «si» repetido no manda dos veces
+    otra, nada = herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")
+    assert nada == [] and "No hay un envio" in otra
+    nombres = {e["name"] for e in herramientas.esquemas()}
+    assert {"preparar_envio_master_plan", "confirmar_envio_master_plan"} <= nombres
+    assert "preparar_envio_master_plan" in presentacion.instruccion("sb-ana")
+
+
+def test_por_voz_los_nombres_desconocidos_o_dudosos_no_van(con_cuentas, monkeypatch):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+
+    def buscar(uid, q):
+        if "juan" in q.lower():
+            return [{"nombre": "Juan Perez", "numero": "18095550001"}, {"nombre": "Juan Gil", "numero": "18095550002"}]
+        if "pedro" in q.lower():
+            return [{"nombre": "Pedro Diaz", "numero": "18095551234"}]
+        return []
+
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre", buscar)
+    texto = herramientas.ejecutar("preparar_envio_master_plan", json.dumps(
+        {"whatsapp": "Pedro, Marciano, Juan", "correos": "malo@"}), "sb-ana")
+    assert "No encontre a «Marciano»" in texto and "Juan Perez" in texto and "Juan Gil" in texto
+    assert "malo@" in texto and "NO va" in texto
+    _, adjuntos = herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")
+    assert adjuntos[0]["whatsapp"] == ["18095551234@s.whatsapp.net"] and adjuntos[0]["correos"] == []
+    # si nadie queda, no se prepara nada
+    texto = herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"whatsapp": "Marciano"}), "sb-ana")
+    assert "No queda nadie" in texto
+    assert herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")[1] == []
+    # fuera de la presentacion, nada
+    paneles_jh.activar("sb-ana", "cobranzas", "tok")
+    assert "solo funciona" in herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"whatsapp": "Pedro"}), "sb-ana")
