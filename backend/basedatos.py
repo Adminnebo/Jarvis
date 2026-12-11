@@ -469,6 +469,14 @@ _SIEMBRAS = (
       '["carlosjhelectroalambres@gmail.com", "lmarte@lmconsultinggroups.com", "eherrera@jhelectroalambres.com", '
       '"tecnologia@jhelectroalambres.com", "auditoria.interna@jhelectroalambres.com", "walmonte@jhelectroalambres.com"]',
       "2026-12-11T00:00:00Z", "2026-12-11T00:00:00Z")),
+    # El de Nebo (pedido de Ed, 11-dic-2026): «manda el master plan al equipo de Nebo».
+    ("grupos_envio:equipo-de-nebo",
+     "INSERT OR IGNORE INTO grupos_envio (id, nombre, correos, whatsapp, creado, actualizado, actualizado_por) "
+     "VALUES (?, ?, ?, '[]', ?, ?, 'siembra')",
+     ("equipo-de-nebo", "Equipo de Nebo",
+      '["admin@neboaiconsulting.com", "edmond@neboaiconsulting.com", "jorge@neboaiconsulting.com", '
+      '"lucas@neboaiconsulting.com"]',
+      "2026-12-11T00:00:01Z", "2026-12-11T00:00:01Z")),
 )
 
 

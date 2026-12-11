@@ -734,18 +734,22 @@ from backend import basedatos, grupos_envio  # noqa: E402
 EQUIPO_JH = ["carlosjhelectroalambres@gmail.com", "lmarte@lmconsultinggroups.com", "eherrera@jhelectroalambres.com",
              "tecnologia@jhelectroalambres.com", "auditoria.interna@jhelectroalambres.com",
              "walmonte@jhelectroalambres.com"]
+EQUIPO_NEBO = ["admin@neboaiconsulting.com", "edmond@neboaiconsulting.com", "jorge@neboaiconsulting.com",
+               "lucas@neboaiconsulting.com"]
 
 
 def test_el_equipo_de_jh_viene_sembrado_y_no_vuelve_si_lo_borran(con_panel):
-    (g,) = grupos_envio.listar()
+    g, n = grupos_envio.listar()
     assert g["id"] == "equipo-de-jh" and g["nombre"] == "Equipo de JH"
     assert g["correos"] == EQUIPO_JH and g["whatsapp"] == []
+    assert n["id"] == "equipo-de-nebo" and n["nombre"] == "Equipo de Nebo"
+    assert n["correos"] == EQUIPO_NEBO and n["whatsapp"] == []
     r = con_panel.get("/api/presentacion/grupos", headers=PANEL)
     assert r.status_code == 200 and r.json()["grupos"][0]["correos"] == EQUIPO_JH and r.json()["max_destinos"] == 10
     # la siembra corre una sola vez en la vida de la base: si lo borran, el proximo arranque no lo trae
     assert con_panel.post("/api/presentacion/grupos/borrar", headers=PANEL, json={"id": "equipo-de-jh"}).json() == {"ok": True}
     basedatos._preparadas.clear()
-    assert grupos_envio.listar() == []
+    assert [x["id"] for x in grupos_envio.listar()] == ["equipo-de-nebo"]
     assert con_panel.post("/api/presentacion/grupos/borrar", headers=PANEL, json={"id": "equipo-de-jh"}).status_code == 404
 
 
@@ -762,7 +766,7 @@ def test_los_grupos_se_editan_desde_la_pantalla(con_panel):
                                                                        "correos": menos})
     assert r.status_code == 200 and r.json()["correos"] == menos
     assert [x["nombre"] for x in con_panel.get("/api/presentacion/grupos", headers=PANEL).json()["grupos"]] == [
-        "Equipo de JH", "Gerencia"]
+        "Equipo de JH", "Equipo de Nebo", "Gerencia"]
     # lo que no sirve
     malo = lambda **d: con_panel.post("/api/presentacion/grupos", headers=PANEL, json=d)  # noqa: E731
     assert malo(nombre="", correos=["a@b.com"]).status_code == 400
@@ -776,15 +780,26 @@ def test_los_grupos_se_editan_desde_la_pantalla(con_panel):
     assert TestClient(app).post("/api/presentacion/grupos", json={"nombre": "X"}).status_code in (401, 403)
 
 
-@pytest.mark.parametrize("dicho", ["equipo de JH", "Equipo de JH", "al equipo", "a la gente de JH", "el equipo jh",
-                                   "el equipo jota hache", "la gente de J H", "equipo"])
+@pytest.mark.parametrize("dicho", ["equipo de JH", "Equipo de JH", "a la gente de JH", "el equipo jh",
+                                   "el equipo jota hache", "la gente de J H"])
 def test_reconoce_el_grupo_dicho_suelto(con_panel, dicho):
     g, dudas = grupos_envio.buscar(dicho)
     assert g and g["nombre"] == "Equipo de JH" and dudas == []
 
 
+@pytest.mark.parametrize("dicho", ["equipo de Nebo", "al equipo de nebo", "a la gente de Nebo", "el equipo nebo"])
+def test_reconoce_el_equipo_de_nebo(con_panel, dicho):
+    g, dudas = grupos_envio.buscar(dicho)
+    assert g and g["nombre"] == "Equipo de Nebo" and dudas == []
+
+
+@pytest.mark.parametrize("dicho", ["al equipo", "equipo"])
+def test_al_equipo_sin_mas_pregunta_cual(con_panel, dicho):
+    g, dudas = grupos_envio.buscar(dicho)
+    assert g is None and {x["nombre"] for x in dudas} == {"Equipo de JH", "Equipo de Nebo"}
+
+
 def test_con_varios_grupos_pregunta_o_elige_el_que_es(con_panel):
-    grupos_envio.guardar({"nombre": "Equipo de Nebo", "correos": ["a@nebo.com"]})
     grupos_envio.guardar({"nombre": "Gerencia", "correos": ["g@jh.com"]})
     assert grupos_envio.buscar("al equipo de jh")[0]["nombre"] == "Equipo de JH"
     assert grupos_envio.buscar("a la gente de Nebo")[0]["nombre"] == "Equipo de Nebo"
@@ -826,9 +841,12 @@ def test_por_voz_sin_plan_lo_arma_primero_y_sin_grupo_lo_dice(con_cuentas):
                                                      json.dumps({"grupo": "los de ventas"}), "sb-ana")
     assert adjuntos == [] and "No tengo un grupo «los de ventas»" in texto and "Equipo de JH (6 correos)" in texto
     grupos_envio.guardar({"id": "equipo-de-jh", "nombre": "Equipo de JH", "correos": []})
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo de JH"}), "sb-ana")
     assert adjuntos == [] and "vacio" in texto
+    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    assert adjuntos == [] and "¿A cual grupo" in texto and "No mandaste nada" in texto
     grupos_envio.borrar("equipo-de-jh")
+    grupos_envio.borrar("equipo-de-nebo")
     texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
     assert adjuntos == [] and "No hay grupos" in texto
     # fuera de la presentacion, nada
@@ -838,8 +856,9 @@ def test_por_voz_sin_plan_lo_arma_primero_y_sin_grupo_lo_dice(con_cuentas):
 
 def test_por_voz_al_grupo_sin_gmail_no_sale_nada(con_panel):
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
-    assert adjuntos == [] and "Gmail" in texto
+    for grupo in ("equipo de JH", "equipo de Nebo"):
+        texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": grupo}), "sb-ana")
+        assert adjuntos == [] and "Gmail" in texto
 
 
 def test_el_grupo_no_se_mezcla_con_un_envio_preparado(con_cuentas, monkeypatch):
