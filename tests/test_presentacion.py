@@ -233,7 +233,7 @@ def test_master_plan_solo_desde_el_panel_y_con_meta(con_panel):
 
 def test_volver_y_masterplan_son_acciones_de_la_presentacion(con_panel):
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
-    for accion in ("volver", "masterplan"):
+    for accion in ("volver", "masterplan", "oficina"):
         r = presentacion.mover("sb-ana", accion)
         assert isinstance(r, herramientas.ConAdjuntos), r
         assert r.adjuntos[0]["accion"] == accion

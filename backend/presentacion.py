@@ -26,7 +26,7 @@ MAX_TEXTO = 400           # por cada frase del guion
 MAX_LISTA = 12
 MAX_GUION = 14000         # lo que entra en las instrucciones, ya armado
 
-ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "notas", "presentar", "pausar", "masterplan")
+ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "notas", "presentar", "pausar", "masterplan", "oficina")
 
 _guiones: dict[str, tuple[dict, float]] = {}
 _candado = threading.Lock()
@@ -143,7 +143,7 @@ def instruccion(usuario_id: str) -> str:
         "herramienta de inmediato, antes de decir nada, y despues no expliques la pantalla salvo que te lo "
         "pidan: a lo sumo una frase corta. 'Vuelve a donde estabamos' o 'regresa' es accion volver (la "
         "pantalla anterior que se vio, aunque sea de otro objetivo); 'el master plan' o 'arma un plan para lo que "
-        "falta' es accion masterplan. Si te piden que presentes tu, que sigas o que continues, llamala "
+        "falta' es accion masterplan; 'la oficina' o 'la oficina 3D' es accion oficina. Si te piden que presentes tu, que sigas o que continues, llamala "
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
         "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
         "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
@@ -221,6 +221,9 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
         texto = "Ya esta la portada con los objetivos. No digas nada salvo que te pregunten."
     elif accion == "volver":
         texto = "Hecho: volvio a la pantalla donde estaban antes. No lo anuncies."
+    elif accion == "oficina":
+        texto = ("Se abrio la oficina 3D de JH a pantalla completa (con su boton Volver). Si te pidieron "
+                 "mostrarla, a lo sumo una frase corta.")
     elif accion == "masterplan":
         texto = ("Se abrio 'Impacto en la meta'. Si ya habia un master plan, se abrio en pantalla y lo puedes "
                  "contar; si no, se esta armando y tarda como medio minuto: di en una frase que lo estas "
