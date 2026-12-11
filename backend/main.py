@@ -722,6 +722,32 @@ def master_plan_de_presentacion(peticion_http: Request, datos: dict):
         return JSONResponse(status_code=502, content={"error": "No se pudo armar el plan ahora. Intenta otra vez."})
 
 
+@app.post("/api/presentacion/master-plan/editar")
+def editar_master_plan_de_presentacion(peticion_http: Request, datos: dict):
+    """Cambia, quita o agrega una palanca del master plan que manda la pagina; devuelve el plan entero."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "El master plan solo se edita desde la presentacion del panel."})
+    try:
+        return presentacion.editar_plan(peticion_http.state.usuario, datos, peticion_http.state.dispositivo)
+    except presentacion.PlanInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    except Exception as error:  # noqa: BLE001
+        print(f"[presentacion] editar master plan fallo: {error!r}")
+        return JSONResponse(status_code=502, content={"error": "No se pudo rehacer esa parte ahora. Intenta otra vez."})
+
+
+@app.post("/api/presentacion/master-plan/guardar")
+def guardar_master_plan_de_presentacion(peticion_http: Request, datos: dict):
+    """La pagina avisa el plan que muestra, para que Jarvis cuente ese (sin gastar en el modelo)."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    try:
+        presentacion.guardar_plan(peticion_http.state.usuario.id, datos)
+        return {"ok": True}
+    except presentacion.PlanInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+
+
 @app.get("/api/fuentes/tipos")
 def tipos_de_fuente():
     """Los campos de cada motor. La interfaz dibuja los formularios con esto."""

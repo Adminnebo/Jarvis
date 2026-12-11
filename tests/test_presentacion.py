@@ -36,6 +36,7 @@ def con_panel(monkeypatch):
     monkeypatch.setattr(supabase_sesion, "revalidar", lambda u: u)
     paneles_jh._activos.clear()
     presentacion._guiones.clear()
+    presentacion._planes.clear()
     return TestClient(app)
 
 
@@ -237,3 +238,181 @@ def test_volver_y_masterplan_son_acciones_de_la_presentacion(con_panel):
         r = presentacion.mover("sb-ana", accion)
         assert isinstance(r, herramientas.ConAdjuntos), r
         assert r.adjuntos[0]["accion"] == accion
+
+
+PLAN_PAGINA = {
+    "titulo": "Plan", "resumen": "r", "meta": 600, "falta": 546, "creado": 1797000000,
+    "palancas": [
+        {"nombre": "Punta Cana y Este", "monto": 110, "confianza": "media", "idea": "Tienda nueva."},
+        {"nombre": "Red de ferreterías", "monto": 48, "confianza": "media", "idea": "Mayoristas."},
+        {"nombre": "Crédito selectivo", "monto": 32, "confianza": "baja", "idea": "Cupos."},
+    ],
+}
+
+
+def test_editar_plan_cambia_la_palanca_pedida(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"palanca": {
+                    "nombre": "Licitaciones del Estado", "monto": 9999, "confianza": "alta", "idea": "Compras publicas.",
+                    "como": ["a"]}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "cambiar", "palanca": "lo de ferreterias",
+        "pedido": "no vamos a meter programa para ferreterias, que otra cosa propones"})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    nombres = [p["nombre"] for p in plan["palancas"]]
+    assert "Red de ferreterías" not in nombres and "Licitaciones del Estado" in nombres
+    nueva = next(p for p in plan["palancas"] if p["nombre"] == "Licitaciones del Estado")
+    assert nueva["monto"] <= 546 - 110 - 32 + 0.1 and nueva["confianza"] == "baja"
+    assert "ferreterias, que otra cosa" in pedido["input"] and "Punta Cana y Este" in pedido["input"]
+    assert plan["ultimo_cambio"]["antes"] == "Red de ferreterías"
+    assert "Licitaciones del Estado" in presentacion.instruccion("sb-ana")
+
+
+def test_quitar_no_llama_al_modelo_y_nombre_desconocido_avisa(con_panel, monkeypatch):
+    monkeypatch.setattr(cerebro, "cliente", lambda: (_ for _ in ()).throw(AssertionError("no")))
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "quitar", "palanca": "2"})
+    assert r.status_code == 200 and len(r.json()["palancas"]) == 2
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "quitar", "palanca": "marcianos"})
+    assert r.status_code == 400 and "Punta Cana" in r.json()["error"]
+
+
+def test_jarvis_pide_la_edicion_a_la_pagina(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    r = presentacion.pedir_edicion("sb-ana", "cambiar", "ferreterias", "otra cosa")
+    assert isinstance(r, herramientas.ConAdjuntos) and r.adjuntos[0]["accion"] == "editarplan"
+    assert r.adjuntos[0]["palanca"] == "ferreterias"
+    assert isinstance(presentacion.pedir_edicion("sb-ana", "cambiar", ""), str)
+
+
+def test_master_plan_respeta_las_indicaciones_de_quien_presenta(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"titulo": "Plan", "resumen": "r", "palancas": [
+                    {"nombre": "Punta Cana", "monto": 100, "confianza": "media", "idea": "Tienda nueva."}]}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={
+        "meta": 600, "falta": 546, "contexto": "  sin programa para ferreterias,\n enfocate en Punta Cana  " + "x" * 3000})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert plan["contexto"].startswith("sin programa para ferreterias, enfocate en Punta Cana")
+    assert len(plan["contexto"]) == presentacion.MAX_CONTEXTO
+    assert "Indicaciones de quien presenta" in pedido["input"] and "sin programa para ferreterias" in pedido["input"]
+    assert "indicaciones de quien presenta" in pedido["instructions"]
+    assert "sin programa para ferreterias" in presentacion.instruccion("sb-ana")
+    # sin contexto no se agrega nada y el plan lo trae vacio
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={"meta": 600, "falta": 546})
+    assert r.json()["contexto"] == "" and "Indicaciones de quien presenta" not in pedido["input"]
+
+
+def test_editar_plan_le_pasa_las_indicaciones_al_modelo(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"palanca": {"nombre": "Licitaciones", "monto": 20, "idea": "i"}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    plan = dict(PLAN_PAGINA, contexto="nada de energia solar")
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": plan, "falta": 546, "cambio": "agregar", "pedido": "algo mas"})
+    assert r.status_code == 200, r.text
+    assert r.json()["contexto"] == "nada de energia solar"
+    assert "Indicaciones de quien presenta" in pedido["input"] and "nada de energia solar" in pedido["input"]
+
+
+def test_masterplan_por_voz_con_indicaciones_rehace_el_plan(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "mover_presentacion", json.dumps({"accion": "masterplan", "contexto": " sin  ferreterias "}), "sb-ana")
+    assert adjuntos[0]["accion"] == "masterplan" and adjuntos[0]["contexto"] == "sin ferreterias"
+    assert adjuntos[0]["rehacer"] is True and "indicaciones" in texto
+    sin = presentacion.mover("sb-ana", "masterplan")
+    assert "contexto" not in sin.adjuntos[0] and "rehacer" not in sin.adjuntos[0]
+    assert "contexto tal cual" in presentacion.instruccion("sb-ana")
+
+
+def test_buscar_palanca_prefiere_el_nombre_y_entiende_numeros():
+    palancas = [{"nombre": "Punta Cana y Este", "idea": "Venderle a ferreterias del Este"},
+                {"nombre": "Canal ferretero", "idea": "Mayoristas."},
+                {"nombre": "Credito selectivo", "idea": "Cupos."}]
+    buscar = presentacion._buscar_palanca
+    assert buscar(palancas, "lo de ferreterias") == 1
+    assert buscar(palancas, "lo de los creditos") == 2
+    assert buscar(palancas, "ferre") == 1 and buscar(palancas, "cana") == 0
+    for dicho, k in (("2", 1), ("la 2", 1), ("#2", 1), ("2.", 1), ("la segunda", 1), ("la tercera", 2),
+                     ("palanca numero 1", 0)):
+        assert buscar(palancas, dicho) == k, dicho
+    assert buscar(palancas, "la novena") is None and buscar(palancas, "marcianos") is None
+    # empate: no elige, y el aviso dice cuales encajan
+    empate = [{"nombre": "Ferreterias del Este", "idea": ""}, {"nombre": "Ferreterias del Cibao", "idea": ""}]
+    k, empatadas = presentacion._resolver_palanca(empate, "lo de ferreterias")
+    assert k is None and empatadas == [0, 1]
+    assert "encaja con varias" in presentacion._palanca_no_encontrada(empate, empatadas)
+
+
+def test_plan_de_la_pagina_aguanta_palancas_agregadas_y_tipos_malos(con_panel):
+    muchas = [{"nombre": f"Palanca {i}", "monto": 10, "idea": "i", "como": "no es lista"} for i in range(11)]
+    r = con_panel.post("/api/presentacion/master-plan/guardar", headers=PANEL, json={
+        "plan": {"meta": 600, "falta": 900, "palancas": muchas, "primeros_90_dias": "abc"}})
+    assert r.status_code == 200, r.text
+    plan = presentacion.ultimo_plan("sb-ana")
+    assert len(plan["palancas"]) == 11 and plan["falta"] == 600      # falta no pasa de la meta
+    assert plan["palancas"][0]["como"] == [] and plan["primeros_90_dias"] == []
+    # «como» con un numero antes rompia con 500
+    r = con_panel.post("/api/presentacion/master-plan/guardar", headers=PANEL, json={
+        "plan": {"meta": 600, "falta": 546, "palancas": [{"nombre": "X", "monto": 5, "como": 7}]}})
+    assert r.status_code == 200, r.text
+    for ruta in ("/api/presentacion/master-plan/guardar", "/api/presentacion/master-plan/editar"):
+        for malo in ({"plan": {"meta": 600, "palancas": "texto"}}, {"plan": [1, 2]}, ["no", "es", "objeto"]):
+            r = con_panel.post(ruta, headers=PANEL, json=malo)
+            assert r.status_code in (400, 422), (ruta, malo, r.text)
+
+
+def test_agregar_sin_espacio_avisa_y_cambiar_no_se_pasa(con_panel, monkeypatch):
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                return _RespuestaFalsa(json.dumps({"palanca": {"nombre": "Nueva", "monto": 9999, "idea": "i"}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    lleno = dict(PLAN_PAGINA, falta=190)          # 110 + 48 + 32 = 190: no queda nada libre
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": lleno, "cambio": "agregar", "pedido": "algo mas"})
+    assert r.status_code == 400 and "ya cubre todo" in r.json()["error"]
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": dict(PLAN_PAGINA, falta=190.34), "cambio": "cambiar", "palanca": "credito"})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert sum(p["monto"] for p in plan["palancas"]) <= 190.34 + 1e-9
+    assert next(p for p in plan["palancas"] if p["nombre"] == "Nueva")["monto"] == 32.3
+
+
+def test_jarvis_revisa_la_palanca_contra_el_ultimo_plan(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    r = presentacion.pedir_edicion("sb-ana", "quitar", "la segunda")
+    assert isinstance(r, herramientas.ConAdjuntos) and r.adjuntos[0]["palanca"] == "Red de ferreterías"
+    assert "se esta quitando" in r.texto.lower()
+    falla = presentacion.pedir_edicion("sb-ana", "cambiar", "marcianos")
+    assert isinstance(falla, str) and "No encuentro esa palanca" in falla and "Punta Cana y Este" in falla

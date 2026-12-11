@@ -1175,11 +1175,13 @@ def confirmar_accion_panel(usuario: str = "") -> str:
     objetivo="Solo para ir: numero del objetivo (1 a 5); 'punto 4' es el objetivo 4.",
     pantalla="Solo para ir: numero de la pantalla dentro del objetivo (1 = la primera; 'ventana 2' es la 2). "
              "Vacio: la primera.",
+    contexto="Solo para masterplan: las indicaciones de quien presenta, tal cual las dijo ('sin programa para "
+             "ferreterias', 'enfocate en Punta Cana'). Con indicaciones el plan se rehace. Vacio si no dio ninguna.",
 )
-def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", usuario: str = ""):
+def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", contexto: str = "", usuario: str = ""):
     from . import presentacion
 
-    return presentacion.mover(usuario, accion, objetivo, pantalla)
+    return presentacion.mover(usuario, accion, objetivo, pantalla, contexto)
 
 
 @herramienta(
@@ -1195,6 +1197,20 @@ def ajustar_supuesto(supuesto: str, valor: str, usuario: str = ""):
     from . import presentacion
 
     return presentacion.ajustar(usuario, supuesto, valor)
+
+
+@herramienta(
+    "Edita el master plan de la presentacion del Plan 2027 (pantalla 'Impacto en la meta'): cambia una palanca "
+    "por otra propuesta, la quita o agrega una nueva. Usala cuando digan 'no, eso no lo vamos a hacer, que "
+    "otra cosa propones', 'quita lo de X', 'cambia X por algo de Y', 'agrega algo de Z'.",
+    cambio="cambiar, quitar o agregar.",
+    palanca="La palanca, por su nombre como sale en el plan (o su numero). Vacio solo para agregar.",
+    pedido="Lo que pidio la persona, con sus palabras (por que no, o que quiere en su lugar).",
+)
+def editar_master_plan(cambio: str, palanca: str = "", pedido: str = "", usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.pedir_edicion(usuario, cambio, palanca, pedido)
 
 
 def _chat(funcion, *args) -> str:
