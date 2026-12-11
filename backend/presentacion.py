@@ -137,7 +137,11 @@ def instruccion(usuario_id: str) -> str:
         "No digas nombres de clientes, telefonos ni montos de un cliente en particular. No hables de otros "
         "clientes de Nebo. No inventes cifras: si no la tienes, di que lo revisas con Lucas.",
         "Mueves la presentacion con la herramienta mover_presentacion: accion ir (objetivo y pantalla), "
-        "siguiente, anterior, portada o notas. Si te piden que presentes tu, que sigas o que continues, llamala "
+        "siguiente, anterior, portada o notas. 'Punto', 'parte' u 'objetivo' es el objetivo; 'ventana', "
+        "'pestana' o 'pantalla' es la pantalla dentro de el (tambien te la pueden nombrar: 'muestranos "
+        "reactivacion', 'los cobros'; ubicala con lo que sabes). Cuando te pidan mostrar algo, llama la "
+        "herramienta de inmediato, antes de decir nada, y despues no expliques la pantalla salvo que te lo "
+        "pidan: a lo sumo una frase corta. Si te piden que presentes tu, que sigas o que continues, llamala "
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
@@ -169,9 +173,10 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
     if accion not in ACCIONES:
         return f"La accion «{accion}» no existe. Usa una de: {', '.join(ACCIONES)}."
 
-    # orden: no queda en el historial del chat (cerebro); esperar_voz: la voz espera a
-    # que Jarvis termine la frase antes de cambiar la pantalla (voz.js).
-    orden = {"tipo": "presentacion", "orden": True, "accion": accion, "esperar_voz": True}
+    # orden: no queda en el historial del chat (cerebro). Moverse es inmediato: quien pide
+    # "muestranos tal" no quiere esperar a que Jarvis termine la frase (esperar_voz en voz.js
+    # queda para quien lo necesite).
+    orden = {"tipo": "presentacion", "orden": True, "accion": accion, "esperar_voz": False}
     if accion == "ir":
         n_obj, n_pan = _numero(objetivo), _numero(pantalla) or 1
         if not n_obj:
@@ -193,7 +198,6 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
     elif accion == "presentar":
         texto = "La presentacion sigue sola desde donde esta y enseguida te toca la pantalla actual. No digas nada ahora."
     elif accion == "pausar":
-        orden["esperar_voz"] = False   # parar es ya, no al terminar la frase
         texto = "En pausa. Di solo 'Claro'."
     elif accion == "notas":
         texto = "Hecho. No digas nada."
