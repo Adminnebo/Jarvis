@@ -162,3 +162,22 @@ def test_ve_todo_lo_que_hay_en_pantalla(con_panel, monkeypatch):
     con_panel.post("/api/chat", headers={"Authorization": "Bearer ana.jwt.firma"},
                    json={"mensaje": "hola", "pantalla": "secreto en pantalla"})
     assert not vistos or "secreto en pantalla" not in vistos[0]
+
+
+def test_ajusta_un_supuesto_y_la_pantalla_recalcula():
+    paneles_jh.activar("u1", "presentacion", "tok")
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "ajustar_supuesto", json.dumps({"supuesto": "Aumento de respuesta en por ciento", "valor": "50%"}), "u1")
+    assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "ajustar",
+                         "supuesto": "Aumento de respuesta en por ciento", "valor": 50, "esperar_voz": False}]
+    assert "recalculo" in texto
+    for valor, esperado in (("1,5", 1.5), ("3,000", 3000), ("RD$ 2500", 2500)):
+        _, a = herramientas.ejecutar_completo("ajustar_supuesto", json.dumps({"supuesto": "x", "valor": valor}), "u1")
+        assert a[0]["valor"] == esperado, valor
+    assert "no es un numero" in herramientas.ejecutar_completo(
+        "ajustar_supuesto", json.dumps({"supuesto": "x", "valor": "mucho"}), "u1")[0]
+    assert "ajustar_supuesto" in {e["name"] for e in herramientas.esquemas()}
+    assert "ajustar_supuesto" in presentacion.instruccion("u1")
+    paneles_jh.activar("u1", "cobranzas", "tok")
+    assert "solo funciona" in herramientas.ejecutar_completo(
+        "ajustar_supuesto", json.dumps({"supuesto": "x", "valor": "5"}), "u1")[0]

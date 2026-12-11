@@ -1181,6 +1181,21 @@ def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", usua
     return presentacion.mover(usuario, accion, objetivo, pantalla)
 
 
+@herramienta(
+    "Cambia un numero editable de la presentacion del Plan 2027 (los supuestos subrayados de 'Impacto en la "
+    "meta' y 'Cobrar antes del vencimiento': cierre del ano, crecimiento, aumento de respuesta, ventas de "
+    "reactivacion, dias menos, costo del dinero, meta de rentabilidad, ventas del ano). La pagina lo cambia y "
+    "recalcula todo. Usala cuando te pidan 'cambia este porcentaje', 'pon 50', 'a ver con 10 dias'.",
+    supuesto="El nombre del supuesto, como sale en 'Supuestos en pantalla' (p. ej. 'Aumento de respuesta en por "
+             "ciento'). Si dicen 'este porcentaje', el que estan mirando o del que se hablaba.",
+    valor="El numero nuevo, solo el numero (40, 3000, 1.5).",
+)
+def ajustar_supuesto(supuesto: str, valor: str, usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.ajustar(usuario, supuesto, valor)
+
+
 def _chat(funcion, *args) -> str:
     from . import whatsapp_chats
 

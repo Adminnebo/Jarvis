@@ -173,7 +173,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   let cerrada = false;
 
   function avisar(nombre, ...argumentos) {
-    eventos[nombre]?.(...argumentos);
+    return eventos[nombre]?.(...argumentos);
   }
 
   /* Traza para diagnosticar. El audio va directo a OpenAI, asi que el
@@ -516,7 +516,12 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       // Con esperar_voz (mover la presentacion) se espera a que termine la
       // frase: si no, la pantalla cambia mientras todavia habla de la anterior.
       if (datos.adjuntos?.some((a) => a?.esperar_voz)) await hastaQueCalle();
-      if (datos.adjuntos?.length) avisar("onAdjuntos", datos.adjuntos);
+      // Si la pagina tarda un momento en aplicar la orden (cambiar un supuesto y recalcular), se
+      // espera (como mucho 3 s): asi el modelo ya tiene la pantalla nueva cuando responde.
+      if (datos.adjuntos?.length) {
+        await Promise.race([Promise.resolve(avisar("onAdjuntos", datos.adjuntos)).catch(() => {}),
+          new Promise((r) => setTimeout(r, 3000))]);
+      }
       // Si la mesa de cotizaciones esta en pantalla, el modelo lo sabe y no
       // lee la tabla en voz alta.
       if (datos.mesa && typeof resultado === "string") resultado += eventos.onMesa?.(item.name) || "";
