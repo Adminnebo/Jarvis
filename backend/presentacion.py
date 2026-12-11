@@ -154,6 +154,9 @@ def instruccion(usuario_id: str) -> str:
         "cuenta Y', 'rehaz el plan con ...'), llama mover_presentacion con accion masterplan y contexto tal cual "
         "lo dijeron; pero si es cambiar UNA palanca de un plan que ya esta, sigue siendo editar_master_plan. Si te piden que presentes tu, que sigas o que continues, llamala "
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
+        "Si quien presenta dice 'mandale el plan a X por WhatsApp' o 'mandalo al correo Y', llama "
+        "preparar_envio_master_plan con los nombres o numeros (whatsapp) y los correos tal cual los dijo; di a quien "
+        "va y espera su si. Solo con un si claro llama confirmar_envio_master_plan; si dice que no, no lo mandes.",
         "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
         "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
         "preguntan por un mes, un ano, una linea o un numero de lo que se ve, contesta con esa cifra, "
@@ -167,7 +170,8 @@ def instruccion(usuario_id: str) -> str:
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
         "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "
-        "consultar_panel. No uses el WhatsApp, el correo ni otras herramientas personales de la persona.",
+        "consultar_panel. No uses el WhatsApp, el correo ni otras herramientas personales de la persona, "
+        "salvo para mandar el master plan como se dijo arriba.",
     ]
     g = guion(usuario_id)
     if g:

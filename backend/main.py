@@ -46,6 +46,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     creditos,
     cuentas,
     dispositivos,
+    envio_plan,
     esquema,
     evolution_wa,
     fotos,
@@ -746,6 +747,38 @@ def guardar_master_plan_de_presentacion(peticion_http: Request, datos: dict):
         return {"ok": True}
     except presentacion.PlanInvalido as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
+
+
+@app.get("/api/presentacion/envio")
+def cuentas_para_enviar_el_plan(peticion_http: Request):
+    """Desde que WhatsApp y que Gmail de quien presenta saldria el master plan (null: sin conectar)."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    return envio_plan.cuentas(peticion_http.state.usuario.id)
+
+
+@app.get("/api/presentacion/envio/contactos")
+def contactos_para_enviar_el_plan(peticion_http: Request, q: str = ""):
+    """Sugerencias de su agenda de WhatsApp y de sus contactos de Google. Nunca falla entera."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    return envio_plan.contactos(peticion_http.state.usuario.id, q)
+
+
+@app.post("/api/presentacion/master-plan/enviar")
+def enviar_master_plan_de_presentacion(peticion_http: Request, datos: dict):
+    """La pagina manda el HTML del plan y a quien: sale en PDF del WhatsApp y del Gmail de la persona."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "El master plan solo se manda desde la presentacion del panel."})
+    try:
+        return envio_plan.enviar(peticion_http.state.usuario, datos)
+    except envio_plan.EnvioInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    except envio_plan.SinCanal as error:
+        return JSONResponse(status_code=409, content={"error": str(error), "falta": error.falta})
+    except envio_plan.ErrorPdf as error:
+        print(f"[presentacion] PDF del master plan fallo: {error}")
+        return JSONResponse(status_code=502, content={"error": "No se pudo armar el PDF ahora. Intenta otra vez."})
 
 
 @app.get("/api/fuentes/tipos")

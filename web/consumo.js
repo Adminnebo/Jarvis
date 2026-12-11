@@ -82,6 +82,9 @@ const NOMBRES_CONCEPTO = {
   transcripcion: "Transcripción de la voz",
   tts: "Voz leída (TTS)",
   cotizacion: "PDF de cotizaciones",
+  pdf: "PDF (master plan)",
+  whatsapp: "Documentos por WhatsApp",
+  correo: "Correos enviados",
 };
 
 function pintarPorOrigen(origenes) {
@@ -151,6 +154,9 @@ const UNIDADES = {
   respuestas: ["respuesta", "respuestas"],
   "respuestas leidas": ["respuesta leída", "respuestas leídas"],
   cotizaciones: ["cotización", "cotizaciones"],
+  PDF: ["PDF", "PDF"],
+  envios: ["envío", "envíos"],
+  correos: ["correo", "correos"],
 };
 
 function contar(cantidad, singular, plural) {
