@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, Request, Response, UploadFile, WebSocket
 from fastapi.encoders import jsonable_encoder
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import (
@@ -38,6 +38,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     basedatos,
     calendario,
     cerebro,
+    voz_lentes,
     conectores,
     consumo,
     continuidad,
@@ -907,6 +908,16 @@ async def negociar_voz(peticion: Request):
 
 class PeticionDeHablar(BaseModel):
     texto: str = ""
+
+
+@app.websocket("/api/voz/vivo")
+async def voz_en_vivo_de_lentes(ws: WebSocket):
+    """La voz en vivo de los lentes, con la llave del aparato de cada persona.
+
+    Lo que hacia el puente de los lentes (voz_lentes.py). El middleware de
+    arriba no corre para WebSockets: quien entra lo revisa voz_lentes.
+    """
+    await voz_lentes.atender(ws)
 
 
 @app.post("/api/voz/hablar")
