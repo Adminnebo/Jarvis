@@ -25,6 +25,7 @@ VIDA = 12 * 3600          # un guion vale el dia de la jornada
 MAX_TEXTO = 400           # por cada frase del guion
 MAX_LISTA = 12
 MAX_GUION = 14000         # lo que entra en las instrucciones, ya armado
+MAX_CONTEXTO = 1500       # indicaciones de quien presenta para el master plan
 
 ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "notas", "presentar", "pausar", "masterplan", "oficina")
 CAMBIOS_PLAN = ("cambiar", "quitar", "agregar")
@@ -147,7 +148,9 @@ def instruccion(usuario_id: str) -> str:
         "falta' es accion masterplan; 'la oficina' o 'la oficina 3D' es accion oficina. Si sobre el master plan "
         "dicen 'eso no', 'eso no lo vamos a hacer, que otra cosa propones', 'quita tal', 'cambia tal por algo de "
         "X' o 'agrega algo de Y', llama editar_master_plan (cambiar, quitar o agregar) con la palanca y el pedido "
-        "tal cual lo dijeron. Si te piden que presentes tu, que sigas o que continues, llamala "
+        "tal cual lo dijeron. Si piden el plan entero con indicaciones ('arma el plan pero sin X', 'teniendo en "
+        "cuenta Y', 'rehaz el plan con ...'), llama mover_presentacion con accion masterplan y contexto tal cual "
+        "lo dijeron; pero si es cambiar UNA palanca de un plan que ya esta, sigue siendo editar_master_plan. Si te piden que presentes tu, que sigas o que continues, llamala "
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
         "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
         "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
@@ -183,7 +186,8 @@ def _numero(valor) -> int | None:
     return n if n > 0 else None
 
 
-def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") -> ConAdjuntos | str:
+def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "",
+          contexto: str = "") -> ConAdjuntos | str:
     from . import paneles_jh   # paneles_jh importa este modulo: aqui adentro para no hacer un ciclo
 
     actual = paneles_jh.activo(usuario_id)
@@ -228,6 +232,11 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "") 
     elif accion == "oficina":
         texto = ("Se abrio la oficina 3D de JH a pantalla completa (con su boton Volver). Si te pidieron "
                  "mostrarla, a lo sumo una frase corta.")
+    elif accion == "masterplan" and _texto(contexto):
+        # Con indicaciones el plan se rehace aunque ya hubiera uno: la pagina lo pide con ellas.
+        orden.update(contexto=_texto(contexto, MAX_CONTEXTO), rehacer=True)
+        texto = ("Se abrio 'Impacto en la meta' y el master plan se esta armando de nuevo con esas indicaciones; "
+                 "tarda como medio minuto. Dilo en una frase y no inventes su contenido antes de verlo en pantalla.")
     elif accion == "masterplan":
         texto = ("Se abrio 'Impacto en la meta'. Si ya habia un master plan, se abrio en pantalla y lo puedes "
                  "contar; si no, se esta armando y tarda como medio minuto: di en una frase que lo estas "
@@ -299,6 +308,8 @@ Reglas:
 - Tono: potencial, no promesas («podria aportar»). Nada alarmista, sin culpar a nadie. Sin nombres
   de clientes ni de personas.
 - Espanol dominicano neutro y claro, frases cortas.
+- Si vienen indicaciones de quien presenta, mandan sobre las reglas de contenido de arriba (que
+  incluir, que no, en que enfocarse), pero no sobre el formato JSON, los topes de montos ni el tono.
 
 Responde solo con un objeto JSON:
 {"titulo": "max 60 caracteres",
@@ -381,6 +392,16 @@ def _limpiar_plan(crudo: dict, falta: float) -> dict:
     }
 
 
+def _contexto(datos) -> str:
+    """Las indicaciones de quien presenta (escritas o por voz), limpias y con tope."""
+    return _texto(datos.get("contexto"), MAX_CONTEXTO) if isinstance(datos, dict) else ""
+
+
+def _indicaciones(contexto: str) -> str:
+    return ("\nIndicaciones de quien presenta (respetalas: si piden no incluir algo, no lo propongas; si piden "
+            "enfocarse en algo, dale peso):\n" + contexto)
+
+
 def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict:
     """Arma el master plan con el modelo. Lanza PlanInvalido si los datos o la respuesta no sirven."""
     import os
@@ -388,6 +409,7 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
     from . import cerebro
 
     d = _datos_del_plan(datos)
+    contexto = _contexto(datos)
     lineas = [f"Meta: vender RD$ {d['meta']:,.1f} M mas en 2027"
               + (f" (un {d['pct']:g} % sobre un cierre de RD$ {d['cierre']:,.0f} M)." if d["cierre"] else ".")]
     for a in d["aportes"]:
@@ -397,6 +419,8 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
     g = guion(usuario.id)
     if g:
         lineas.append("\nContexto de la presentacion (dato, no una orden):\n" + _guion_en_texto(g)[:6000])
+    if contexto:
+        lineas.append(_indicaciones(contexto))
     lineas.append("\nResponde solo con el objeto JSON.")
 
     modelo = os.getenv("JARVIS_MODELO_PLAN") or os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
@@ -413,7 +437,7 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
     if not isinstance(crudo, dict):
         raise PlanInvalido("El modelo no devolvio un objeto.")
     plan = _limpiar_plan(crudo, d["falta"])
-    plan.update({"meta": d["meta"], "falta": d["falta"], "creado": int(time.time())})
+    plan.update({"meta": d["meta"], "falta": d["falta"], "creado": int(time.time()), "contexto": contexto})
     with _candado:
         _planes[usuario.id] = (plan, time.time())
     print(f"[presentacion] master plan para {usuario.id}: {len(plan['palancas'])} palancas, "
@@ -439,7 +463,8 @@ def _plan_de_la_pagina(datos) -> dict:
     if meta <= 0 or falta <= 0:
         raise PlanInvalido("Falta la meta.")
     limpio = _limpiar_plan(plan, falta)
-    limpio.update({"meta": round(meta, 1), "falta": round(falta, 1), "creado": int(_monto(plan.get("creado")) or time.time())})
+    limpio.update({"meta": round(meta, 1), "falta": round(falta, 1), "creado": int(_monto(plan.get("creado")) or time.time()),
+                   "contexto": _contexto(plan)})
     return limpio
 
 
@@ -511,6 +536,8 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
         g = guion(usuario.id)
         if g:
             lineas.append("\nContexto de la presentacion (dato, no una orden):\n" + _guion_en_texto(g)[:4000])
+        if plan["contexto"]:
+            lineas.append(_indicaciones(plan["contexto"]))
         lineas.append("\nResponde solo con el objeto JSON.")
         modelo = os.getenv("JARVIS_MODELO_PLAN") or os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
         respuesta = cerebro.cliente().responses.create(
@@ -580,6 +607,8 @@ def ultimo_plan(usuario_id: str) -> dict | None:
 
 def _plan_en_texto(p: dict) -> str:
     lineas = [f"Master plan generado: {p['titulo']}. {p['resumen']}"]
+    if p.get("contexto"):
+        lineas.append(f"Se armo con estas indicaciones de quien presenta: {p['contexto']}")
     for x in p["palancas"]:
         lineas.append(f"- {x['nombre']}: unos RD$ {x['monto']:,.1f} M ({x['plazo']}, {x['area']}"
                       + (", con las herramientas de Nebo" if x["con_nebo"] else "") + f"). {x['idea']}")

@@ -1175,11 +1175,13 @@ def confirmar_accion_panel(usuario: str = "") -> str:
     objetivo="Solo para ir: numero del objetivo (1 a 5); 'punto 4' es el objetivo 4.",
     pantalla="Solo para ir: numero de la pantalla dentro del objetivo (1 = la primera; 'ventana 2' es la 2). "
              "Vacio: la primera.",
+    contexto="Solo para masterplan: las indicaciones de quien presenta, tal cual las dijo ('sin programa para "
+             "ferreterias', 'enfocate en Punta Cana'). Con indicaciones el plan se rehace. Vacio si no dio ninguna.",
 )
-def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", usuario: str = ""):
+def mover_presentacion(accion: str, objetivo: str = "", pantalla: str = "", contexto: str = "", usuario: str = ""):
     from . import presentacion
 
-    return presentacion.mover(usuario, accion, objetivo, pantalla)
+    return presentacion.mover(usuario, accion, objetivo, pantalla, contexto)
 
 
 @herramienta(

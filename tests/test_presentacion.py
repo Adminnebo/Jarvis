@@ -292,3 +292,59 @@ def test_jarvis_pide_la_edicion_a_la_pagina(con_panel):
     assert isinstance(r, herramientas.ConAdjuntos) and r.adjuntos[0]["accion"] == "editarplan"
     assert r.adjuntos[0]["palanca"] == "ferreterias"
     assert isinstance(presentacion.pedir_edicion("sb-ana", "cambiar", ""), str)
+
+
+def test_master_plan_respeta_las_indicaciones_de_quien_presenta(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"titulo": "Plan", "resumen": "r", "palancas": [
+                    {"nombre": "Punta Cana", "monto": 100, "confianza": "media", "idea": "Tienda nueva."}]}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={
+        "meta": 600, "falta": 546, "contexto": "  sin programa para ferreterias,\n enfocate en Punta Cana  " + "x" * 3000})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert plan["contexto"].startswith("sin programa para ferreterias, enfocate en Punta Cana")
+    assert len(plan["contexto"]) == presentacion.MAX_CONTEXTO
+    assert "Indicaciones de quien presenta" in pedido["input"] and "sin programa para ferreterias" in pedido["input"]
+    assert "indicaciones de quien presenta" in pedido["instructions"]
+    assert "sin programa para ferreterias" in presentacion.instruccion("sb-ana")
+    # sin contexto no se agrega nada y el plan lo trae vacio
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={"meta": 600, "falta": 546})
+    assert r.json()["contexto"] == "" and "Indicaciones de quien presenta" not in pedido["input"]
+
+
+def test_editar_plan_le_pasa_las_indicaciones_al_modelo(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"palanca": {"nombre": "Licitaciones", "monto": 20, "idea": "i"}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    plan = dict(PLAN_PAGINA, contexto="nada de energia solar")
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": plan, "falta": 546, "cambio": "agregar", "pedido": "algo mas"})
+    assert r.status_code == 200, r.text
+    assert r.json()["contexto"] == "nada de energia solar"
+    assert "Indicaciones de quien presenta" in pedido["input"] and "nada de energia solar" in pedido["input"]
+
+
+def test_masterplan_por_voz_con_indicaciones_rehace_el_plan(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "mover_presentacion", json.dumps({"accion": "masterplan", "contexto": " sin  ferreterias "}), "sb-ana")
+    assert adjuntos[0]["accion"] == "masterplan" and adjuntos[0]["contexto"] == "sin ferreterias"
+    assert adjuntos[0]["rehacer"] is True and "indicaciones" in texto
+    sin = presentacion.mover("sb-ana", "masterplan")
+    assert "contexto" not in sin.adjuntos[0] and "rehacer" not in sin.adjuntos[0]
+    assert "contexto tal cual" in presentacion.instruccion("sb-ana")
