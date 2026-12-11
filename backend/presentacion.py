@@ -16,8 +16,10 @@ pide a Jarvis que cuente cada una. Pausar y seguir son un boton, una tecla o la 
 """
 
 import json
+import math
 import threading
 import time
+import unicodedata
 
 from .herramientas import ConAdjuntos
 
@@ -343,13 +345,22 @@ def _datos_del_plan(datos) -> dict:
     if meta <= 0:
         raise PlanInvalido("Falta la meta.")
     aportes = []
-    for a in (datos.get("aportes") or [])[:6]:
+    for a in _como_lista(datos.get("aportes"))[:6]:
         if isinstance(a, dict) and _texto(a.get("nombre"), 60):
             aportes.append({"nombre": _texto(a.get("nombre"), 60), "monto": round(_monto(a.get("monto"), meta), 1),
                             "base": _texto(a.get("base"), 200)})
     falta = _monto(datos.get("falta"), meta) or max(0.0, meta - sum(a["monto"] for a in aportes))
     return {"meta": round(meta, 1), "cierre": round(_monto(datos.get("cierre")), 1),
             "pct": round(_monto(datos.get("pct"), 1000), 1), "aportes": aportes, "falta": round(falta, 1)}
+
+
+def _como_lista(valor) -> list:
+    """Solo una lista cuenta como lista: un texto no se parte en letras."""
+    return valor if isinstance(valor, list) else []
+
+
+def _frases(valor, cuantas: int, tope: int = 200) -> list[str]:
+    return [t for t in (_texto(x, tope) for x in _como_lista(valor)[:cuantas]) if t]
 
 
 def _limpiar_palanca(p, tope: float) -> dict | None:
@@ -367,12 +378,13 @@ def _limpiar_palanca(p, tope: float) -> dict | None:
         "area": _texto(p.get("area"), 60),
         "con_nebo": bool(p.get("con_nebo")),
         "idea": _texto(p.get("idea"), 260),
-        "como": [_texto(x, 200) for x in (p.get("como") or [])[:4] if _texto(x, 200)],
+        "como": _frases(p.get("como"), 4),
     }
 
 
-def _limpiar_plan(crudo: dict, falta: float) -> dict:
-    palancas = [x for x in (_limpiar_palanca(p, falta) for p in (crudo.get("palancas") or [])[:MAX_PALANCAS]) if x]
+def _limpiar_plan(crudo: dict, falta: float, maximo: int = MAX_PALANCAS) -> dict:
+    """maximo: un plan nuevo trae hasta MAX_PALANCAS; el que vuelve de la pagina puede traer las agregadas."""
+    palancas = [x for x in (_limpiar_palanca(p, falta) for p in _como_lista(crudo.get("palancas"))[:maximo]) if x]
     if not palancas:
         raise PlanInvalido("El plan vino vacio.")
     # Nunca mas de lo que falta: si se pasa, todas bajan en la misma proporcion.
@@ -387,8 +399,8 @@ def _limpiar_plan(crudo: dict, falta: float) -> dict:
         "titulo": _texto(crudo.get("titulo"), 80) or "Master plan para la meta de 2027",
         "resumen": _texto(crudo.get("resumen"), 600),
         "palancas": palancas,
-        "primeros_90_dias": [_texto(x, 200) for x in (crudo.get("primeros_90_dias") or [])[:5] if _texto(x, 200)],
-        "supuestos": [_texto(x, 200) for x in (crudo.get("supuestos") or [])[:5] if _texto(x, 200)],
+        "primeros_90_dias": _frases(crudo.get("primeros_90_dias"), 5),
+        "supuestos": _frases(crudo.get("supuestos"), 5),
     }
 
 
@@ -454,45 +466,97 @@ Responde solo con un objeto JSON: {"palanca": {"nombre": ..., "monto": ..., "con
 "plazo": ..., "area": ..., "con_nebo": ..., "idea": ..., "como": [...]}}"""
 
 
+MAX_PALANCAS_PAGINA = MAX_PALANCAS + 3     # las que se agregan a mano o por voz
+
+
 def _plan_de_la_pagina(datos) -> dict:
     plan = datos.get("plan") if isinstance(datos, dict) else None
     if not isinstance(plan, dict) or not isinstance(plan.get("palancas"), list):
         raise PlanInvalido("Falta el plan.")
-    meta = _monto(plan.get("meta")) or _monto(datos.get("meta"))
-    falta = _monto(datos.get("falta")) or _monto(plan.get("falta"))
-    if meta <= 0 or falta <= 0:
-        raise PlanInvalido("Falta la meta.")
-    limpio = _limpiar_plan(plan, falta)
-    limpio.update({"meta": round(meta, 1), "falta": round(falta, 1), "creado": int(_monto(plan.get("creado")) or time.time()),
-                   "contexto": _contexto(plan)})
+    try:
+        meta = _monto(plan.get("meta")) or _monto(datos.get("meta"))
+        falta = min(_monto(datos.get("falta")) or _monto(plan.get("falta")), meta)
+        if meta <= 0 or falta <= 0:
+            raise PlanInvalido("Falta la meta.")
+        limpio = _limpiar_plan(plan, falta, MAX_PALANCAS_PAGINA)
+        limpio.update({"meta": round(meta, 1), "falta": round(falta, 1),
+                       "creado": int(_monto(plan.get("creado")) or time.time()), "contexto": _contexto(plan)})
+    except (TypeError, KeyError, ValueError, AttributeError) as error:
+        if isinstance(error, PlanInvalido):
+            raise
+        raise PlanInvalido("El plan que llego no tiene la forma esperada.") from error
     return limpio
 
 
-def _buscar_palanca(palancas: list[dict], cual) -> int | None:
-    """Por numero (1 = la primera) o por nombre, aunque lo digan a medias ('lo de ferreterias')."""
-    import unicodedata
+ORDINALES = {"primera": 1, "primero": 1, "primer": 1, "segunda": 2, "segundo": 2, "tercera": 3, "tercero": 3,
+             "tercer": 3, "cuarta": 4, "cuarto": 4, "quinta": 5, "quinto": 5, "sexta": 6, "sexto": 6,
+             "septima": 7, "septimo": 7, "setima": 7, "setimo": 7, "octava": 8, "octavo": 8, "novena": 9, "noveno": 9}
+_RELLENO_NUMERO = {"la", "el", "lo", "de", "del", "numero", "num", "nro", "no", "n", "palanca", "opcion"}
 
-    def norm(t):
-        t = unicodedata.normalize("NFD", str(t or "").lower())
-        return " ".join("".join(c for c in t if unicodedata.category(c) != "Mn" and (c.isalnum() or c == " ")).split())
 
-    crudo = str(cual if cual is not None else "").strip()
-    if crudo.isdigit() and 1 <= int(crudo) <= len(palancas):
-        return int(crudo) - 1
-    buscado = norm(crudo)
-    if not buscado:
+def _norm(t) -> str:
+    t = unicodedata.normalize("NFD", str(t if t is not None else "").lower())
+    return " ".join("".join(c if (c.isalnum() or c == " ") else " " for c in t if unicodedata.category(c) != "Mn").split())
+
+
+def _misma_raiz(a: str, b: str) -> bool:
+    """'ferreterias' ~ 'ferretero', 'creditos' ~ 'credito'; 'cana' no es 'canal'."""
+    if a == b or a.rstrip("s") == b.rstrip("s") or a.removesuffix("es") == b.removesuffix("es"):
+        return True
+    comun = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        comun += 1
+    return comun >= 6 or comun == min(len(a), len(b)) >= 5   # o lo dicen a medias: 'ferre'
+
+
+def _numero_de_palanca(buscado: str) -> int | None:
+    """'2', 'la 2', '#2', '2.', 'la segunda', 'palanca numero 3'."""
+    resto = [w for w in buscado.split() if w not in _RELLENO_NUMERO]
+    if len(resto) != 1:
         return None
+    w = resto[0]
+    return int(w) if w.isdigit() else ORDINALES.get(w)
+
+
+def _resolver_palanca(palancas: list[dict], cual) -> tuple[int | None, list[int]]:
+    """(indice, empatadas). Por numero o por nombre, aunque lo digan a medias ('lo de ferreterias').
+
+    Lo que coincide en el nombre pesa mas que lo que coincide en la idea. Si dos palancas empatan
+    no se elige ninguna: vuelve None con las empatadas para preguntar cual.
+    """
+    buscado = _norm(cual)
+    if not buscado:
+        return None, []
+    n = _numero_de_palanca(buscado)
+    if n is not None:
+        return (n - 1, []) if 1 <= n <= len(palancas) else (None, [])
     for k, p in enumerate(palancas):
-        if norm(p["nombre"]) == buscado:
-            return k
+        if _norm(p["nombre"]) == buscado:
+            return k, []
     palabras = [w for w in buscado.split() if len(w) > 3]
-    mejor, puntos = None, 0
-    for k, p in enumerate(palancas):
-        nombre = norm(p["nombre"] + " " + p.get("idea", ""))
-        n = sum(1 for w in palabras if w in nombre or w.rstrip("s") in nombre)
-        if n > puntos:
-            mejor, puntos = k, n
-    return mejor
+    puntos = []
+    for p in palancas:
+        nombre = [w for w in _norm(p["nombre"]).split() if len(w) > 2]
+        idea = [w for w in _norm(p.get("idea", "")).split() if len(w) > 2]
+        en_nombre = sum(1 for w in palabras if any(_misma_raiz(w, x) for x in nombre))
+        en_idea = sum(1 for w in palabras if any(_misma_raiz(w, x) for x in idea))
+        puntos.append(en_nombre * 10 + en_idea)
+    mejor = max(puntos, default=0)
+    if mejor <= 0:
+        return None, []
+    empatadas = [k for k, v in enumerate(puntos) if v == mejor]
+    return (empatadas[0], []) if len(empatadas) == 1 else (None, empatadas)
+
+
+def _buscar_palanca(palancas: list[dict], cual) -> int | None:
+    return _resolver_palanca(palancas, cual)[0]
+
+
+def _palanca_no_encontrada(palancas: list[dict], empatadas: list[int]) -> str:
+    duda = (" (encaja con varias: " + ", ".join(palancas[k]["nombre"] for k in empatadas) + "; di cual)") if empatadas else ""
+    return f"No encuentro esa palanca en el plan{duda}. Estan: " + ", ".join(p["nombre"] for p in palancas) + "."
 
 
 def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict:
@@ -508,20 +572,21 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
     pedido = _texto(datos.get("pedido"), 400)
     k = None
     if cambio != "agregar":
-        k = _buscar_palanca(plan["palancas"], datos.get("palanca"))
+        k, empatadas = _resolver_palanca(plan["palancas"], datos.get("palanca"))
         if k is None:
-            raise PlanInvalido("No encuentro esa palanca en el plan. Estan: "
-                               + ", ".join(p["nombre"] for p in plan["palancas"]) + ".")
+            raise PlanInvalido(_palanca_no_encontrada(plan["palancas"], empatadas))
     if cambio == "quitar":
         if len(plan["palancas"]) <= 1:
             raise PlanInvalido("Es la unica palanca del plan.")
         quitada = plan["palancas"].pop(k)
         plan["ultimo_cambio"] = {"cambio": "quitar", "nombre": quitada["nombre"]}
     else:
-        if cambio == "agregar" and len(plan["palancas"]) >= MAX_PALANCAS + 3:
+        if cambio == "agregar" and len(plan["palancas"]) >= MAX_PALANCAS_PAGINA:
             raise PlanInvalido("El plan ya tiene demasiadas palancas.")
         otras = [p for j, p in enumerate(plan["palancas"]) if j != k]
         libre = max(0.0, plan["falta"] - sum(p["monto"] for p in otras))
+        if libre < 0.5:
+            raise PlanInvalido("El plan ya cubre todo lo que falta: quita o cambia una palanca para hacer espacio.")
         lineas = [f"Meta: RD$ {plan['meta']:,.1f} M mas en 2027. Lo que cubre el plan: RD$ {plan['falta']:,.1f} M.",
                   "Las otras palancas del plan (no las repitas):"]
         lineas += [f"- {p['nombre']}: RD$ {p['monto']:,.1f} M. {p['idea']}" for p in otras]
@@ -531,7 +596,7 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
         else:
             lineas.append("\nHay que AGREGAR una palanca nueva.")
         lineas.append(f"Lo que pide la persona: {pedido or 'proponer otra cosa distinta'}")
-        lineas.append(f"Monto disponible para la palanca: hasta RD$ {max(libre, 1):,.1f} M"
+        lineas.append(f"Monto disponible para la palanca: hasta RD$ {libre:,.1f} M"
                       + (f" (la anterior tenia RD$ {plan['palancas'][k]['monto']:,.1f} M)." if k is not None else "."))
         g = guion(usuario.id)
         if g:
@@ -550,8 +615,11 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
             crudo = json.loads(respuesta.output_text or "")
         except json.JSONDecodeError as error:
             raise PlanInvalido("El modelo no devolvio JSON.") from error
-        nueva = _limpiar_palanca((crudo or {}).get("palanca") if isinstance(crudo, dict) else None, max(libre, 1))
-        if not nueva:
+        nueva = _limpiar_palanca(crudo.get("palanca") if isinstance(crudo, dict) else None, libre)
+        if nueva:
+            # Redondeada, pero sin pasarse de lo libre: el plan nunca suma mas de lo que falta.
+            nueva["monto"] = min(round(nueva["monto"], 1), math.floor(libre * 10) / 10)
+        if not nueva or nueva["monto"] <= 0:
             raise PlanInvalido("La palanca nueva vino vacia.")
         if k is not None:
             plan["ultimo_cambio"] = {"cambio": "cambiar", "antes": plan["palancas"][k]["nombre"], "nombre": nueva["nombre"]}
@@ -586,11 +654,20 @@ def pedir_edicion(usuario_id: str, cambio: str, palanca: str = "", pedido: str =
         return f"El cambio tiene que ser uno de: {', '.join(CAMBIOS_PLAN)}."
     if cambio != "agregar" and not _texto(palanca):
         return "Falta cual palanca (su nombre o numero, como sale en el plan)."
+    palanca = _texto(palanca, 120)
+    plan = ultimo_plan(usuario_id)
+    if cambio != "agregar" and plan:
+        # Se revisa aqui contra el plan que muestra la pagina: si no esta claro, Jarvis pregunta y no sale orden.
+        k, empatadas = _resolver_palanca(plan["palancas"], palanca)
+        if k is None:
+            return _palanca_no_encontrada(plan["palancas"], empatadas)
+        palanca = plan["palancas"][k]["nombre"]
     orden = {"tipo": "presentacion", "orden": True, "accion": "editarplan", "cambio": cambio,
-             "palanca": _texto(palanca, 120), "pedido": _texto(pedido, 400), "esperar_voz": False}
+             "palanca": palanca, "pedido": _texto(pedido, 400), "esperar_voz": False}
     print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
     if cambio == "quitar":
-        texto = "Listo: esa palanca salio del plan y el mapa ya se recalculo. Dilo en una frase."
+        texto = (f"Se esta quitando «{palanca}» del plan y la pantalla recalcula el mapa. "
+                 "Dilo en una frase.")
     else:
         texto = ("Se esta rehaciendo esa parte del plan (tarda unos 15 segundos) y la pantalla la muestra al "
                  "terminar. Di en una frase que estas buscando otra opcion; no inventes la nueva antes de verla.")

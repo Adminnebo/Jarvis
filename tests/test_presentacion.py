@@ -36,6 +36,7 @@ def con_panel(monkeypatch):
     monkeypatch.setattr(supabase_sesion, "revalidar", lambda u: u)
     paneles_jh._activos.clear()
     presentacion._guiones.clear()
+    presentacion._planes.clear()
     return TestClient(app)
 
 
@@ -348,3 +349,70 @@ def test_masterplan_por_voz_con_indicaciones_rehace_el_plan(con_panel):
     sin = presentacion.mover("sb-ana", "masterplan")
     assert "contexto" not in sin.adjuntos[0] and "rehacer" not in sin.adjuntos[0]
     assert "contexto tal cual" in presentacion.instruccion("sb-ana")
+
+
+def test_buscar_palanca_prefiere_el_nombre_y_entiende_numeros():
+    palancas = [{"nombre": "Punta Cana y Este", "idea": "Venderle a ferreterias del Este"},
+                {"nombre": "Canal ferretero", "idea": "Mayoristas."},
+                {"nombre": "Credito selectivo", "idea": "Cupos."}]
+    buscar = presentacion._buscar_palanca
+    assert buscar(palancas, "lo de ferreterias") == 1
+    assert buscar(palancas, "lo de los creditos") == 2
+    assert buscar(palancas, "ferre") == 1 and buscar(palancas, "cana") == 0
+    for dicho, k in (("2", 1), ("la 2", 1), ("#2", 1), ("2.", 1), ("la segunda", 1), ("la tercera", 2),
+                     ("palanca numero 1", 0)):
+        assert buscar(palancas, dicho) == k, dicho
+    assert buscar(palancas, "la novena") is None and buscar(palancas, "marcianos") is None
+    # empate: no elige, y el aviso dice cuales encajan
+    empate = [{"nombre": "Ferreterias del Este", "idea": ""}, {"nombre": "Ferreterias del Cibao", "idea": ""}]
+    k, empatadas = presentacion._resolver_palanca(empate, "lo de ferreterias")
+    assert k is None and empatadas == [0, 1]
+    assert "encaja con varias" in presentacion._palanca_no_encontrada(empate, empatadas)
+
+
+def test_plan_de_la_pagina_aguanta_palancas_agregadas_y_tipos_malos(con_panel):
+    muchas = [{"nombre": f"Palanca {i}", "monto": 10, "idea": "i", "como": "no es lista"} for i in range(11)]
+    r = con_panel.post("/api/presentacion/master-plan/guardar", headers=PANEL, json={
+        "plan": {"meta": 600, "falta": 900, "palancas": muchas, "primeros_90_dias": "abc"}})
+    assert r.status_code == 200, r.text
+    plan = presentacion.ultimo_plan("sb-ana")
+    assert len(plan["palancas"]) == 11 and plan["falta"] == 600      # falta no pasa de la meta
+    assert plan["palancas"][0]["como"] == [] and plan["primeros_90_dias"] == []
+    # «como» con un numero antes rompia con 500
+    r = con_panel.post("/api/presentacion/master-plan/guardar", headers=PANEL, json={
+        "plan": {"meta": 600, "falta": 546, "palancas": [{"nombre": "X", "monto": 5, "como": 7}]}})
+    assert r.status_code == 200, r.text
+    for ruta in ("/api/presentacion/master-plan/guardar", "/api/presentacion/master-plan/editar"):
+        for malo in ({"plan": {"meta": 600, "palancas": "texto"}}, {"plan": [1, 2]}, ["no", "es", "objeto"]):
+            r = con_panel.post(ruta, headers=PANEL, json=malo)
+            assert r.status_code in (400, 422), (ruta, malo, r.text)
+
+
+def test_agregar_sin_espacio_avisa_y_cambiar_no_se_pasa(con_panel, monkeypatch):
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                return _RespuestaFalsa(json.dumps({"palanca": {"nombre": "Nueva", "monto": 9999, "idea": "i"}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    lleno = dict(PLAN_PAGINA, falta=190)          # 110 + 48 + 32 = 190: no queda nada libre
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": lleno, "cambio": "agregar", "pedido": "algo mas"})
+    assert r.status_code == 400 and "ya cubre todo" in r.json()["error"]
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": dict(PLAN_PAGINA, falta=190.34), "cambio": "cambiar", "palanca": "credito"})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert sum(p["monto"] for p in plan["palancas"]) <= 190.34 + 1e-9
+    assert next(p for p in plan["palancas"] if p["nombre"] == "Nueva")["monto"] == 32.3
+
+
+def test_jarvis_revisa_la_palanca_contra_el_ultimo_plan(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    r = presentacion.pedir_edicion("sb-ana", "quitar", "la segunda")
+    assert isinstance(r, herramientas.ConAdjuntos) and r.adjuntos[0]["palanca"] == "Red de ferreterías"
+    assert "se esta quitando" in r.texto.lower()
+    falla = presentacion.pedir_edicion("sb-ana", "cambiar", "marcianos")
+    assert isinstance(falla, str) and "No encuentro esa palanca" in falla and "Punta Cana y Este" in falla
