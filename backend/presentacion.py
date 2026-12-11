@@ -143,6 +143,11 @@ def instruccion(usuario_id: str) -> str:
         "herramienta de inmediato, antes de decir nada, y despues no expliques la pantalla salvo que te lo "
         "pidan: a lo sumo una frase corta. Si te piden que presentes tu, que sigas o que continues, llamala "
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
+        "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
+        "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
+        "preguntan por un mes, un ano, una linea o un numero de lo que se ve, contesta con esa cifra, "
+        "redondeada al hablar, como quien lo esta mirando. Si lo que preguntan no esta en pantalla, usa "
+        "consultar_panel.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
         "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "

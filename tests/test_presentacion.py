@@ -138,3 +138,27 @@ def test_moverse_es_inmediato_y_entiende_punto_y_ventana():
     paneles_jh.activar("u1", "presentacion", "tok")
     assert all(presentacion.mover("u1", a).adjuntos[0]["esperar_voz"] is False
                for a in ("siguiente", "anterior", "portada", "notas", "presentar", "pausar"))
+
+
+def test_ve_todo_lo_que_hay_en_pantalla(con_panel, monkeypatch):
+    vistos = []
+
+    def responder(mensajes, usuario, extra, dispositivo):
+        vistos.append(extra)
+        yield {"tipo": "texto", "dato": "ok"}
+
+    monkeypatch.setattr(cerebro, "responder", responder)
+    pantalla = ("objetivo 01 CRECIMIENTO, pantalla 2 de 6: Ventas: comparar años\n"
+                "Datos de los gráficos en pantalla:\nFacturación de JH por mes (series: 2025, 2026)\n"
+                "- nov: 2025: 231,4 M · 2026: 262,9 M\n" + "x" * 20000)
+    con_panel.post("/api/chat", headers=PANEL, json={"mensaje": "cuanto fue noviembre", "panel": "presentacion",
+                                                     "contexto": "Objetivo 01", "pantalla": pantalla})
+    (extra,) = vistos
+    assert "nov: 2025: 231,4 M · 2026: 262,9 M" in extra and "cifras exactas" in extra
+    assert "x" * 16001 not in extra   # se recorta
+    assert "punto por punto" in presentacion.instruccion("sb-ana")
+
+    vistos.clear()   # fuera de un panel de JH no entra
+    con_panel.post("/api/chat", headers={"Authorization": "Bearer ana.jwt.firma"},
+                   json={"mensaje": "hola", "pantalla": "secreto en pantalla"})
+    assert not vistos or "secreto en pantalla" not in vistos[0]
