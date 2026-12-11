@@ -156,7 +156,10 @@ def instruccion(usuario_id: str) -> str:
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
         "Si quien presenta dice 'mandale el plan a X por WhatsApp' o 'mandalo al correo Y', llama "
         "preparar_envio_master_plan con los nombres o numeros (whatsapp) y los correos tal cual los dijo; di a quien "
-        "va y espera su si. Solo con un si claro llama confirmar_envio_master_plan; si dice que no, no lo mandes.",
+        "va y espera su si. Solo con un si claro llama confirmar_envio_master_plan; si dice que no, no lo mandes. "
+        "Pero si dicen 'manda el master plan al equipo de JH' (o 'al equipo', 'a la gente de JH', 'al grupo X'), "
+        "llama de una enviar_master_plan_a_grupo con el grupo tal cual lo dijeron: ese camino no se confirma, "
+        "no preguntes a quien ni pidas dictado." + _grupos_en_texto(),
         "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
         "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
         "preguntan por un mes, un ano, una linea o un numero de lo que se ve, contesta con esa cifra, "
@@ -193,6 +196,17 @@ def instruccion(usuario_id: str) -> str:
         partes.append("En 'Impacto en la meta' el boton 'Master plan' armo esta propuesta para lo que falta. "
                       "Es una propuesta estimada para conversar, no un compromiso: cuentala asi.\n" + _plan_en_texto(plan))
     return "\n\n".join(partes)
+
+
+def _grupos_en_texto() -> str:
+    from . import grupos_envio
+
+    try:
+        grupos = grupos_envio.listar()
+    except Exception as error:  # noqa: BLE001 - sin la lista Jarvis igual reconoce el grupo al llamar
+        print(f"  AVISO: grupos de envio: {type(error).__name__}")
+        return ""
+    return f" Grupos guardados: {grupos_envio.en_texto(grupos)}." if grupos else ""
 
 
 def _numero(valor) -> int | None:
