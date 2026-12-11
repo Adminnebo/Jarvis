@@ -181,3 +181,59 @@ def test_ajusta_un_supuesto_y_la_pantalla_recalcula():
     paneles_jh.activar("u1", "cobranzas", "tok")
     assert "solo funciona" in herramientas.ejecutar_completo(
         "ajustar_supuesto", json.dumps({"supuesto": "x", "valor": "5"}), "u1")[0]
+
+
+class _RespuestaFalsa:
+    def __init__(self, texto):
+        self.output_text = texto
+        self.usage = None
+
+
+def test_master_plan_reparte_lo_que_falta_sin_pasarse(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({
+                    "titulo": "Cubrir los 546 M",
+                    "resumen": "Tres frentes.",
+                    "palancas": [
+                        {"nombre": "Proyectos y constructoras", "monto": 400, "confianza": "alta", "plazo": "T1 2027",
+                         "area": "Ventas", "con_nebo": False, "idea": "Hay obra.", "como": ["a", "b", "c"]},
+                        {"nombre": "Punta Cana", "monto": "300", "confianza": "media", "como": ["x"]},
+                        {"nombre": "", "monto": 50},
+                        {"nombre": "Nada", "monto": 0},
+                    ],
+                    "primeros_90_dias": ["Uno"],
+                }))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    datos = {"meta": 600, "cierre": 3000, "pct": 20, "falta": 546,
+             "aportes": [{"nombre": "Seguimiento de cotizaciones", "monto": 14, "base": "en vivo"},
+                         {"nombre": "Reactivacion", "monto": 40}]}
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json=datos)
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert [p["nombre"] for p in plan["palancas"]] == ["Proyectos y constructoras", "Punta Cana"]
+    assert round(sum(p["monto"] for p in plan["palancas"])) == 546      # 700 se escala a lo que falta
+    assert plan["palancas"][0]["confianza"] == "baja"                    # «alta» no vale para un plan nuevo
+    assert "RD$ 546.0 M" in pedido["input"] and "Seguimiento de cotizaciones" in pedido["input"]
+    # Jarvis lo conoce despues, para contarlo en la sala
+    assert "Proyectos y constructoras" in presentacion.instruccion("sb-ana")
+
+
+def test_master_plan_solo_desde_el_panel_y_con_meta(con_panel):
+    assert con_panel.post("/api/presentacion/master-plan", json={"meta": 600}).status_code in (401, 403)
+    r = con_panel.post("/api/presentacion/master-plan", headers=PANEL, json={"meta": 0})
+    assert r.status_code == 400
+
+
+def test_volver_y_masterplan_son_acciones_de_la_presentacion(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    for accion in ("volver", "masterplan"):
+        r = presentacion.mover("sb-ana", accion)
+        assert isinstance(r, herramientas.ConAdjuntos), r
+        assert r.adjuntos[0]["accion"] == accion

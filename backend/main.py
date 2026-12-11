@@ -705,6 +705,23 @@ def guion_de_presentacion(peticion_http: Request, datos: dict):
         return JSONResponse(status_code=400, content={"error": str(error)})
 
 
+@app.post("/api/presentacion/master-plan")
+def master_plan_de_presentacion(peticion_http: Request, datos: dict):
+    """«Impacto en la meta» pide aqui el master plan para cubrir lo que falta de la meta.
+
+    Solo desde un panel de JH, con su token. Tarda lo que tarde el modelo (unos segundos).
+    """
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "El master plan solo se pide desde la presentacion del panel."})
+    try:
+        return presentacion.master_plan(peticion_http.state.usuario, datos, peticion_http.state.dispositivo)
+    except presentacion.PlanInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    except Exception as error:  # noqa: BLE001 - el modelo o la red: la pagina ofrece reintentar
+        print(f"[presentacion] master plan fallo: {error!r}")
+        return JSONResponse(status_code=502, content={"error": "No se pudo armar el plan ahora. Intenta otra vez."})
+
+
 @app.get("/api/fuentes/tipos")
 def tipos_de_fuente():
     """Los campos de cada motor. La interfaz dibuja los formularios con esto."""
