@@ -1169,8 +1169,9 @@ def confirmar_accion_panel(usuario: str = "") -> str:
 
 @herramienta(
     "Mueve la presentacion del Plan 2027 de JH cuando te hablan desde ella: ir a un objetivo o pantalla, "
-    "siguiente, anterior, portada, notas, presentar (que avance sola y tu cuentes cada pantalla) o pausar.",
-    accion="ir, siguiente, anterior, portada, notas, presentar o pausar.",
+    "siguiente, anterior, volver (a la pantalla donde estaban antes), portada, notas, presentar (que avance sola "
+    "y tu cuentes cada pantalla), pausar, masterplan (abre o arma el master plan de lo que falta de la meta) u oficina (abre la oficina 3D de JH).",
+    accion="ir, siguiente, anterior, volver, portada, notas, presentar, pausar, masterplan u oficina.",
     objetivo="Solo para ir: numero del objetivo (1 a 5); 'punto 4' es el objetivo 4.",
     pantalla="Solo para ir: numero de la pantalla dentro del objetivo (1 = la primera; 'ventana 2' es la 2). "
              "Vacio: la primera.",
