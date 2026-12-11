@@ -237,3 +237,58 @@ def test_volver_y_masterplan_son_acciones_de_la_presentacion(con_panel):
         r = presentacion.mover("sb-ana", accion)
         assert isinstance(r, herramientas.ConAdjuntos), r
         assert r.adjuntos[0]["accion"] == accion
+
+
+PLAN_PAGINA = {
+    "titulo": "Plan", "resumen": "r", "meta": 600, "falta": 546, "creado": 1797000000,
+    "palancas": [
+        {"nombre": "Punta Cana y Este", "monto": 110, "confianza": "media", "idea": "Tienda nueva."},
+        {"nombre": "Red de ferreterías", "monto": 48, "confianza": "media", "idea": "Mayoristas."},
+        {"nombre": "Crédito selectivo", "monto": 32, "confianza": "baja", "idea": "Cupos."},
+    ],
+}
+
+
+def test_editar_plan_cambia_la_palanca_pedida(con_panel, monkeypatch):
+    pedido = {}
+
+    class _Cliente:
+        class responses:  # noqa: N801
+            @staticmethod
+            def create(**kw):
+                pedido.update(kw)
+                return _RespuestaFalsa(json.dumps({"palanca": {
+                    "nombre": "Licitaciones del Estado", "monto": 9999, "confianza": "alta", "idea": "Compras publicas.",
+                    "como": ["a"]}}))
+
+    monkeypatch.setattr(cerebro, "cliente", lambda: _Cliente)
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "cambiar", "palanca": "lo de ferreterias",
+        "pedido": "no vamos a meter programa para ferreterias, que otra cosa propones"})
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    nombres = [p["nombre"] for p in plan["palancas"]]
+    assert "Red de ferreterías" not in nombres and "Licitaciones del Estado" in nombres
+    nueva = next(p for p in plan["palancas"] if p["nombre"] == "Licitaciones del Estado")
+    assert nueva["monto"] <= 546 - 110 - 32 + 0.1 and nueva["confianza"] == "baja"
+    assert "ferreterias, que otra cosa" in pedido["input"] and "Punta Cana y Este" in pedido["input"]
+    assert plan["ultimo_cambio"]["antes"] == "Red de ferreterías"
+    assert "Licitaciones del Estado" in presentacion.instruccion("sb-ana")
+
+
+def test_quitar_no_llama_al_modelo_y_nombre_desconocido_avisa(con_panel, monkeypatch):
+    monkeypatch.setattr(cerebro, "cliente", lambda: (_ for _ in ()).throw(AssertionError("no")))
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "quitar", "palanca": "2"})
+    assert r.status_code == 200 and len(r.json()["palancas"]) == 2
+    r = con_panel.post("/api/presentacion/master-plan/editar", headers=PANEL, json={
+        "plan": PLAN_PAGINA, "falta": 546, "cambio": "quitar", "palanca": "marcianos"})
+    assert r.status_code == 400 and "Punta Cana" in r.json()["error"]
+
+
+def test_jarvis_pide_la_edicion_a_la_pagina(con_panel):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    r = presentacion.pedir_edicion("sb-ana", "cambiar", "ferreterias", "otra cosa")
+    assert isinstance(r, herramientas.ConAdjuntos) and r.adjuntos[0]["accion"] == "editarplan"
+    assert r.adjuntos[0]["palanca"] == "ferreterias"
+    assert isinstance(presentacion.pedir_edicion("sb-ana", "cambiar", ""), str)

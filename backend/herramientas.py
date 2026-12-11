@@ -1197,6 +1197,20 @@ def ajustar_supuesto(supuesto: str, valor: str, usuario: str = ""):
     return presentacion.ajustar(usuario, supuesto, valor)
 
 
+@herramienta(
+    "Edita el master plan de la presentacion del Plan 2027 (pantalla 'Impacto en la meta'): cambia una palanca "
+    "por otra propuesta, la quita o agrega una nueva. Usala cuando digan 'no, eso no lo vamos a hacer, que "
+    "otra cosa propones', 'quita lo de X', 'cambia X por algo de Y', 'agrega algo de Z'.",
+    cambio="cambiar, quitar o agregar.",
+    palanca="La palanca, por su nombre como sale en el plan (o su numero). Vacio solo para agregar.",
+    pedido="Lo que pidio la persona, con sus palabras (por que no, o que quiere en su lugar).",
+)
+def editar_master_plan(cambio: str, palanca: str = "", pedido: str = "", usuario: str = ""):
+    from . import presentacion
+
+    return presentacion.pedir_edicion(usuario, cambio, palanca, pedido)
+
+
 def _chat(funcion, *args) -> str:
     from . import whatsapp_chats
 
