@@ -849,3 +849,30 @@ def test_el_grupo_no_se_mezcla_con_un_envio_preparado(con_cuentas, monkeypatch):
     herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo de jh"}), "sb-ana")
     # un «si» que llega despues no manda el preparado a mano por encima del grupo
     assert herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")[1] == []
+
+
+def test_la_apertura_entra_al_guion_y_se_puede_ir_a_ella():
+    con = dict(GUION, apertura=[{"titulo": "JH 2027: la arquitectura de la nueva era", "muestra": "titulo"},
+                                {"titulo": "La evidencia", "muestra": "Harvard Business Review 2011: 7 veces"},
+                                {"titulo": "JH hoy", "muestra": "Camila responde en segundos"},
+                                "no es una lamina"])
+    presentacion.guardar("u1", con)
+    g = presentacion.guion("u1")
+    assert [l["titulo"] for l in g["apertura"]] == ["JH 2027: la arquitectura de la nueva era", "La evidencia", "JH hoy"]
+    texto = presentacion.instruccion("u1")
+    assert "Apertura (laminas antes de la portada" in texto and "Harvard Business Review 2011: 7 veces" in texto
+    assert "accion apertura" in texto
+    paneles_jh.activar("u1", "presentacion", "tok")
+    r = presentacion.mover("u1", "apertura", pantalla="2")
+    assert r.adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "apertura", "esperar_voz": False, "pantalla": 2}]
+    assert "La evidencia" in str(r)
+    assert presentacion.mover("u1", "apertura", pantalla="9") == "La apertura tiene 3 laminas."
+    assert presentacion.mover("u1", "apertura").adjuntos[0]["pantalla"] == 1
+
+
+def test_un_guion_sin_apertura_sigue_valiendo():
+    presentacion.guardar("u1", GUION)
+    assert presentacion.guion("u1")["apertura"] == []
+    assert "Apertura (laminas" not in presentacion.instruccion("u1")
+    paneles_jh.activar("u1", "presentacion", "tok")
+    assert presentacion.mover("u1", "apertura") == "Esta presentacion no tiene laminas de apertura."
