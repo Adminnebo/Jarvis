@@ -368,11 +368,13 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     switch (evento.type) {
       // --- Lo que dice el usuario ---
       case "input_audio_buffer.speech_started":
-        avisar("onEstado", "escuchando", "Te escucho...");
+        // El item_id empareja este inicio con su transcripcion (la presentacion lo usa para saber
+        // si algo se dijo despues de un momento dado, p. ej. «cancela» durante una cuenta regresiva).
+        avisar("onEstado", "escuchando", "Te escucho...", evento.item_id);
         break;
 
       case "conversation.item.input_audio_transcription.completed":
-        if (evento.transcript?.trim()) avisar("onUsuario", evento.transcript.trim());
+        if (evento.transcript?.trim()) avisar("onUsuario", evento.transcript.trim(), evento.item_id);
         // La transcripcion se cobra aparte, por duracion, y su uso solo llega
         // aqui. El modelo lo pone el servidor, que es quien lo eligio.
         anotarConsumo(evento.usage, "transcripcion");

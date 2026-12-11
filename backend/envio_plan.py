@@ -12,6 +12,11 @@ prepara (resuelve los nombres contra la agenda del WhatsApp de la persona) y lee
 va; con el si, confirmar le pasa a la pagina la orden «enviarplan» y la pagina hace el
 envio (tiene el HTML) y muestra el resultado.
 
+Nada sale de una (desde el 11-dic-2026, despues de que un «manda el master plan al equipo de
+Nebo» salio al Equipo de JH): Jarvis dice en voz alta a quien va y la pagina cuenta 10 segundos
+con un boton Cancelar antes de mandarlo. «Cancela», «para», «no», «espera»... en ese tiempo
+llaman cancelar_envio_master_plan (orden «cancelarenvio»).
+
 Cada PDF, cada documento por WhatsApp y cada correo se anotan en el consumo (consumo.py,
 modos pdf, whatsapp y correo) a nombre de la persona y del aparato «panel-presentacion».
 """
@@ -33,6 +38,9 @@ MAX_DESTINOS = 10
 MAX_CONTACTOS = 12
 MAX_MENSAJE = 1000
 VIGENCIA_PENDIENTE = 10 * 60
+CUENTA_SEGUNDOS = 10          # lo que cuenta la pagina antes de mandar (proyeccion.html, CUENTA_ENVIO)
+VENTANA_CANCELAR = 5 * 60     # hasta cuando un «cancela» se refiere a la ultima orden de envio
+MAX_NOMBRES_DICHOS = 4        # con mas destinatarios Jarvis dice los primeros y «y N mas»
 ASUNTO = "Master plan JH 2027"
 PIE_POR_DEFECTO = "Master plan de JH para 2027 (propuesta para conversar)."
 ARCHIVO_POR_DEFECTO = "Master plan JH 2027"
@@ -40,6 +48,7 @@ PREFIJOS_RD = ("809", "829", "849")
 CORREO = re.compile(r"^[^@\s<>,;:\"'()\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 
 _pendientes: dict[str, tuple[dict, float]] = {}
+_en_marcha: dict[str, tuple[str, float]] = {}     # usuario -> (a quien, cuando salio la orden de enviar)
 _candado = threading.Lock()
 
 
@@ -429,20 +438,94 @@ def confirmar(usuario_id: str):
     orden = {"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
              "whatsapp": pendiente["whatsapp"], "correos": pendiente["correos"], "mensaje": pendiente["mensaje"]}
     print(f"[presentacion] {usuario_id} {json.dumps({k: v for k, v in orden.items() if k != 'mensaje'}, ensure_ascii=False)}")
-    return ConAdjuntos("La pagina esta armando el PDF del master plan y mandandolo; el resultado sale en pantalla. "
-                       "Dilo en una sola frase corta.", [orden])
+    _marcar_en_marcha(usuario_id, "lo preparado")
+    frase = f"Va. Sale en {CUENTA_SEGUNDOS} segundos; si quieres pararlo, di cancela."
+    return ConAdjuntos(f"Todavia NO salio: en la pantalla corre una cuenta de {CUENTA_SEGUNDOS} segundos con un boton "
+                       f"Cancelar y al llegar a cero la pagina arma el PDF y lo manda. Di ahora, tal cual y sin agregar "
+                       f"nada: «{frase}» " + _SI_CANCELAN, [orden])
+
+
+# --------------------------------------------------------------------------
+# A quien va, en voz alta, y la cuenta regresiva
+# --------------------------------------------------------------------------
+
+_SI_CANCELAN = ("Si mientras corre la cuenta dicen «cancela», «para», «no», «espera», «no lo mandes» o «detente», "
+                "llama de inmediato cancelar_envio_master_plan.")
+
+
+def _nombre_dicho(destino: str) -> str:
+    """«admin@neboaiconsulting.com» -> «admin»; un WhatsApp, su numero legible."""
+    destino = str(destino or "")
+    if destino.endswith("@s.whatsapp.net"):
+        return telefono_legible(destino.split("@")[0])
+    return destino.split("@")[0] or destino
+
+
+def _lista_dicha(nombres: list[str]) -> str:
+    """«a, b, c y d»; con mas de MAX_NOMBRES_DICHOS, los primeros y «y N mas»."""
+    if len(nombres) > MAX_NOMBRES_DICHOS:
+        primeros = MAX_NOMBRES_DICHOS - 1
+        return ", ".join(nombres[:primeros]) + f" y {len(nombres) - primeros} más"
+    if len(nombres) <= 1:
+        return "".join(nombres)
+    return ", ".join(nombres[:-1]) + " y " + nombres[-1]
+
+
+def _al_grupo(nombre: str) -> str:
+    """«al Equipo de Nebo», pero «al grupo Gerencia»."""
+    from . import grupos_envio
+
+    primera = (grupos_envio.normal(nombre).split() or [""])[0]
+    return f"al {nombre}" if primera in ("equipo", "grupo") else f"al grupo {nombre}"
+
+
+def a_quien(nombre: str, correos: list[str], numeros: list[str]) -> str:
+    """«al Equipo de Nebo: admin, edmond, jorge y lucas»."""
+    return f"{_al_grupo(nombre)}: {_lista_dicha([_nombre_dicho(d) for d in list(correos) + list(numeros)])}"
+
+
+def _marcar_en_marcha(usuario_id: str, quien: str) -> None:
+    with _candado:
+        _en_marcha[usuario_id] = (quien, time.time())
+
+
+def cancelar(usuario_id: str):
+    """«Cancela» durante la cuenta: la pagina para el envio (si todavia no salio) y lo dice en pantalla."""
+    from . import paneles_jh
+    from .herramientas import ConAdjuntos
+
+    actual = paneles_jh.activo(usuario_id)
+    if not actual or actual["panel"] != "presentacion":
+        return "Esto solo funciona cuando te hablan desde la presentacion."
+    with _candado:
+        _pendientes.pop(usuario_id, None)        # un envio preparado a mano tampoco queda para un «si» despues
+        marcha = _en_marcha.pop(usuario_id, None)
+    orden = {"tipo": "presentacion", "orden": True, "accion": "cancelarenvio", "esperar_voz": False}
+    print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
+    # La orden va siempre (el servidor pudo reiniciar y no saber de la cuenta): a la pagina no le hace nada
+    # si no hay envio en marcha.
+    if not marcha or time.time() - marcha[1] > VENTANA_CANCELAR:
+        return ConAdjuntos("No habia ningun envio del master plan en marcha: no hay nada que cancelar. Dilo en una "
+                           "frase corta.", [orden])
+    return ConAdjuntos(f"Se paro el envio del master plan ({marcha[0]}): si la cuenta regresiva seguia, no salio nada y "
+                       "la pantalla lo muestra. Di SOLO «Cancelado, no se mandó nada». Pero si antes ya te habia llegado "
+                       "el resultado de que salio, di en cambio que ya habia salido.", [orden])
 
 
 # --------------------------------------------------------------------------
 # Por voz, a un grupo guardado: directo, sin preparar ni confirmar
 # --------------------------------------------------------------------------
 
-def enviar_a_grupo(usuario_id: str, grupo: str, mensaje: str = ""):
+def enviar_a_grupo(usuario_id: str, grupo: str, lo_que_dijo: str = "", mensaje: str = ""):
     """«Manda el master plan al equipo de JH»: busca el grupo guardado (grupos_envio) y le pasa a la
-    pagina la orden de mandarlo YA, sin el paso de confirmar (asi lo pidio Ed para los grupos). Si la
-    pagina todavia no tiene master plan, lo arma primero con el mismo camino de «masterplan» y despues
-    lo manda. La pagina hace el envio (tiene el HTML) y al terminar le pasa el resultado a Jarvis para
-    que lo diga en una frase."""
+    pagina la orden de mandarlo, sin el paso de preparar y confirmar. No sale de una: Jarvis dice a quien
+    va y la pagina cuenta CUENTA_SEGUNDOS con Cancelar antes de mandar. Si la pagina todavia no tiene
+    master plan, lo arma primero con el mismo camino de «masterplan» y la cuenta empieza cuando esta
+    listo. La pagina hace el envio (tiene el HTML) y al terminar le pasa el resultado a Jarvis para
+    que lo diga en una frase.
+
+    `lo_que_dijo` son las palabras de la persona: si nombran OTRO grupo que el elegido, o no nombran
+    ninguno y hay varios, no se manda nada (el 11-dic «al equipo de Nebo» salio al Equipo de JH)."""
     from . import grupos_envio, paneles_jh, presentacion
     from .herramientas import ConAdjuntos
 
@@ -461,6 +544,17 @@ def enviar_a_grupo(usuario_id: str, grupo: str, mensaje: str = ""):
         return (f"No tengo un grupo «{' '.join(str(grupo or '').split())[:60]}». Tengo: "
                 f"{grupos_envio.en_texto(grupos)}. Dilo en una frase corta. No mandaste nada.")
     nombre, correos, numeros = hallado["nombre"], hallado["correos"], hallado["whatsapp"]
+    dicho = " ".join(str(lo_que_dijo or "").split())[:300]
+    if dicho:
+        nombrados = grupos_envio.nombrados(dicho, grupos)
+        if nombrados and all(g["id"] != hallado["id"] for g in nombrados):
+            otro = nombrados[0]["nombre"]
+            print(f"[presentacion] {usuario_id} grupo rechazado: eligio «{nombre}» pero dijo «{dicho}»")
+            return (f"No mandaste nada: la persona dijo «{dicho}», que es «{otro}», no «{nombre}». Si pidio «{otro}», "
+                    f"vuelve a llamar con ese grupo; si no esta claro, pregunta a cual en una frase corta.")
+        if not nombrados and len(grupos) > 1:
+            return (f"No mandaste nada: en lo que dijo («{dicho}») no nombra ningun grupo y hay varios "
+                    f"({grupos_envio.en_texto(grupos)}). Pregunta a cual en una frase corta.")
     if not correos and not numeros:
         return f"El grupo «{nombre}» esta vacio. Dilo en una frase corta. No mandaste nada."
     if len(correos) + len(numeros) > MAX_DESTINOS:
@@ -477,15 +571,20 @@ def enviar_a_grupo(usuario_id: str, grupo: str, mensaje: str = ""):
     orden = {"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
              "whatsapp": list(numeros), "correos": list(correos), "mensaje": _mensaje(mensaje),
              "grupo": nombre, "generar": True}
-    print(f"[presentacion] {usuario_id} master plan al grupo «{nombre}»: "
+    print(f"[presentacion] {usuario_id} master plan al grupo «{nombre}» (dijo «{dicho}»): "
           f"{json.dumps({k: v for k, v in orden.items() if k != 'mensaje'}, ensure_ascii=False)}")
+    _marcar_en_marcha(usuario_id, f"al grupo «{nombre}»")
     cuenta = grupos_envio.cuantos(hallado)
     if presentacion.ultimo_plan(usuario_id):
-        texto = (f"Ya se esta mandando el master plan en PDF al grupo «{nombre}» ({cuenta}). Di SOLO una frase "
-                 f"muy corta, como «Va, se lo mando al {nombre}». No digas a quien ni leas correos. Cuando "
-                 "termine te llega el resultado y ahi lo dices.")
+        frase = f"Lo mando {a_quien(nombre, correos, numeros)}. Tienes {CUENTA_SEGUNDOS} segundos para cancelar."
+        texto = (f"Todavia NO salio: en la pantalla corre una cuenta de {CUENTA_SEGUNDOS} segundos con un boton "
+                 f"Cancelar y al llegar a cero se manda al grupo «{nombre}» ({cuenta}). Di ahora, tal cual y sin "
+                 f"agregar nada: «{frase}» " + _SI_CANCELAN + " Cuando salga te llega el resultado y ahi lo dices.")
     else:
-        texto = (f"Todavia no habia master plan: se esta armando (como medio minuto) y en cuanto este se manda "
-                 f"solo al grupo «{nombre}» ({cuenta}). Di SOLO una frase muy corta, como «Lo armo y se lo mando "
-                 f"al {nombre}». No inventes el plan. Cuando termine te llega el resultado y ahi lo dices.")
+        frase = (f"Primero armo el plan. Después lo mando {a_quien(nombre, correos, numeros)}, con "
+                 f"{CUENTA_SEGUNDOS} segundos para cancelar.")
+        texto = (f"Todavia no habia master plan: se esta armando (como medio minuto) y, cuando este, la pantalla "
+                 f"cuenta {CUENTA_SEGUNDOS} segundos con un boton Cancelar antes de mandarlo al grupo «{nombre}» "
+                 f"({cuenta}). Di ahora, tal cual y sin agregar nada: «{frase}» No inventes el plan. "
+                 + _SI_CANCELAN + " Sirve tambien mientras se arma. Cuando salga te llega el resultado y ahi lo dices.")
     return ConAdjuntos(texto, [orden])

@@ -8,8 +8,10 @@ presenta desde el panel de JH: Lucas y Ed ven y editan los mismos.
 «Equipo de JH» llega sembrado por basedatos (_SIEMBRAS) la primera vez que se abre la base:
 despues se edita en pantalla como cualquier otro, y si alguien lo borra no vuelve.
 
-Por voz, enviar_master_plan_a_grupo manda directo, sin preparar ni confirmar (lo pidio Ed):
-el nombre del grupo se reconoce suelto («al equipo», «a la gente de JH», «el equipo jota hache»).
+Por voz, enviar_master_plan_a_grupo manda sin preparar ni confirmar, pero no de una: Jarvis dice
+a quien va y la pagina cuenta 10 segundos con Cancelar (envio_plan). El nombre del grupo se
+reconoce suelto («al equipo», «a la gente de JH», «el equipo jota hache») y, con `nombrados`, se
+comprueba contra lo que la persona dijo de verdad.
 """
 
 import json
@@ -136,7 +138,7 @@ def normal(texto) -> str:
     t = unicodedata.normalize("NFD", str(texto or "").lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
     t = " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
-    t = re.sub(r"\bjota\s*h?ache\b", "jh", t)
+    t = re.sub(r"\bjota\s*h?ache\b|\bjotache\b", "jh", t)
     t = re.sub(r"\bj\s+h\b", "jh", t)
     return t
 
@@ -188,6 +190,27 @@ def buscar(texto: str, grupos: list[dict] | None = None) -> tuple[dict | None, l
     if len(empatados) == 1:
         return empatados[0], []
     return None, empatados
+
+
+def _suena_igual(a: str, b: str) -> bool:
+    """Como _igual, y para palabras de 4 letras o mas, como suenan («Nevo» es «Nebo»)."""
+    from . import parecidos
+
+    return _igual(a, b) or (min(len(a), len(b)) >= 4 and parecidos.fonetico(a) == parecidos.fonetico(b))
+
+
+def nombrados(texto: str, grupos: list[dict] | None = None) -> list[dict]:
+    """Los grupos que nombra una frase entera («manda el master plan al equipo de Nebo» -> Equipo de Nebo):
+    los que tienen todas sus palabras propias en ella. Un grupo sin palabras propias («Equipo») cuenta
+    con su nombre entero. Sirve para comprobar que el grupo que eligio Jarvis es el que se dijo."""
+    grupos = listar() if grupos is None else grupos
+    dichas = set(_palabras(texto))
+    salida = []
+    for g in grupos:
+        suyas = _propias(_palabras(g["nombre"])) or set(_palabras(g["nombre"]))
+        if suyas and all(any(_suena_igual(p, d) for d in dichas) for p in suyas):
+            salida.append(g)
+    return salida
 
 
 def en_texto(grupos: list[dict]) -> str:

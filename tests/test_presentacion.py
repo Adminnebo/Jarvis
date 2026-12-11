@@ -689,7 +689,9 @@ def test_por_voz_prepara_y_confirma_con_la_orden(con_cuentas, monkeypatch):
     assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
                          "whatsapp": ["18095551234@s.whatsapp.net", "18295550000@s.whatsapp.net"],
                          "correos": ["gerencia@jh.com"], "mensaje": "Para revisarlo"}]
-    assert "frase" in texto
+    # no sale de una: la pagina cuenta 10 s y Jarvis dice que se puede cancelar
+    assert "NO salio" in texto and "10 segundos" in texto and "cancelar_envio_master_plan" in texto
+    assert "«Va. Sale en 10 segundos; si quieres pararlo, di cancela.»" in texto
     # un «si» repetido no manda dos veces
     otra, nada = herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")
     assert nada == [] and "No hay un envio" in otra
@@ -809,15 +811,23 @@ def test_con_varios_grupos_pregunta_o_elige_el_que_es(con_panel):
     assert grupos_envio.buscar("a los de ventas") == (None, [])
 
 
-def test_por_voz_manda_al_grupo_de_una_sin_confirmar(con_cuentas):
+def _al_grupo(grupo, dicho=None, **mas):
+    return herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps(
+        {"grupo": grupo, "lo_que_dijo": f"manda el master plan a {grupo}" if dicho is None else dicho, **mas}), "sb-ana")
+
+
+def test_por_voz_manda_al_grupo_sin_confirmar_pero_con_cuenta(con_cuentas):
     cliente, vistos = con_cuentas
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
     presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo",
-                                                     json.dumps({"grupo": "la gente de JH"}), "sb-ana")
+    texto, adjuntos = _al_grupo("la gente de JH")
     assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
                          "whatsapp": [], "correos": EQUIPO_JH, "mensaje": "", "grupo": "Equipo de JH", "generar": True}]
-    assert "Equipo de JH" in texto and "6 correos" in texto and "frase" in texto
+    assert "Equipo de JH" in texto and "6 correos" in texto and "NO salio" in texto
+    # Jarvis dice a quien va, tal cual: mas de 4, los primeros y «y N mas»
+    assert ("«Lo mando al Equipo de JH: carlosjhelectroalambres, lmarte, eherrera y 3 más. "
+            "Tienes 10 segundos para cancelar.»") in texto
+    assert "tal cual" in texto and "cancelar_envio_master_plan" in texto
     # el servidor no manda nada: lo hace la pagina, con el HTML, por el endpoint de siempre
     assert not vistos["correo"] and not vistos["pdf"]
     r = cliente.post("/api/presentacion/master-plan/enviar", headers=PANEL, json={
@@ -826,38 +836,117 @@ def test_por_voz_manda_al_grupo_de_una_sin_confirmar(con_cuentas):
     assert len([x for x in consumo.todos() if x["modo"] == "correo"]) == 6
     # la herramienta esta en el catalogo, dice que no confirma, y Jarvis sabe de los grupos
     (esquema,) = [e for e in herramientas.esquemas() if e["name"] == "enviar_master_plan_a_grupo"]
-    assert "NO pide confirmacion" in esquema["description"] and esquema["parameters"]["required"] == ["grupo"]
+    assert "10 segundos" in esquema["description"] and "nunca adivines" in esquema["description"]
+    assert esquema["parameters"]["required"] == ["grupo", "lo_que_dijo"]
+    (cancelar,) = [e for e in herramientas.esquemas() if e["name"] == "cancelar_envio_master_plan"]
+    assert "'cancela', 'para', 'no', 'espera', 'no lo mandes', 'detente'" in cancelar["description"]
     instruccion = presentacion.instruccion("sb-ana")
     assert "enviar_master_plan_a_grupo" in instruccion and "Equipo de JH (6 correos)" in instruccion
+    assert "lo_que_dijo" in instruccion and "cancelar_envio_master_plan" in instruccion and "pregunta a cual" in instruccion
+
+
+def test_el_equipo_de_nebo_se_dice_entero(con_cuentas):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    texto, adjuntos = _al_grupo("equipo de Nebo", "Jarvis, manda el master plan al equipo de Nebo")
+    assert adjuntos[0]["grupo"] == "Equipo de Nebo" and adjuntos[0]["correos"] == EQUIPO_NEBO
+    assert "«Lo mando al Equipo de Nebo: admin, edmond, jorge y lucas. Tienes 10 segundos para cancelar.»" in texto
+    # un grupo cuyo nombre no empieza por «equipo»: «al grupo Gerencia»; con un WhatsApp, su numero
+    grupos_envio.guardar({"nombre": "Gerencia", "correos": ["ana.perez@jh.com"], "whatsapp": ["8095551234"]})
+    texto, adjuntos = _al_grupo("gerencia", "mandaselo a gerencia")
+    assert "«Lo mando al grupo Gerencia: ana.perez y +1 809 555 1234. Tienes 10 segundos para cancelar.»" in texto
+
+
+def test_el_incidente_dijo_nebo_y_eligio_jh_no_sale(con_cuentas):
+    """11-dic: «manda el master plan al equipo de Nebo» salio al Equipo de JH."""
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    texto, adjuntos = _al_grupo("Equipo de JH", "manda el master plan al equipo de Nebo")
+    assert adjuntos == [] and "No mandaste nada" in texto and "«Equipo de Nebo», no «Equipo de JH»" in texto
+    # al reves tambien
+    texto, adjuntos = _al_grupo("equipo de Nebo", "mandale el plan a la gente de jota hache")
+    assert adjuntos == [] and "«Equipo de JH», no «Equipo de Nebo»" in texto
+    # sin nombrar ninguno, con dos grupos: pregunta
+    texto, adjuntos = _al_grupo("Equipo de JH", "mandalo al equipo")
+    assert adjuntos == [] and "no nombra ningun grupo" in texto and "Pregunta a cual" in texto
+    # como lo oye el reconocimiento de voz («Nevo»), vale
+    texto, adjuntos = _al_grupo("equipo de Nebo", "manda el master plan al equipo de Nevo")
+    assert adjuntos and adjuntos[0]["grupo"] == "Equipo de Nebo"
+    # nombra los dos: vale el elegido (la cuenta y la frase dejan corregir)
+    texto, adjuntos = _al_grupo("equipo de Nebo", "al equipo de Nebo, no al de JH")
+    assert adjuntos and adjuntos[0]["grupo"] == "Equipo de Nebo"
+    # con un solo grupo guardado, «al equipo» es ese
+    grupos_envio.borrar("equipo-de-jh")
+    texto, adjuntos = _al_grupo("equipo", "mandalo al equipo")
+    assert adjuntos and adjuntos[0]["grupo"] == "Equipo de Nebo"
+    # sin lo_que_dijo no corre (es obligatorio): no sale nada
+    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    assert adjuntos == [] and texto.startswith("Error")
+
+
+@pytest.mark.parametrize("dicho,esperados", [
+    ("Jarvis, manda el master plan al equipo de Nebo", {"Equipo de Nebo"}),
+    ("mandaselo a la gente de J.H.", {"Equipo de JH"}),
+    ("al equipo jotache", {"Equipo de JH"}),
+    ("manda el plan al equipo de Nevo", {"Equipo de Nebo"}),
+    ("mandalo al equipo", set()),
+    ("y manda el plan", set()),                       # «y» no es «jh»
+    ("a los de JH y a los de Nebo", {"Equipo de JH", "Equipo de Nebo"}),
+])
+def test_grupos_nombrados_en_una_frase(con_panel, dicho, esperados):
+    assert {g["nombre"] for g in grupos_envio.nombrados(dicho)} == esperados
+
+
+def test_cancelar_el_envio_por_voz(con_cuentas):
+    paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
+    presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
+    _al_grupo("equipo de Nebo")
+    texto, adjuntos = herramientas.ejecutar_completo("cancelar_envio_master_plan", "{}", "sb-ana")
+    assert adjuntos == [{"tipo": "presentacion", "orden": True, "accion": "cancelarenvio", "esperar_voz": False}]
+    assert "«Cancelado, no se mandó nada»" in texto and "Equipo de Nebo" in texto
+    # otra vez: ya no habia nada en marcha, pero la orden va igual (la pagina no hace nada si no hay cuenta)
+    texto, adjuntos = herramientas.ejecutar_completo("cancelar_envio_master_plan", "{}", "sb-ana")
+    assert adjuntos[0]["accion"] == "cancelarenvio" and "No habia ningun envio" in texto
+    # despues de confirmar uno preparado, tambien se cancela
+    herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"correos": "otro@jh.com"}), "sb-ana")
+    herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")
+    assert "Cancelado" in herramientas.ejecutar("cancelar_envio_master_plan", "{}", "sb-ana")
+    # un «no» a un envio preparado (sin confirmar) lo borra: un «si» despues no lo manda
+    herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"correos": "otro@jh.com"}), "sb-ana")
+    herramientas.ejecutar("cancelar_envio_master_plan", "{}", "sb-ana")
+    assert herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")[1] == []
+    # fuera de la presentacion, nada
+    paneles_jh.activar("sb-ana", "cobranzas", "tok")
+    assert "solo funciona" in herramientas.ejecutar("cancelar_envio_master_plan", "{}", "sb-ana")
 
 
 def test_por_voz_sin_plan_lo_arma_primero_y_sin_grupo_lo_dice(con_cuentas):
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo",
-                                                     json.dumps({"grupo": "equipo de JH", "mensaje": "Lo de hoy"}), "sb-ana")
+    texto, adjuntos = _al_grupo("equipo de JH", mensaje="Lo de hoy")
     assert adjuntos[0]["generar"] is True and adjuntos[0]["mensaje"] == "Lo de hoy"
     assert "se esta armando" in texto and "No inventes" in texto
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo",
-                                                     json.dumps({"grupo": "los de ventas"}), "sb-ana")
+    assert ("«Primero armo el plan. Después lo mando al Equipo de JH: carlosjhelectroalambres, lmarte, eherrera "
+            "y 3 más, con 10 segundos para cancelar.»") in texto and "mientras se arma" in texto
+    texto, adjuntos = _al_grupo("los de ventas", "")
     assert adjuntos == [] and "No tengo un grupo «los de ventas»" in texto and "Equipo de JH (6 correos)" in texto
     grupos_envio.guardar({"id": "equipo-de-jh", "nombre": "Equipo de JH", "correos": []})
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo de JH"}), "sb-ana")
+    texto, adjuntos = _al_grupo("equipo de JH")
     assert adjuntos == [] and "vacio" in texto
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    texto, adjuntos = _al_grupo("equipo", "")
     assert adjuntos == [] and "¿A cual grupo" in texto and "No mandaste nada" in texto
     grupos_envio.borrar("equipo-de-jh")
     grupos_envio.borrar("equipo-de-nebo")
-    texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    texto, adjuntos = _al_grupo("equipo")
     assert adjuntos == [] and "No hay grupos" in texto
     # fuera de la presentacion, nada
     paneles_jh.activar("sb-ana", "cobranzas", "tok")
-    assert "solo funciona" in herramientas.ejecutar("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo"}), "sb-ana")
+    assert "solo funciona" in _al_grupo("equipo")[0]
 
 
 def test_por_voz_al_grupo_sin_gmail_no_sale_nada(con_panel):
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
     for grupo in ("equipo de JH", "equipo de Nebo"):
-        texto, adjuntos = herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": grupo}), "sb-ana")
+        texto, adjuntos = _al_grupo(grupo)
         assert adjuntos == [] and "Gmail" in texto
 
 
@@ -865,7 +954,7 @@ def test_el_grupo_no_se_mezcla_con_un_envio_preparado(con_cuentas, monkeypatch):
     paneles_jh.activar("sb-ana", "presentacion", "ana.jwt.firma")
     presentacion.guardar_plan("sb-ana", {"plan": PLAN_PAGINA})
     herramientas.ejecutar("preparar_envio_master_plan", json.dumps({"correos": "otro@jh.com"}), "sb-ana")
-    herramientas.ejecutar_completo("enviar_master_plan_a_grupo", json.dumps({"grupo": "equipo de jh"}), "sb-ana")
+    _al_grupo("equipo de jh")
     # un «si» que llega despues no manda el preparado a mano por encima del grupo
     assert herramientas.ejecutar_completo("confirmar_envio_master_plan", "{}", "sb-ana")[1] == []
 

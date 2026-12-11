@@ -226,9 +226,14 @@ def instruccion(usuario_id: str) -> str:
         "Si quien presenta dice 'mandale el plan a X por WhatsApp' o 'mandalo al correo Y', llama "
         "preparar_envio_master_plan con los nombres o numeros (whatsapp) y los correos tal cual los dijo; di a quien "
         "va y espera su si. Solo con un si claro llama confirmar_envio_master_plan; si dice que no, no lo mandes. "
-        "Pero si dicen 'manda el master plan al equipo de JH' (o 'al equipo', 'a la gente de JH', 'al grupo X'), "
-        "llama de una enviar_master_plan_a_grupo con el grupo tal cual lo dijeron: ese camino no se confirma, "
-        "no preguntes a quien ni pidas dictado." + _grupos_en_texto(),
+        "Pero si dicen 'manda el master plan al equipo de JH' o 'al equipo de Nebo' (o 'a la gente de JH', 'al "
+        "grupo X'), llama enviar_master_plan_a_grupo con el grupo que nombraron, tal cual, y en lo_que_dijo sus "
+        "palabras literales: no pidas dictado. Nunca adivines el grupo ni cambies uno por otro: si no nombraron "
+        "uno claro, pregunta a cual. Nada sale de una: la herramienta te da la frase que dices tal cual (a quien "
+        "va y que hay 10 segundos para cancelar) y la pantalla cuenta 10 segundos con un boton Cancelar. Si en "
+        "ese tiempo, o mientras se arma el plan para mandarlo, dicen 'cancela', 'para', 'no', 'espera', 'no lo "
+        "mandes' o 'detente', llama de inmediato cancelar_envio_master_plan (mientras corre esa cuenta, 'para' o 'espera' es "
+        "cancelar el envio, no pausar la presentacion)." + _grupos_en_texto(),
         "Ves todo lo que hay en la pantalla: el texto, cada grafico punto por punto (lo mismo que sale al "
         "pasar el mouse: montos, variaciones, comparaciones entre anos) y los supuestos editables. Si te "
         "preguntan por un mes, un ano, una linea o un numero de lo que se ve, contesta con esa cifra, "
