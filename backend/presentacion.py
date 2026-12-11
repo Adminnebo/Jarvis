@@ -164,6 +164,17 @@ def instruccion(usuario_id: str) -> str:
         "dias'), llama ajustar_supuesto de inmediato con su nombre y el numero; la pantalla se recalcula sola. "
         "Despues di en una o dos frases como cambio el resultado, con la cifra nueva. Si no queda claro cual "
         "numero, pregunta cual.",
+        "En el mapa del master plan cada palanca es de Nebo (arriba) o de JH (abajo). Si piden pasar una o "
+        "varias ('pasa lo de Punta Cana a JH', 'que Nebo se encargue de proyectos'), llama "
+        "mover_palanca_master_plan con las palancas y a quien, una vez por cada direccion. Si preguntan como los "
+        "repartirias ('como los repartirias?', 'sugiere como repartir'), propon un reparto segun el plan: a Nebo "
+        "lo que sus herramientas pueden empujar (agentes de IA en WhatsApp y la web, seguimiento de "
+        "cotizaciones, reactivacion, agentes de preventa, agentes de venta especializados como el de solar, "
+        "automatizacion de marketing, datos y tableros); a JH lo que depende de su gente, sus tiendas, el "
+        "credito, las compras, la logistica y la presencia en la calle. Cada una en una frase corta, con su "
+        "monto, y al final como quedarian los totales de Nebo y de JH en % de la meta. No muevas nada hasta "
+        "que quien presenta diga que si; entonces llama mover_palanca_master_plan, una vez por cada direccion. "
+        "Es una sugerencia para conversar: sin prometer nada y sin alarmar.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve, lo que "
         "ya hace por JH y hacia donde va en 2027. No llames herramientas en ese momento: la presentacion avanza "
         "sola cuando terminas. Si te interrumpen con una pregunta, contesta corto; para lo que no sepas usa "
@@ -642,6 +653,75 @@ def guardar_plan(usuario_id: str, datos) -> None:
         _planes[usuario_id] = (plan, time.time())
 
 
+def _dueno(valor) -> str | None:
+    t = _norm(valor).replace(" ", "")
+    return "nebo" if "nebo" in t else "jh" if "jh" in t else None
+
+
+def separar_palancas(usuario_id: str, texto: str) -> list[str]:
+    """'Punta Cana, proyectos y la 3' -> ['punta cana', 'proyectos', 'la 3']. Separa por comas y por «y»/«e»,
+    salvo cuando es parte del nombre de una palanca del plan ('Punta Cana y Este', 'Contratistas e industria')."""
+    import re
+
+    plan = ultimo_plan(usuario_id)
+    con_y = [(k, _norm(p["nombre"])) for k, p in enumerate(plan["palancas"] if plan else [])
+             if re.search(r"\s(?:y|e)\s", _norm(p["nombre"]))]
+    partes = []
+    for trozo in str(texto or "").split(","):
+        t = _norm(trozo)
+        for k, nombre in sorted(con_y, key=lambda x: -len(x[1])):
+            t = re.sub(rf"\b{re.escape(nombre)}\b", f"palanca {k + 1}", t)   # el nombre entero cuenta como su numero
+        partes += [x.strip() for x in re.split(r"\s+(?:y|e)\s+", t) if x.strip()]
+    return partes
+
+
+def pedir_movimiento(usuario_id: str, movimientos) -> ConAdjuntos | str:
+    """Jarvis pasa palancas de Nebo a JH o al reves: movimientos = [(palanca, 'nebo'|'jh'), ...]. Se revisan
+    contra el ultimo plan; la pagina las mueve sin llamar al modelo (todas juntas se deshacen de una vez)."""
+    from . import paneles_jh
+
+    actual = paneles_jh.activo(usuario_id)
+    if not actual or actual["panel"] != "presentacion":
+        return "Esto solo funciona cuando te hablan desde la presentacion."
+    plan = ultimo_plan(usuario_id)
+    if not plan:
+        return "Todavia no hay un master plan en pantalla: primero hay que armarlo."
+    movimientos = list(movimientos or [])
+    if not movimientos:
+        return "Falta cual palanca pasar y a quien (Nebo o JH)."
+    pedidos, no_estan, dudas = {}, [], []
+    for palanca, a in movimientos:
+        destino = _dueno(a)
+        if not destino:
+            return f"«{a}» no es Nebo ni JH: di a cual de los dos pasa."
+        k, empatadas = _resolver_palanca(plan["palancas"], palanca)
+        if k is None:
+            no_estan.append(_texto(palanca, 120) or "(vacio)")
+            dudas += [j for j in empatadas if j not in dudas]
+        else:
+            pedidos[k] = destino            # si repiten una, vale la ultima
+    if no_estan:
+        duda = (" (encaja con varias: " + ", ".join(plan["palancas"][j]["nombre"] for j in dudas) + "; di cual)") if dudas else ""
+        return (f"No encuentro en el plan: {', '.join('«' + x + '»' for x in no_estan)}{duda}. No movi nada. Estan: "
+                + ", ".join(f"{k}. {p['nombre']} ({DUENOS['nebo' if p['con_nebo'] else 'jh']})"
+                            for k, p in enumerate(plan["palancas"], start=1)) + ".")
+    orden = {"tipo": "presentacion", "orden": True, "accion": "moverplan", "esperar_voz": False,
+             "movimientos": [{"palanca": plan["palancas"][k]["nombre"], "a": a} for k, a in pedidos.items()]}
+    nuevo = json.loads(json.dumps(plan))
+    for k, a in pedidos.items():
+        nuevo["palancas"][k]["con_nebo"] = a == "nebo"
+    ya = [plan["palancas"][k]["nombre"] for k, a in pedidos.items() if plan["palancas"][k]["con_nebo"] == (a == "nebo")]
+    with _candado:
+        _planes[usuario_id] = (nuevo, time.time())   # la proxima respuesta ya cuenta el reparto nuevo
+    print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
+    por_dueno = {d: [m["palanca"] for m in orden["movimientos"] if m["a"] == d] for d in DUENOS}
+    hecho = "; ".join(f"{', '.join('«' + n + '»' for n in ns)} a {DUENOS[d]}" for d, ns in por_dueno.items() if ns)
+    texto = (f"Listo, en pantalla: {hecho}" + (f" ({', '.join('«' + n + '»' for n in ya)} ya estaba ahi)" if ya else "")
+             + f". El reparto queda asi: {_totales_en_texto(nuevo)} Dilo en una o dos frases, con los totales "
+             "redondeados, sin prometer nada.")
+    return ConAdjuntos(texto, [orden])
+
+
 def pedir_edicion(usuario_id: str, cambio: str, palanca: str = "", pedido: str = "") -> ConAdjuntos | str:
     """Jarvis cambia, quita o agrega una palanca: la pagina tiene el plan y hace el pedido."""
     from . import paneles_jh
@@ -682,13 +762,42 @@ def ultimo_plan(usuario_id: str) -> dict | None:
     return dato[0]
 
 
+DUENOS = {"nebo": "Nebo", "jh": "JH"}
+
+
+def _totales_por_dueno(p: dict) -> dict:
+    """Lo que suma cada grupo del mapa: Nebo (seguimiento y reactivacion, que ya estan en marcha, mas sus
+    palancas), JH (sus palancas) y lo sin cubrir. En RD$ M y en % de la meta."""
+    meta = _monto(p.get("meta"))
+    falta = min(_monto(p.get("falta")), meta) if meta else _monto(p.get("falta"))
+    palancas = p.get("palancas") or []
+    en_marcha = max(0.0, meta - falta)
+    nebo = en_marcha + sum(x["monto"] for x in palancas if x.get("con_nebo"))
+    jh = sum(x["monto"] for x in palancas if not x.get("con_nebo"))
+    sin = max(0.0, falta - sum(x["monto"] for x in palancas))
+    pc = (lambda v: v / meta * 100) if meta else (lambda v: 0.0)
+    return {"meta": meta, "en_marcha": en_marcha, "nebo": nebo, "jh": jh, "sin_cubrir": sin,
+            "nebo_pc": pc(nebo), "jh_pc": pc(jh), "sin_cubrir_pc": pc(sin)}
+
+
+def _totales_en_texto(p: dict) -> str:
+    t = _totales_por_dueno(p)
+    if not t["meta"]:
+        return f"Nebo: unos RD$ {t['nebo']:,.1f} M; JH: unos RD$ {t['jh']:,.1f} M."
+    return (f"Nebo: unos RD$ {t['nebo']:,.1f} M ({t['nebo_pc']:.1f} % de la meta, con RD$ {t['en_marcha']:,.1f} M "
+            f"de seguimiento y reactivacion que ya estan en marcha); JH: unos RD$ {t['jh']:,.1f} M ({t['jh_pc']:.1f} %); "
+            f"sin cubrir: RD$ {t['sin_cubrir']:,.1f} M ({t['sin_cubrir_pc']:.1f} %).")
+
+
 def _plan_en_texto(p: dict) -> str:
     lineas = [f"Master plan generado: {p['titulo']}. {p['resumen']}"]
     if p.get("contexto"):
         lineas.append(f"Se armo con estas indicaciones de quien presenta: {p['contexto']}")
-    for x in p["palancas"]:
-        lineas.append(f"- {x['nombre']}: unos RD$ {x['monto']:,.1f} M ({x['plazo']}, {x['area']}"
-                      + (", con las herramientas de Nebo" if x["con_nebo"] else "") + f"). {x['idea']}")
+    lineas.append("Palancas (numeradas como en pantalla; entre parentesis de quien es: Nebo arriba en el mapa, JH abajo):")
+    for k, x in enumerate(p["palancas"], start=1):
+        lineas.append(f"{k}. {x['nombre']} ({DUENOS['nebo' if x['con_nebo'] else 'jh']}): unos RD$ {x['monto']:,.1f} M "
+                      f"({x['plazo']}, {x['area']}). {x['idea']}")
+    lineas.append("Reparto por dueno de la meta: " + _totales_en_texto(p))
     if p["primeros_90_dias"]:
         lineas.append("Primeros 90 dias: " + " / ".join(p["primeros_90_dias"]))
     return "\n".join(lineas)
