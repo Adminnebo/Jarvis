@@ -414,6 +414,25 @@ _ESQUEMA = """
         usuario_id TEXT PRIMARY KEY,
         grabar_siempre INTEGER NOT NULL DEFAULT 0
     );
+
+    -- Grupos para mandar el master plan de la presentacion de una vez (grupos_envio.py).
+    -- correos y whatsapp son listas JSON. Los comparte todo el que presenta desde el panel de JH.
+    CREATE TABLE IF NOT EXISTS grupos_envio (
+        id TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        correos TEXT NOT NULL DEFAULT '[]',
+        whatsapp TEXT NOT NULL DEFAULT '[]',
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        actualizado_por TEXT
+    );
+
+    -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
+    -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
+    CREATE TABLE IF NOT EXISTS siembras (
+        clave TEXT PRIMARY KEY,
+        cuando TEXT NOT NULL
+    );
 """
 
 
@@ -437,6 +456,27 @@ def _agregar_columnas(con) -> None:
         existentes = {f[1] for f in con.execute(f"PRAGMA table_info({tabla})")}
         if existentes and columna not in existentes:
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+
+
+# Datos iniciales: (clave, sentencia, parametros). Corren solos al abrir la base por primera vez en
+# cada proceso, y cada clave una sola vez en la vida de la base (tabla siembras).
+_SIEMBRAS = (
+    # El grupo de la jornada Plan 2027 (12-dic-2026), para «manda el master plan al equipo de JH».
+    ("grupos_envio:equipo-de-jh",
+     "INSERT OR IGNORE INTO grupos_envio (id, nombre, correos, whatsapp, creado, actualizado, actualizado_por) "
+     "VALUES (?, ?, ?, '[]', ?, ?, 'siembra')",
+     ("equipo-de-jh", "Equipo de JH",
+      '["carlosjhelectroalambres@gmail.com", "lmarte@lmconsultinggroups.com", "eherrera@jhelectroalambres.com", '
+      '"tecnologia@jhelectroalambres.com", "auditoria.interna@jhelectroalambres.com", "walmonte@jhelectroalambres.com"]',
+      "2026-12-11T00:00:00Z", "2026-12-11T00:00:00Z")),
+)
+
+
+def _sembrar(con) -> None:
+    for clave, sentencia, parametros in _SIEMBRAS:
+        nueva = con.execute("INSERT OR IGNORE INTO siembras (clave, cuando) VALUES (?, datetime('now'))", (clave,))
+        if nueva.rowcount:
+            con.execute(sentencia, parametros)
 
 
 def archivo():
@@ -463,6 +503,7 @@ def conexion():
         if str(ruta) not in _preparadas:
             con.executescript(_ESQUEMA)
             _agregar_columnas(con)
+            _sembrar(con)
             con.commit()
             _preparadas.add(str(ruta))
 

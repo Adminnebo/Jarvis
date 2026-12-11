@@ -47,6 +47,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     cuentas,
     dispositivos,
     envio_plan,
+    grupos_envio,
     esquema,
     evolution_wa,
     fotos,
@@ -779,6 +780,35 @@ def enviar_master_plan_de_presentacion(peticion_http: Request, datos: dict):
     except envio_plan.ErrorPdf as error:
         print(f"[presentacion] PDF del master plan fallo: {error}")
         return JSONResponse(status_code=502, content={"error": "No se pudo armar el PDF ahora. Intenta otra vez."})
+
+
+@app.get("/api/presentacion/grupos")
+def grupos_para_enviar_el_plan(peticion_http: Request):
+    """Los grupos guardados para mandar el master plan de una vez (grupos_envio.py)."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    return {"grupos": grupos_envio.listar(), "max_destinos": envio_plan.MAX_DESTINOS}
+
+
+@app.post("/api/presentacion/grupos")
+def guardar_grupo_para_enviar_el_plan(peticion_http: Request, datos: dict):
+    """Crea (sin id) o reemplaza (con id) un grupo: {id?, nombre, correos: [], whatsapp: []}."""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    try:
+        return grupos_envio.guardar(datos, peticion_http.state.usuario.id)
+    except grupos_envio.GrupoInvalido as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+
+
+@app.post("/api/presentacion/grupos/borrar")
+def borrar_grupo_para_enviar_el_plan(peticion_http: Request, datos: dict):
+    """Borra un grupo: {id}. (POST: el CORS de los paneles solo deja GET y POST.)"""
+    if not getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Solo desde la presentacion del panel."})
+    if not grupos_envio.borrar(str((datos or {}).get("id") or ""), peticion_http.state.usuario.id):
+        return JSONResponse(status_code=404, content={"error": "Ese grupo ya no existe."})
+    return {"ok": True}
 
 
 @app.get("/api/fuentes/tipos")

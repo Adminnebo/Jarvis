@@ -1253,6 +1253,21 @@ def confirmar_envio_master_plan(usuario: str = ""):
     return envio_plan.confirmar(usuario)
 
 
+@herramienta(
+    "Manda YA el master plan de la presentacion del Plan 2027 en PDF a un grupo guardado (p. ej. «Equipo de "
+    "JH»), por el correo de quien presenta. Este camino NO pide confirmacion ni pregunta a quien: quien "
+    "presenta lo pidio asi para los grupos. Usala cuando digan 'manda el master plan al equipo de JH', 'mandalo "
+    "al equipo', 'a la gente de JH', 'al grupo X'. Si todavia no hay master plan, la pagina lo arma primero y "
+    "despues lo manda. Para personas sueltas usa preparar_envio_master_plan.",
+    grupo="El grupo tal cual lo dijeron ('equipo de JH', 'el equipo', 'la gente de JH').",
+    mensaje="Opcional: el texto que va con el PDF, solo si lo dijeron en la misma frase. Vacio: uno corto por defecto.",
+)
+def enviar_master_plan_a_grupo(grupo: str, mensaje: str = "", usuario: str = ""):
+    from . import envio_plan
+
+    return envio_plan.enviar_a_grupo(usuario, grupo, mensaje)
+
+
 def _chat(funcion, *args) -> str:
     from . import whatsapp_chats
 
