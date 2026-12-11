@@ -29,7 +29,9 @@ MAX_LISTA = 12
 MAX_GUION = 14000         # lo que entra en las instrucciones, ya armado
 MAX_CONTEXTO = 1500       # indicaciones de quien presenta para el master plan
 
-ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "notas", "presentar", "pausar", "masterplan", "oficina")
+ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "apertura", "notas", "presentar", "pausar", "masterplan",
+            "oficina")
+MAX_APERTURA = 5          # laminas de apertura antes de la portada
 CAMBIOS_PLAN = ("cambiar", "quitar", "agregar")
 
 _guiones: dict[str, tuple[dict, float]] = {}
@@ -71,9 +73,13 @@ def limpiar(datos) -> dict:
         })
     if not objetivos:
         raise GuionInvalido("El guion no trae objetivos.")
+    # Laminas de apertura (antes de la portada de los objetivos). Opcional: un guion sin ellas sigue valiendo.
+    apertura = [{"titulo": _texto(l.get("titulo"), 120), "muestra": _texto(l.get("muestra"), 600)}
+                for l in (datos.get("apertura") or [])[:MAX_APERTURA] if isinstance(l, dict) and l.get("titulo")]
     return {
         "titulo": _texto(datos.get("titulo"), 200) or "Presentacion",
         "evento": _texto(datos.get("evento"), 600),
+        "apertura": apertura,
         "objetivos": objetivos,
         "cifras": _lista(datos.get("cifras")),
         "indicaciones": _lista(datos.get("indicaciones")),
@@ -99,6 +105,10 @@ def _guion_en_texto(g: dict) -> str:
     lineas = [f"Presentacion: {g['titulo']}."]
     if g["evento"]:
         lineas.append(f"Evento: {g['evento']}")
+    if g.get("apertura"):
+        lineas.append("\nApertura (laminas antes de la portada de los objetivos):")
+        for k, l in enumerate(g["apertura"], start=1):
+            lineas.append(f"  Lamina {k}. {l['titulo']}: {l['muestra']}")
     for ob in g["objetivos"]:
         lineas.append(f"\nObjetivo {ob['numero']:02d} · {ob['clave']}: {ob['titulo']}")
         if ob["pantallas"]:
@@ -141,12 +151,14 @@ def instruccion(usuario_id: str) -> str:
         "No digas nombres de clientes, telefonos ni montos de un cliente en particular. No hables de otros "
         "clientes de Nebo. No inventes cifras: si no la tienes, di que lo revisas con Lucas.",
         "Mueves la presentacion con la herramienta mover_presentacion: accion ir (objetivo y pantalla), "
-        "siguiente, anterior, portada o notas. 'Punto', 'parte' u 'objetivo' es el objetivo; 'ventana', "
+        "siguiente, anterior, portada, apertura o notas. 'Punto', 'parte' u 'objetivo' es el objetivo; 'ventana', "
         "'pestana' o 'pantalla' es la pantalla dentro de el (tambien te la pueden nombrar: 'muestranos "
         "reactivacion', 'los cobros'; ubicala con lo que sabes). Cuando te pidan mostrar algo, llama la "
         "herramienta de inmediato, antes de decir nada, y despues no expliques la pantalla salvo que te lo "
         "pidan: a lo sumo una frase corta. 'Vuelve a donde estabamos' o 'regresa' es accion volver (la "
-        "pantalla anterior que se vio, aunque sea de otro objetivo); 'el master plan' o 'arma un plan para lo que "
+        "pantalla anterior que se vio, aunque sea de otro objetivo); 'la apertura', 'el titulo', 'el estudio de "
+        "Harvard' o 'las cifras del inicio' es accion apertura con pantalla 1 a 3 (1 el titulo, 2 la evidencia, "
+        "3 JH hoy); 'portada' son los cinco objetivos. 'El master plan' o 'arma un plan para lo que "
         "falta' es accion masterplan; 'la oficina' o 'la oficina 3D' es accion oficina. Si sobre el master plan "
         "dicen 'eso no', 'eso no lo vamos a hacer, que otra cosa propones', 'quita tal', 'cambia tal por algo de "
         "X' o 'agrega algo de Y', llama editar_master_plan (cambiar, quitar o agregar) con la palanca y el pedido "
@@ -258,6 +270,17 @@ def mover(usuario_id: str, accion: str, objetivo: str = "", pantalla: str = "",
         texto = "Hecho. No digas nada."
     elif accion == "portada":
         texto = "Ya esta la portada con los objetivos. No digas nada salvo que te pregunten."
+    elif accion == "apertura":
+        n_lam = _numero(pantalla) or 1
+        g = guion(usuario_id)
+        laminas = (g or {}).get("apertura") or []
+        if g and not laminas:
+            return "Esta presentacion no tiene laminas de apertura."
+        if laminas and n_lam > len(laminas):
+            return f"La apertura tiene {len(laminas)} laminas."
+        orden.update(pantalla=n_lam)
+        destino = f"«{laminas[n_lam - 1]['titulo']}»" if laminas else f"la lamina {n_lam}"
+        texto = f"Ya esta en pantalla la apertura, {destino}. Si te pidieron explicarla, explicala; si no, no digas nada."
     elif accion == "volver":
         texto = "Hecho: volvio a la pantalla donde estaban antes. No lo anuncies."
     elif accion == "oficina":
