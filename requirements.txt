@@ -24,3 +24,6 @@ segno==1.6.6
 
 # Traduce las consultas de Camila (SQL Server) a SQLite para la copia del catalogo (copia_camila.py).
 sqlglot==27.29.0
+
+# La voz en vivo de los lentes habla con OpenAI Realtime por WebSocket (voz_lentes.py).
+websockets>=13

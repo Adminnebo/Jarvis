@@ -474,6 +474,7 @@ def es_libre(ruta: str) -> bool:
 RUTAS_DE_APARATOS = (
     "/api/estado", "/api/chat", "/api/herramienta", "/api/consumo/voz", "/api/dispositivos/yo",
     "/api/voz/config", "/api/voz/sesion", "/api/voz/sdp", "/api/voz/traza", "/api/voz/hablar",
+    "/api/fotos",
 )
 
 
