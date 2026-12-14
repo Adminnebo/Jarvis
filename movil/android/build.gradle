@@ -7,7 +7,9 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.7.2'
+        // AGP y Kotlin del ejemplo oficial de Meta: el trio que se sabe que compila con el SDK de los lentes.
+        classpath 'com.android.tools.build:gradle:8.11.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.21'
         classpath 'com.google.gms:google-services:4.4.2'
 
         // NOTE: Do not place your application dependencies here; they belong
@@ -17,10 +19,26 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// El SDK de los lentes vive en GitHub Packages, que pide token aunque sea publico:
+// GITHUB_TOKEN (en Actions, el del workflow; en local, `gh auth token`) o github_token en
+// local.properties. `content` limita el repositorio a los paquetes de Meta para no mandar
+// el token con cada dependencia.
+def locales = new Properties()
+def archivoLocal = rootProject.file('local.properties')
+if (archivoLocal.exists()) archivoLocal.withInputStream { locales.load(it) }
+
 allprojects {
     repositories {
         google()
         mavenCentral()
+        maven {
+            url 'https://maven.pkg.github.com/facebook/meta-wearables-dat-android'
+            credentials {
+                username = ''
+                password = System.getenv('GITHUB_TOKEN') ?: locales.getProperty('github_token', '')
+            }
+            content { includeGroup 'com.meta.wearable' }
+        }
     }
 }
 

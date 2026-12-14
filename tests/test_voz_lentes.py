@@ -273,3 +273,61 @@ def test_los_lentes_suben_una_foto_suelta_a_su_jarvis(monkeypatch):
         "mime": "image/jpeg", "dato": base64.b64encode(JPEG).decode(), "motivo": "prueba", "origen": "lentes"})
     assert r.status_code == 200 and r.json()["lectura"] == "Una llave de paso."
     assert vistos == [("prueba", org.id, "lentes")]
+
+
+# --- Los lentes dentro de la app de Jarvis (la sesion de la persona, sin llave) ---
+
+def _con_la_sesion(monkeypatch):
+    from backend import acceso
+
+    cliente, _, org, falso = _lentes(monkeypatch)
+    return cliente, {"cookie": f"{acceso.COOKIE}={acceso.crear_token(org)}"}, org, falso
+
+
+def test_desde_la_app_entra_con_la_sesion_y_lo_hablado_queda_en_su_chat(monkeypatch):
+    from backend import memoria
+
+    cliente, h, org, _ = _con_la_sesion(monkeypatch)
+    monkeypatch.setattr(herramientas, "ejecutar_completo", lambda *a, **k: (
+        "Llave de paso 1/2", [{"tipo": "imagen", "url": "https://x.test/llave.jpg", "titulo": "Llave",
+                                "codigo": "LL-1", "interno": "no sale"}]))
+
+    recibidos, con_audio = [], False
+    with cliente.websocket_connect("/api/voz/vivo", headers=h) as ws:
+        assert ws.receive_json() == {"tipo": "listo"}
+        while True:
+            mensaje = ws.receive()
+            if mensaje.get("bytes"):
+                con_audio = True
+                continue
+            ctrl = json.loads(mensaje["text"])
+            recibidos.append(ctrl)
+            if ctrl["tipo"] == "captura":
+                ws.send_json({"tipo": "imagen", "id": ctrl["id"], "mime": "image/jpeg",
+                              "dato": base64.b64encode(JPEG).decode()})
+            if ctrl["tipo"] == "finTurno" and con_audio:
+                break
+
+    # Los archivos llegan como los pinta la web, sin campos de mas.
+    adjuntos = next(c for c in recibidos if c["tipo"] == "adjuntos")
+    assert adjuntos["lista"] == [{"tipo": "imagen", "titulo": "Llave", "url": "https://x.test/llave.jpg", "codigo": "LL-1"}]
+
+    # Al cerrar, el dialogo queda en el historial del chat de esa persona.
+    historial = memoria.cargar_conversacion(org.id)
+    assert {"role": "user", "content": "Que es esto?"} in historial
+    assert {"role": "assistant", "content": "Es una llave de paso."} in historial
+    con_archivo = next(m for m in historial if m.get("adjuntos"))
+    assert con_archivo["content"] == "[Enviado al chat: imagen de Llave]"
+    # Y el gasto, a su nombre como lentes.
+    assert {f["dispositivo"] for f in _consumo(org.id)} == {"lentes"}
+
+
+def test_con_la_sesion_otra_pagina_no_puede_abrir_la_voz(monkeypatch):
+    cliente, h, _, _ = _con_la_sesion(monkeypatch)
+    with pytest.raises(WebSocketDisconnect) as fallo:
+        with cliente.websocket_connect("/api/voz/vivo", headers={**h, "origin": "https://otro.neboaiconsulting.com"}):
+            pass
+    assert fallo.value.code == 4401
+    # Desde Jarvis mismo (o la app, que no manda Origin) si.
+    with cliente.websocket_connect("/api/voz/vivo", headers={**h, "origin": "http://testserver"}) as ws:
+        assert ws.receive_json() == {"tipo": "listo"}

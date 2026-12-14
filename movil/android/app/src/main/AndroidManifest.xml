@@ -21,8 +21,35 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Vuelta de Meta AI al conectar los lentes (LentesPlugin): Meta AI abre este
+                 esquema al terminar y el SDK recoge el resultado. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="jarvisneboai" />
+            </intent-filter>
 
         </activity>
+
+        <!-- SDK de los lentes (Meta Wearables Device Access Toolkit). Vacíos sirven con los
+             lentes en modo desarrollador de Meta AI; ver app/build.gradle. -->
+        <meta-data
+            android:name="com.meta.wearable.mwdat.APPLICATION_ID"
+            android:value="${mwdat_application_id}" />
+        <meta-data
+            android:name="com.meta.wearable.mwdat.CLIENT_TOKEN"
+            android:value="${mwdat_client_token}" />
+        <!-- La voz en vivo por los lentes, también con la pantalla apagada (lentes/LentesServicio). -->
+        <service
+            android:name=".lentes.LentesServicio"
+            android:exported="false"
+            android:foregroundServiceType="microphone|connectedDevice" />
+        <!-- La cámara de los lentes abierta entre foto y foto (lentes/camara/ServicioCamara). -->
+        <service
+            android:name=".lentes.camara.ServicioCamara"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -74,4 +101,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Lentes Ray-Ban Meta (lentes/): hablar por Bluetooth con ellos, su cámara y la del
+         teléfono para la foto por voz. Todo opcional para instalar. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Saber si está la app Meta AI, la que conecta los lentes con otras apps. -->
+    <queries>
+        <package android:name="com.facebook.stella" />
+    </queries>
 </manifest>
