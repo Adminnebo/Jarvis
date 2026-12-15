@@ -64,6 +64,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas,
     rutas_apps_calendario,
     rutas_apps_correo,
+    rutas_apps_tareas,
     rutas_apps_whatsapp,
     rutas_estructura,
     rutas_reuniones,
@@ -84,6 +85,7 @@ app = FastAPI(title="Jarvis")
 app.include_router(rutas_apps_whatsapp.router)   # /apps/whatsapp (rutas_apps_whatsapp.py)
 app.include_router(rutas_apps_correo.router)     # /apps/correo (rutas_apps_correo.py)
 app.include_router(rutas_apps_calendario.router) # /apps/calendario (rutas_apps_calendario.py)
+app.include_router(rutas_apps_tareas.router)     # /apps/tareas (rutas_apps_tareas.py)
 app.include_router(rutas_estructura.router)      # /api/apps/resumen (rutas_estructura.py)
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)

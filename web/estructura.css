@@ -136,6 +136,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
   .riel-abajo { flex: 1; flex-direction: row; justify-content: space-around; gap: 0; }
   .riel-abajo #btn-avisos, .riel-abajo #btn-ajustes, .orbe { display: none; }
   .riel-mas { display: flex; }
+  .riel-boton.en-mas { display: none; }   /* en el menu «Más» (VISTAS con enMas) */
   .riel-boton { width: auto; flex: 1; min-width: 0; }
   .riel-texto { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; letter-spacing: 0; }
   .proximo { display: none; }

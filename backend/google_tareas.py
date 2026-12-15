@@ -28,10 +28,12 @@ _candado = threading.Lock()
 class ErrorTareas(Exception):
     """Algo que se le puede decir a la persona tal cual."""
 
-    def __init__(self, mensaje: str, sin_permiso: bool = False, apagado: bool = False):
+    def __init__(self, mensaje: str, sin_permiso: bool = False, apagado: bool = False,
+                 sin_google: bool = False):
         super().__init__(mensaje)
         self.sin_permiso = sin_permiso
         self.apagado = apagado
+        self.sin_google = sin_google   # no tiene Google conectado (o Google retiro el acceso)
 
 
 SIN_GOOGLE = "No tienes Google conectado: conectalo en Integraciones para usar tus tareas."
@@ -63,7 +65,7 @@ def _api(metodo: str, ruta: str, token: str, **kwargs) -> dict:
     if r.status_code == 403:
         raise ErrorTareas(SIN_PERMISO, sin_permiso=True)
     if r.status_code == 401:
-        raise ErrorTareas("Google retiro el acceso: vuelve a conectar Google en Integraciones.")
+        raise ErrorTareas("Google retiro el acceso: vuelve a conectar Google en Integraciones.", sin_google=True)
     if r.status_code == 404:
         raise ErrorTareas("Esa tarea o esa lista ya no existe en Google Tasks.")
     raise ErrorTareas(f"Google Tasks respondio {r.status_code}.")
@@ -72,12 +74,14 @@ def _api(metodo: str, ruta: str, token: str, **kwargs) -> dict:
 def token(usuario_id: str) -> str:
     conexion = integraciones.conexion(usuario_id)
     if not conexion or conexion["estado"] != "conectado" or not conexion["token"]:
-        raise ErrorTareas(SIN_GOOGLE)
+        raise ErrorTareas(SIN_GOOGLE, sin_google=True)
     try:
         acceso = gmail.token_de_acceso(conexion["token"])
         dados = gmail.permisos(conexion["token"])
     except gmail.ErrorGmail as error:
-        raise ErrorTareas(str(error)) from error
+        if error.revocado:
+            integraciones.marcar_desconectado(usuario_id, str(error))
+        raise ErrorTareas(str(error), sin_google=error.revocado) from error
     if gmail.TAREAS not in dados:
         raise ErrorTareas(SIN_PERMISO, sin_permiso=True)
     return acceso
@@ -98,7 +102,38 @@ def _vence(texto: str | None) -> str:
 def _tarea(t: dict, lista: dict) -> dict:
     return {"id": t["id"], "lista_id": lista["id"], "lista": lista["titulo"],
             "titulo": (t.get("title") or "").strip() or "(sin titulo)", "notas": (t.get("notes") or "").strip(),
-            "vence": _vence(t.get("due")), "hecha": t.get("status") == "completed"}
+            "vence": _vence(t.get("due")), "hecha": t.get("status") == "completed",
+            "hecha_el": (t.get("completed") or "")[:10], "padre": t.get("parent") or "",
+            "posicion": t.get("position") or ""}
+
+
+def de_la_lista(acceso: str, lista: dict, max_tareas: int = 300) -> list[dict]:
+    """Todas las tareas de una lista, hechas incluidas, en el orden de Google (la pestaña Tareas).
+    Las hechas que Google esconde al "borrar completadas" no salen."""
+    salida, pagina = [], None
+    while len(salida) < max_tareas:
+        params = {"showCompleted": "true", "showHidden": "false", "maxResults": MAX_TAREAS}
+        if pagina:
+            params["pageToken"] = pagina
+        datos = _api("GET", f"/lists/{lista['id']}/tasks", acceso, params=params)
+        salida.extend(_tarea(t, lista) for t in datos.get("items") or [] if not t.get("deleted"))
+        pagina = datos.get("nextPageToken")
+        if not pagina:
+            break
+    # Como en Google: las de arriba son las de menor posicion; las subtareas, debajo de su madre.
+    salida.sort(key=lambda t: t["posicion"])
+    madres = [t for t in salida if not t["padre"]]
+    hijas = {}
+    for t in salida:
+        if t["padre"]:
+            hijas.setdefault(t["padre"], []).append(t)
+    ordenadas = []
+    for m in madres:
+        ordenadas.append(m)
+        ordenadas.extend(hijas.pop(m["id"], []))
+    for sueltas in hijas.values():   # la madre no vino (borrada o escondida): al final
+        ordenadas.extend(sueltas)
+    return ordenadas
 
 
 def pendientes(usuario_id: str, lista: str = "") -> list[dict]:
@@ -157,6 +192,29 @@ def crear(acceso: str, titulo: str, notas: str = "", vence: str = "", lista_id: 
 
 def completar(acceso: str, lista_id: str, tarea_id: str) -> dict:
     return _api("PATCH", f"/lists/{lista_id}/tasks/{tarea_id}", acceso, json={"status": "completed"})
+
+
+def cambiar(acceso: str, lista_id: str, tarea_id: str, *, titulo: str | None = None, notas: str | None = None,
+            vence: str | None = None, hecha: bool | None = None) -> dict:
+    """Cambia solo lo que viene. vence="" quita la fecha; hecha=False la vuelve a pendiente."""
+    cuerpo: dict = {}
+    if titulo is not None:
+        if not titulo.strip():
+            raise ErrorTareas("La tarea necesita un título.")
+        cuerpo["title"] = titulo.strip()[:1024]
+    if notas is not None:
+        cuerpo["notes"] = notas.strip()[:8192]
+    if vence is not None:
+        cuerpo["due"] = _fecha(vence) or None
+    if hecha is not None:
+        cuerpo.update({"status": "completed"} if hecha else {"status": "needsAction", "completed": None})
+    if not cuerpo:
+        raise ErrorTareas("No hay nada que cambiar.")
+    return _api("PATCH", f"/lists/{lista_id}/tasks/{tarea_id}", acceso, json=cuerpo)
+
+
+def borrar(acceso: str, lista_id: str, tarea_id: str) -> None:
+    _api("DELETE", f"/lists/{lista_id}/tasks/{tarea_id}", acceso)
 
 
 # ---------------------------------------------------------------- en dos pasos (Jarvis)

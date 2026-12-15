@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <title>Tareas · Jarvis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/tareas.css">
+</head>
+<body>
+  <header class="jarvis-barra">
+    <a href="/" class="jarvis-volver" aria-label="Volver a Jarvis">&larr; Jarvis</a>
+    <span class="jarvis-cuenta" id="cuenta"></span>
+  </header>
+
+  <div class="t" id="app">
+    <nav class="t-lado" aria-label="Listas">
+      <div class="t-lado-titulo">Listas</div>
+      <ul class="t-listas" id="listas"></ul>
+    </nav>
+
+    <main class="t-centro">
+      <header class="t-arriba">
+        <label class="t-elegir">
+          <span class="solo-lector">Lista</span>
+          <select id="elegir-lista"></select>
+        </label>
+        <h1 id="titulo">Tareas</h1>
+        <button class="icono" id="btn-recargar" type="button" aria-label="Actualizar" title="Actualizar">
+          <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+      </header>
+
+      <form class="t-nueva" id="nueva" autocomplete="off">
+        <span class="t-mas" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
+        <input name="titulo" id="nueva-titulo" placeholder="Agregar una tarea" aria-label="Nueva tarea" maxlength="1024">
+        <input name="vence" id="nueva-vence" type="date" aria-label="Para cuándo (opcional)" title="Para cuándo (opcional)">
+        <button class="boton boton-primario" type="submit" id="nueva-agregar" disabled>Agregar</button>
+      </form>
+
+      <div class="t-cuerpo" id="cuerpo" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <!-- editar una tarea -->
+  <dialog class="t-editor" id="editor" aria-labelledby="editor-titulo-txt">
+    <form method="dialog" id="editor-form" autocomplete="off">
+      <header>
+        <h2 id="editor-titulo-txt">Editar tarea</h2>
+        <button class="icono" type="button" id="editor-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      </header>
+      <label class="campo"><span>Título</span><input name="titulo" required maxlength="1024"></label>
+      <label class="campo"><span>Notas</span><textarea name="notas" rows="4" maxlength="8192"></textarea></label>
+      <label class="campo"><span>Para cuándo</span><input name="vence" type="date"></label>
+      <p class="editor-error" id="editor-error" role="alert"></p>
+      <menu>
+        <button class="boton boton-peligro-texto" type="button" id="editor-borrar">Borrar</button>
+        <span class="espacio"></span>
+        <button class="boton" type="button" id="editor-cancelar">Cancelar</button>
+        <button class="boton boton-primario" type="submit" id="editor-guardar">Guardar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div class="conectar" id="conectar" hidden>
+    <div class="conectar-caja">
+      <h2>Tus tareas en Jarvis</h2>
+      <p id="conectar-texto">Conecta tu cuenta de Google (y marca la casilla de las tareas) para ver y organizar tus pendientes sin salir de Jarvis.</p>
+      <a class="boton boton-primario" id="conectar-boton" href="/integraciones/gmail/conectar" target="_top">Conectar Google</a>
+    </div>
+  </div>
+
+  <div class="aviso" id="aviso" role="status" hidden><span id="aviso-texto"></span></div>
+
+  <script type="module" src="/apps/tareas.js"></script>
+</body>
+</html>

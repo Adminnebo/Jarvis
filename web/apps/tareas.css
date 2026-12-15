@@ -1,0 +1,174 @@
+/* Tareas dentro de Jarvis: las listas de Google Tasks con el estilo "Grafito" de Jarvis.
+   Computadora: listas a la izquierda y la lista elegida al centro. Celular (<= 900 px):
+   la lista se elige arriba con un selector. */
+
+:root {
+  --fondo: #0a0a0b;
+  --superficie: #111113;
+  --superficie-2: #17171b;
+  --borde: #232327;
+  --borde-fuerte: #34343b;
+  --texto: #ececf0;
+  --tenue: #8b8b94;
+  --acento: #4da3ff;
+  --acento-suave: rgba(77, 163, 255, .14);
+  --rojo: #ff6b6b;
+  --verde: #5bd68a;
+  --barra: 40px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--fondo); color: var(--texto); font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+svg { fill: currentColor; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.jarvis-barra { height: var(--barra); display: flex; align-items: center; gap: 18px; padding: 0 16px;
+  background: var(--fondo); border-bottom: 1px solid var(--borde); font: 500 13px/1 Inter, system-ui, sans-serif; }
+.jarvis-volver { color: #a1a1aa; text-decoration: none; }
+.jarvis-volver:hover { color: #fff; }
+.jarvis-cuenta { margin-left: auto; color: var(--tenue); font-weight: 400; }
+
+/* --- botones (el mismo juego que el resto de Jarvis) --- */
+.boton { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: 8px;
+  border: 1px solid var(--borde-fuerte); font-weight: 500; font-size: 13.5px; text-decoration: none; color: var(--texto);
+  transition: background .15s, border-color .15s, transform .1s; }
+.boton:hover:not(:disabled) { background: rgba(255,255,255,.06); }
+.boton-primario { background: #ededf0; border-color: #ededf0; color: #0a0a0b; }
+.boton-primario:hover:not(:disabled) { background: #fff; }
+.boton-peligro-texto { border-color: transparent; color: var(--rojo); }
+.boton-peligro-texto:hover:not(:disabled) { background: rgba(255,107,107,.1); }
+.icono { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 50%; color: var(--tenue); flex: none;
+  transition: background .15s, color .15s; }
+.icono:hover { background: rgba(255,255,255,.06); color: var(--texto); }
+.icono svg { width: 20px; height: 20px; }
+:is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+:is(.icono, .boton):active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+
+/* --- distribucion --- */
+.t { display: grid; grid-template-columns: 240px 1fr; height: calc(100% - var(--barra)); }
+.t-lado { border-right: 1px solid var(--borde); padding: 16px 10px; overflow-y: auto; }
+.t-lado-titulo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--tenue); padding: 0 12px 8px; }
+.t-listas { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.t-lista { width: 100%; text-align: left; padding: 8px 12px; border-radius: 8px; color: var(--tenue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-lista:hover { background: rgba(255,255,255,.05); color: var(--texto); }
+.t-lista.activa { background: var(--acento-suave); color: var(--acento); font-weight: 500; }
+
+.t-centro { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.t-arriba { display: flex; align-items: center; gap: 8px; padding: 14px 20px 6px; }
+.t-arriba h1 { flex: 1; margin: 0; font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-elegir { display: none; }
+.girando svg { animation: girar .8s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+.t-nueva { display: flex; align-items: center; gap: 8px; margin: 6px 20px 8px; padding: 6px 6px 6px 12px;
+  border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie); transition: border-color .15s; }
+.t-nueva:focus-within { border-color: var(--acento); box-shadow: 0 0 0 3px rgba(77,163,255,.14); }
+.t-mas { color: var(--acento); display: grid; }
+.t-mas svg { width: 20px; height: 20px; }
+.t-nueva input { background: none; border: 0; outline: none; min-width: 0; }
+.t-nueva input:focus-visible { outline: none; }
+#nueva-titulo { flex: 1; height: 34px; }
+#nueva-vence { width: 140px; color: var(--tenue); color-scheme: dark; }
+
+.t-cuerpo { flex: 1; overflow-y: auto; padding: 4px 12px 32px; }
+.t-lista-tareas { list-style: none; margin: 0; padding: 0; }
+.t-tarea { display: flex; align-items: flex-start; gap: 4px; padding: 2px 4px; border-radius: 10px; }
+.t-tarea:hover { background: rgba(255,255,255,.035); }
+.t-tarea.hija { margin-left: 32px; }
+.t-check { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
+.t-check svg { width: 14px; height: 14px; padding: 2px; box-sizing: content-box; border: 2px solid var(--tenue); border-radius: 50%; fill: transparent;
+  transition: border-color .15s, background .15s, fill .15s; }
+.t-check:hover svg { border-color: var(--acento); fill: var(--acento); }
+.t-tarea.hecha .t-check svg { background: var(--acento); border-color: var(--acento); fill: #0a0a0b; }
+.t-texto { flex: 1; min-width: 0; text-align: left; padding: 8px 4px; display: grid; gap: 2px; border-radius: 6px; }
+.t-titulo { overflow-wrap: anywhere; }
+.t-tarea.hecha .t-titulo { color: var(--tenue); text-decoration: line-through; }
+.t-notas { color: var(--tenue); font-size: 13px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: pre-line; }
+.t-fecha { justify-self: start; margin-top: 3px; font-size: 12px; color: var(--tenue); border: 1px solid var(--borde-fuerte); border-radius: 999px; padding: 1px 8px; }
+.t-fecha.hoy { color: var(--acento); border-color: rgba(77,163,255,.45); }
+.t-fecha.vencida { color: var(--rojo); border-color: rgba(255,107,107,.45); }
+.t-borrar { opacity: 0; margin-top: 0; transition: opacity .15s, background .15s, color .15s; }
+.t-tarea:hover .t-borrar, .t-borrar:focus-visible { opacity: 1; }
+.t-borrar:hover { color: var(--rojo); }
+
+.t-hechas { margin-top: 18px; border-top: 1px solid var(--borde); padding-top: 8px; }
+.t-hechas summary { cursor: pointer; list-style: none; padding: 8px 12px; color: var(--tenue); font-weight: 500; border-radius: 8px; display: flex; align-items: center; gap: 8px; }
+.t-hechas summary::-webkit-details-marker { display: none; }
+.t-hechas summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform .15s; }
+.t-hechas[open] summary::before { transform: rotate(45deg); }
+.t-hechas summary:hover { color: var(--texto); background: rgba(255,255,255,.04); }
+
+.t-vacio { padding: 56px 20px; text-align: center; color: var(--tenue); display: grid; gap: 6px; }
+.t-vacio b { color: var(--texto); font-weight: 600; font-size: 15px; }
+
+/* --- editor --- */
+.t-editor { padding: 0; border: 1px solid var(--borde); border-radius: 14px; width: min(480px, calc(100vw - 32px));
+  background: var(--superficie); color: var(--texto); box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+.t-editor::backdrop { background: rgba(0,0,0,.55); }
+.t-editor[open] { animation: entra .16s cubic-bezier(.2,.8,.2,1); }
+@keyframes entra { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+.t-editor form { margin: 0; padding: 14px 20px 18px; display: grid; gap: 12px; }
+.t-editor header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.t-editor h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.campo { display: grid; gap: 6px; }
+.campo span { font-size: 12px; color: var(--tenue); }
+.campo :is(input, textarea) { width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--borde-fuerte);
+  background: var(--fondo); outline: none; resize: vertical; color-scheme: dark; }
+.campo :is(input, textarea):focus { border-color: var(--acento); box-shadow: 0 0 0 3px rgba(77,163,255,.18); }
+.campo :is(input, textarea):focus-visible { outline: none; }
+.editor-error { margin: 0; color: var(--rojo); font-size: 13px; min-height: 0; }
+.editor-error:empty { display: none; }
+.t-editor menu { margin: 4px 0 0; padding: 0; display: flex; gap: 8px; align-items: center; }
+.espacio { flex: 1; }
+
+/* --- conectar y avisos --- */
+.conectar { position: fixed; inset: var(--barra) 0 0; z-index: 35; background: var(--fondo); display: grid; place-items: center; padding: 20px; }
+.conectar-caja { max-width: 440px; text-align: center; }
+.conectar-caja h2 { font-weight: 600; font-size: 22px; margin: 0 0 10px; }
+.conectar-caja p { color: var(--tenue); margin: 0 0 22px; }
+.aviso { position: fixed; left: 24px; bottom: 24px; z-index: 50; padding: 12px 18px; background: #ededf0; color: #0a0a0b;
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.4); font-weight: 500; animation: entra .16s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-editor[open], .aviso, .girando svg { animation: none; }
+  :is(.icono, .boton):active:not(:disabled) { transform: none; }
+}
+
+/* --- celular --- */
+@media (max-width: 900px) {
+  .t { grid-template-columns: 1fr; }
+  .t-lado { display: none; }
+  .t-arriba { padding: 10px 12px 4px; }
+  .t-arriba h1 { display: none; }
+  .t-elegir { display: block; flex: 1; min-width: 0; }
+  .t-elegir select { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--borde-fuerte);
+    background: var(--superficie); font-weight: 600; font-size: 16px; color-scheme: dark; }
+  .t-nueva { margin: 6px 12px 8px; flex-wrap: wrap; row-gap: 6px; }
+  #nueva-titulo { flex: 1 1 calc(100% - 40px); }
+  /* la fecha y el boton salen al escribir (asi el campo no queda apretado) */
+  .t-nueva:not(:focus-within):not(.con-texto) :is(#nueva-vence, #nueva-agregar) { display: none; }
+  #nueva-vence { width: auto; flex: 1; height: 36px; padding: 0 8px; border-radius: 8px; background: var(--fondo); }
+  .t-cuerpo { padding: 4px 4px 32px; }
+  .t-borrar { opacity: 1; color: #5c5c66; }   /* sin hover en el celular */
+  .aviso { left: 12px; right: 12px; bottom: 16px; }
+  .t-editor { width: 100vw; max-width: none; margin: auto 0 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 600px) {
+  .jarvis-cuenta { display: none; }
+}
+
+/* Dentro de la estructura comun (/): su barra ya esta afuera. */
+body.embebido .jarvis-barra { display: none; }
+body.embebido { --barra: 0px; }
+
+/* iOS agranda la pagina al tocar un campo con letra de menos de 16px: en iPhone/iPad, 16px. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select { font-size: 16px !important; }
+}
