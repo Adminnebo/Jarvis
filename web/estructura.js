@@ -68,7 +68,12 @@ function ir(id, { empujar = true } = {}) {
   // Escondidos con visibility y no con display: asi conservan su tamaño y las apps
   // precargadas no creen que estan en un celular.
   for (const [clave, marco] of estado.marcos) marco.classList.toggle("oculta", clave !== vista.id);
-  document.querySelectorAll(".riel-boton[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === vista.id));
+  document.querySelectorAll(".riel-boton[data-vista]").forEach((b) => {
+    const activa = b.dataset.vista === vista.id;
+    b.classList.toggle("activa", activa);
+    if (activa) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   document.title = vista.id === "jarvis" ? estado.nombre : `${vista.nombre} · ${estado.nombre}`;
   if (empujar) {
     const hash = vista.id === "jarvis" ? "" : `#${vista.id}`;
@@ -185,12 +190,43 @@ async function cargarAvisos() {
 
 // ---------------------------------------------------------------- menus
 
+// El boton que abrio el menu: al cerrarlo vuelve el foco ahi (si el foco estaba en el menu).
+let abrioElMenu = null;
+
 function cerrarMenus() {
+  const habiaMenu = !$("velo").hidden;
+  const focoEnMenu = ["menu-ajustes", "menu-avisos"].some((id) => $(id).contains(document.activeElement));
   $("menu-ajustes").hidden = true;
   $("menu-avisos").hidden = true;
   $("velo").hidden = true;
+  for (const id of ["btn-ajustes", "btn-avisos", "btn-mas"]) $(id).setAttribute("aria-expanded", "false");
+  if (habiaMenu && focoEnMenu && abrioElMenu?.isConnected) abrioElMenu.focus({ preventScroll: true });
+  abrioElMenu = null;
+  return habiaMenu;
 }
 $("velo").addEventListener("click", cerrarMenus);
+
+function mostrarMenu(menu, boton) {
+  for (const otro of ["menu-ajustes", "menu-avisos"]) if ($(otro) !== menu) $(otro).hidden = true;
+  for (const id of ["btn-ajustes", "btn-avisos", "btn-mas"]) $(id).setAttribute("aria-expanded", String($(id) === boton));
+  abrioElMenu = boton;
+  menu.hidden = false;
+  $("velo").hidden = false;
+  ubicarMenu(menu, boton);
+}
+
+/** Flechas arriba/abajo recorren los botones del menu abierto; Inicio/Fin, al primero y al ultimo. */
+function moverEnElMenu(e) {
+  const menu = ["menu-ajustes", "menu-avisos"].map($).find((m) => !m.hidden);
+  if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const botones = [...menu.querySelectorAll("button:not(:disabled)")];
+  if (!botones.length) return;
+  e.preventDefault();
+  const i = botones.indexOf(document.activeElement);
+  const siguiente = e.key === "Home" ? 0 : e.key === "End" ? botones.length - 1
+    : e.key === "ArrowDown" ? (i + 1) % botones.length : (i - 1 + botones.length) % botones.length;
+  botones[siguiente].focus();
+}
 
 function ubicarMenu(menu, boton) {
   if (esCelular()) return;
@@ -241,10 +277,8 @@ function abrirAjustes(boton, conAvisos = false) {
     b.addEventListener("click", () => abrirPanel(clave));
     menu.appendChild(b);
   }
-  $("menu-avisos").hidden = true;
-  menu.hidden = false;
-  $("velo").hidden = false;
-  ubicarMenu(menu, boton);
+  mostrarMenu(menu, boton);
+  menu.querySelector("button")?.focus({ preventScroll: true });
 }
 
 function abrirPanel(clave) {
@@ -258,10 +292,8 @@ function abrirPanel(clave) {
 
 async function abrirAvisos(boton) {
   const menu = $("menu-avisos");
-  $("menu-ajustes").hidden = true;
-  menu.hidden = false;
-  $("velo").hidden = false;
-  ubicarMenu(menu, boton);
+  mostrarMenu(menu, boton);
+  menu.focus({ preventScroll: true });
   const lista = $("lista-avisos");
   lista.innerHTML = '<div class="sin-avisos">Cargando…</div>';
   try {
@@ -324,16 +356,23 @@ $("btn-mas").addEventListener("click", (e) => abrirAjustes(e.currentTarget, true
 
 function abrirRapido(abrir = $("rapido").hidden) {
   if (esCelular()) { ir("jarvis"); return; }
+  const estaba = !$("rapido").hidden;
   $("rapido").hidden = !abrir;
   $("btn-orbe").classList.toggle("abierto", abrir);
-  if (abrir) { pintarChip(); $("rapido-texto").focus(); }
+  $("btn-orbe").setAttribute("aria-expanded", String(abrir));
+  if (abrir) { cerrarMenus(); pintarChip(); $("rapido-texto").focus(); }
+  else if (estaba && $("rapido").contains(document.activeElement)) $("btn-orbe").focus({ preventScroll: true });
 }
 $("btn-orbe").addEventListener("click", () => abrirRapido());
 $("rapido-cerrar").addEventListener("click", () => abrirRapido(false));
 $("rapido-completo").addEventListener("click", () => { abrirRapido(false); ir("jarvis"); });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") { e.preventDefault(); abrirRapido(); }
-  if (e.key === "Escape") cerrarMenus();
+  // Escape cierra lo que este encima: primero un menu; si no hay, Jarvis rapido.
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (!cerrarMenus() && !$("rapido").hidden) abrirRapido(false);
+  }
+  moverEnElMenu(e);
 });
 window.addEventListener("message", (e) => {   // Ctrl+J tambien funciona con el foco dentro de una app
   if (e.origin === location.origin && e.data?.tipo === "atajo-jarvis") abrirRapido();
@@ -439,6 +478,20 @@ if (Reconocer) {
 
 // ---------------------------------------------------------------- arranque
 
+/** La estructura nunca va dentro de un marco suyo. Pasaba al cerrar sesion o al volver
+    a entrar desde una vista (la sesion vencida muestra el login dentro del marco, y el
+    login lleva a "/"): quedaban dos barras de apps, una al lado de la otra. Si el de
+    arriba es Jarvis (mismo origen), la estructura pasa a la ventana de arriba. Dentro
+    de otro sitio (un panel que la muestra en un iframe) no se puede leer al de arriba
+    y sigue normal. */
+function dentroDeOtraEstructura() {
+  try {
+    return window.top !== window.self && window.top.location.origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
 async function arrancar() {
   pintarRiel();
   ir(vistaDeLaDireccion(), { empujar: false });
@@ -470,4 +523,5 @@ async function arrancar() {
     }
   }, 4000);
 }
-arrancar();
+if (dentroDeOtraEstructura()) window.top.location.replace(location.pathname + location.search + location.hash);
+else arrancar();

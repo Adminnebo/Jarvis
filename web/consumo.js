@@ -3,6 +3,7 @@
    La pregunta que tiene que contestar de un vistazo es "cuanto me cuesta un
    minuto hablando", asi que esa cifra va arriba y grande; el resto es
    desglose. */
+import { confirmar } from "/dialogo.js";
 
 const $c = (id) => document.getElementById(id);
 
@@ -461,7 +462,7 @@ $c("btn-cerrar-consumo").addEventListener("click", () => {
 });
 
 $c("btn-borrar-consumo").addEventListener("click", async () => {
-  if (!confirm("Borrar todo el historial de consumo?")) return;
+  if (!(await confirmar("¿Borrar todo el historial de consumo?", { si: "Borrar", peligro: true }))) return;
   await fetch("/api/consumo", { method: "DELETE" });
   cargarConsumo();
 });

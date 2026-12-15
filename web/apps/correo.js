@@ -3,6 +3,7 @@
    Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { pedir as pedirTexto } from "/dialogo.js";
 
 const estructura = enEstructura("correo", {
   refrescar: () => { cargarEtiquetas(); if (!estado.abierto) cargarLista(false, true); },
@@ -697,11 +698,19 @@ $("r-archivos").addEventListener("change", (e) => {
   cambio();
 });
 $("r-formato").addEventListener("mousedown", (e) => e.preventDefault());   // no perder la seleccion del editor
-$("r-formato").addEventListener("click", (e) => {
+$("r-formato").addEventListener("click", async (e) => {
   const cmd = e.target.closest("[data-cmd]")?.dataset.cmd;
   if (!cmd) return;
   if (cmd === "createLink") {
-    const url = prompt("Dirección del enlace:", "https://");
+    // El dialogo se lleva el foco: se guarda la seleccion del editor y se devuelve.
+    const sel = getSelection();
+    const rango = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const url = await pedirTexto("Dirección del enlace:", { valor: "https://", si: "Poner enlace", tipo: "url" });
+    if (rango) {
+      rango.startContainer.parentElement?.closest("[contenteditable]")?.focus();
+      sel.removeAllRanges();
+      sel.addRange(rango);
+    }
     if (url && /^(https?:|mailto:)/i.test(url)) document.execCommand("createLink", false, url);
   } else document.execCommand(cmd);
   cambio();

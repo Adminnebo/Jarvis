@@ -7,6 +7,7 @@
 
    Aquí: los pasos de «Conectar lentes» en Integraciones y una sesión con la misma forma
    que la de voz.js, para que «Voz en vivo» hable por los lentes cuando están conectados. */
+import { avisar, confirmar } from "/dialogo.js";
 
 // Como en agenda.js: Capacitor solo atiende los plugins que pide el marco principal.
 function capacitor() {
@@ -150,7 +151,7 @@ export function bloqueDeLentes(enLaApp) {
       try {
         await alTocar();
       } catch (error) {
-        alert(error?.message || "No se pudo.");
+        await avisar(error?.message || "No se pudo.");
       } finally {
         b.disabled = false;
         refrescar();
@@ -210,7 +211,7 @@ export function bloqueDeLentes(enLaApp) {
       pintar("paso 3 de 3", `Falta que Meta AI le dé a Jarvis la cámara de los lentes, para las fotos. ${MODO_DESARROLLADOR}`);
       boton("Dar permiso de cámara", async () => {
         const r = await lentes.permisoCamara();
-        if (!r?.concedido) alert(`Meta AI no dio el permiso. ${MODO_DESARROLLADOR}`);
+        if (!r?.concedido) await avisar(`Meta AI no dio el permiso. ${MODO_DESARROLLADOR}`);
       });
       boton("Desconectar", () => lentes.desconectar(), "peligro");
       return;
@@ -222,7 +223,7 @@ export function bloqueDeLentes(enLaApp) {
       + `y les toma una foto cuando le pides que mire algo. ${cerca}`, true);
     boton("Revisar", async () => {});
     boton("Desconectar lentes", async () => {
-      if (!confirm("¿Desconectar los lentes de Jarvis? Para volver a usarlos hay que conectarlos otra vez.")) return;
+      if (!(await confirmar("¿Desconectar los lentes de Jarvis? Para volver a usarlos hay que conectarlos otra vez.", { si: "Desconectar", peligro: true }))) return;
       await lentes.desconectar();
     }, "peligro");
   }

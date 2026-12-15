@@ -35,3 +35,11 @@ button:disabled { opacity: .6; cursor: default; }
 .nivel span { display: block; height: 100%; background: #81c995; transform-origin: left; transform: scaleX(0);
   transition: transform .15s linear; }
 @media (prefers-reduced-motion: reduce) { .nivel span { transition: none; } }
+
+/* Estados comunes de los botones (barrido de interfaz): el mismo foco con el teclado,
+   el mismo apagado y una presion leve en toda la app. */
+button:disabled { opacity: .5; cursor: not-allowed; }
+button:active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--k-azul); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }

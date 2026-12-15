@@ -3,6 +3,7 @@
    Ver docs/superpowers/specs/2026-11-20-apps-whatsapp-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { avisar } from "/dialogo.js";
 
 const estructura = enEstructura("whatsapp", { refrescar: () => recargar(), abrir: (jid) => abrirChat(jid) });
 
@@ -768,7 +769,7 @@ for (const id of ["archivo-doc", "archivo-medios"]) {
 // vista previa antes de enviar
 let previa = null;
 function mostrarPrevia(archivo) {
-  if (archivo.size > 16 * 1024 * 1024) { alert("El archivo pasa de 16 MB: WhatsApp no lo acepta."); return; }
+  if (archivo.size > 16 * 1024 * 1024) { avisar("El archivo pasa de 16 MB: WhatsApp no lo acepta."); return; }
   previa = archivo;
   const cuerpo = $("previa-cuerpo");
   const url = URL.createObjectURL(archivo);
@@ -803,7 +804,7 @@ async function empezarGrabacion() {
   try {
     grabacion.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    alert("Jarvis necesita permiso para usar el micrófono.");
+    avisar("Jarvis necesita permiso para usar el micrófono.");
     return;
   }
   const tipo = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
@@ -969,7 +970,7 @@ function empezarRenombrar() {
       });
       await cargarChats();
     } catch (error) {
-      alert(`No se pudo cambiar el nombre: ${error.message}`);
+      avisar(`No se pudo cambiar el nombre: ${error.message}`);
     }
     if (estado.abierto === jid) nombre.textContent = nombreDe(chatDe(jid));
   };

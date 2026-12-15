@@ -7,6 +7,7 @@ import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agend
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
 import { bloqueDeLentes } from "./lentes.js";
 import { bloqueDelReloj } from "./reloj.js";
+import { avisar, confirmar } from "/dialogo.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
@@ -121,7 +122,7 @@ function tarjetaApp(app, apps) {
   if (app.disponible && app.vincular) {
     // WhatsApp por Evolution: se vincula aquí mismo con un QR (o un código), sin salir de Jarvis.
     const conectar = document.createElement("button");
-    conectar.className = "boton-mini";
+    conectar.className = app.estado === "conectado" ? "boton-mini" : "boton-mini primario";
     conectar.textContent = app.estado === "conectado" ? datos.cambiar : datos.conectar;
     conectar.addEventListener("click", () => {
       acciones.hidden = true;
@@ -130,7 +131,7 @@ function tarjetaApp(app, apps) {
     acciones.appendChild(conectar);
   } else if (app.disponible) {
     const conectar = document.createElement("a");
-    conectar.className = "boton-mini";
+    conectar.className = app.estado === "conectado" ? "boton-mini" : "boton-mini primario";
     conectar.href = datos.ruta;
     // Fuera del marco: Google y Microsoft no abren su inicio de sesion dentro de un iframe
     // (Google da un 403), y en la app eso lo manda al navegador, donde si se puede.
@@ -150,7 +151,7 @@ function tarjetaApp(app, apps) {
     desconectar.className = "boton-mini peligro";
     desconectar.textContent = "Desconectar";
     desconectar.addEventListener("click", async () => {
-      if (!confirm(datos.adios(app.cuenta))) return;
+      if (!(await confirmar(datos.adios(app.cuenta), { si: "Desconectar", peligro: true }))) return;
       await fetch(datos.borrar, { method: "DELETE" });
       pintar();
     });
@@ -296,7 +297,7 @@ async function tarjetaAparatos() {
     quitar.className = "boton-mini peligro";
     quitar.textContent = "Desvincular";
     quitar.addEventListener("click", async () => {
-      if (!confirm(`¿Desvincular ${a.nombre}? Dejará de poder hablar con Jarvis hasta que lo vincules otra vez.`)) return;
+      if (!(await confirmar(`¿Desvincular ${a.nombre}? Dejará de poder hablar con Jarvis hasta que lo vincules otra vez.`, { si: "Desvincular", peligro: true }))) return;
       await fetch(`/api/dispositivos/${encodeURIComponent(a.id)}`, { method: "DELETE" });
       pintar();
     });
@@ -419,7 +420,7 @@ function bloqueDeNotificaciones() {
         try {
           await activar();
         } catch (error) {
-          alert(error?.code === "SIN_PERMISO"
+          await avisar(error?.code === "SIN_PERMISO"
             ? "Jarvis no tiene permiso para mostrar notificaciones. Dáselo en Ajustes > Apps > Jarvis > Notificaciones."
             : "No se pudieron activar las notificaciones.");
         }
@@ -553,9 +554,9 @@ function bloqueDeAgenda() {
         sincronizar.textContent = "Leyendo los contactos…";
         try {
           const r = await sincronizarAgenda({ forzar: true });
-          if (!r) alert("No se pudo leer la agenda. Revisa que Jarvis tenga permiso de Contactos.");
+          if (!r) await avisar("No se pudo leer la agenda. Revisa que Jarvis tenga permiso de Contactos.");
         } catch (error) {
-          alert(error?.code === "SIN_PERMISO"
+          await avisar(error?.code === "SIN_PERMISO"
             ? "Jarvis no tiene permiso para leer tus contactos. Dáselo en Ajustes > Apps > Jarvis > Permisos > Contactos."
             : error?.code === "SIN_RESPUESTA" ? "El teléfono no respondió al leer la agenda. Cierra y abre Jarvis, y prueba otra vez."
             : error?.code === "VACIA" ? "El teléfono devolvió la agenda vacía. En Xiaomi: Ajustes > Apps > Administrar apps > Jarvis > Permisos de la app, y permite Contactos (y «Leer contactos» en Otros permisos, si aparece)."
@@ -570,7 +571,7 @@ function bloqueDeAgenda() {
       borrar.className = "boton-mini peligro";
       borrar.textContent = "Desvincular contactos";
       borrar.addEventListener("click", async () => {
-        if (!confirm("¿Borrar de Jarvis los contactos de tu agenda? Los chats volverán a usar el nombre que cada uno se puso.")) return;
+        if (!(await confirmar("¿Borrar de Jarvis los contactos de tu agenda? Los chats volverán a usar el nombre que cada uno se puso.", { si: "Borrar contactos", peligro: true }))) return;
         await fetch("/api/apps/whatsapp/agenda", { method: "DELETE" });
         olvidarAgenda();
         refrescar();

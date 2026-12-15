@@ -248,3 +248,11 @@ body.con-franja .c { height: calc(100% - var(--k-barra) - 30px); }
 /* Dentro de la estructura comun (/): su barra ya esta afuera. */
 body.embebido .jarvis-barra { display: none; }
 body.embebido { --k-barra: 0px; }
+
+/* Estados comunes de los botones (barrido de interfaz): el mismo foco con el teclado,
+   el mismo apagado y una presion leve en toda la app. */
+button:disabled { opacity: .5; cursor: not-allowed; }
+/* Solo botones sueltos: una fila de lista entera que se encoge se ve rara. */
+:is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: none; } }
