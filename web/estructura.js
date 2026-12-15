@@ -20,6 +20,7 @@ const VISTAS = [
   // enMas: en el celular no va en la barra de abajo (no cabe), sino en el menu «Más».
   { id: "tareas", nombre: "Tareas", src: () => "/apps/tareas", enMas: true,
     icono: '<svg viewBox="0 0 24 24"><path d="M22 5.18 10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM19.79 10.22A8 8 0 1 1 13.5 4.15l1.56-1.56A10 10 0 1 0 21.4 8.6l-1.61 1.62z"/></svg>' },
+  { id: "drive", nombre: "Drive", src: () => "/apps/drive", enMas: true, icono: '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>' },
   { id: "reuniones", nombre: "Reuniones", src: () => "/apps/reuniones",
     icono: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>' },
 ];
