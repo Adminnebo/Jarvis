@@ -8,8 +8,8 @@ android {
         applicationId "com.neboai.jarvis"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 7
-        versionName "7"
+        versionCode 8
+        versionName "8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -39,6 +39,10 @@ android {
             }
         }
     }
+    // La app del reloj va dentro (assets/reloj): ya es un zip, comprimirla otra vez no sirve.
+    androidResources { noCompress += 'apk' }
+    // BouncyCastle (lo trae Kadb) repite este manifiesto en cada jar.
+    packaging { resources { excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF'] } }
     buildTypes {
         release {
             minifyEnabled false
@@ -48,7 +52,14 @@ android {
 }
 
 // kotlinOptions es error en Kotlin 2.2; esta es la forma nueva. 21 como el Java de Capacitor.
-kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21 } }
+// Kadb (instalar el reloj) viene compilada con Kotlin 2.3 y aqui se compila con 2.2 por el
+// SDK de los lentes: sin esta bandera Kotlin se niega a leerla. Solo usamos su API basica.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
+}
 
 repositories {
     flatDir{
@@ -77,6 +88,9 @@ dependencies {
     // El SDK de los lentes. Version exacta: esta en preview y cada version rompio la API.
     implementation "com.meta.wearable:mwdat-core:0.9.0"
     implementation "com.meta.wearable:mwdat-camera:0.9.0"
+    // Reloj (reloj/): adb pair/connect/install por Wi-Fi desde el telefono, para instalar
+    // la app del reloj sin Play Store ni computadora.
+    implementation "com.flyfishxu:kadb:2.1.1"   // 2.1.2+ pide compileSdk 37
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

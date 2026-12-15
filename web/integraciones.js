@@ -6,6 +6,7 @@
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
 import { bloqueDeLentes } from "./lentes.js";
+import { bloqueDelReloj } from "./reloj.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-integraciones");
@@ -316,6 +317,8 @@ async function tarjetaAparatos() {
     acciones.appendChild(vincular);
   }
   tarjeta.appendChild(acciones);
+  // El reloj se instala desde aquí (en la app v8+): por Wi-Fi y ya vinculado.
+  tarjeta.appendChild(bloqueDelReloj(enLaApp(), () => pintar()));
   // Los lentes, paso por paso desde aquí (en la app); sin códigos.
   tarjeta.appendChild(bloqueDeLentes(enLaApp()));
   return tarjeta;
