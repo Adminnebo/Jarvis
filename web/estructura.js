@@ -17,6 +17,9 @@ const VISTAS = [
     icono: '<svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>' },
   { id: "calendario", nombre: "Calendario", src: () => "/apps/calendario",
     icono: '<svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h5v5H7z"/></svg>' },
+  // enMas: en el celular no va en la barra de abajo (no cabe), sino en el menu «Más».
+  { id: "tareas", nombre: "Tareas", src: () => "/apps/tareas", enMas: true,
+    icono: '<svg viewBox="0 0 24 24"><path d="M22 5.18 10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM19.79 10.22A8 8 0 1 1 13.5 4.15l1.56-1.56A10 10 0 1 0 21.4 8.6l-1.61 1.62z"/></svg>' },
   { id: "reuniones", nombre: "Reuniones", src: () => "/apps/reuniones",
     icono: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>' },
 ];
@@ -33,7 +36,7 @@ function pintarRiel() {
   for (const v of VISTAS) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "riel-boton";
+    b.className = "riel-boton" + (v.enMas ? " en-mas" : "");
     b.dataset.vista = v.id;
     b.setAttribute("aria-label", v.nombre);
     b.innerHTML = `<span class="riel-icono">${v.icono}<span class="globo" hidden></span></span><span class="riel-texto">${v.nombre}</span>${v.id === "calendario" ? '<span class="proximo" hidden></span>' : ""}`;
@@ -75,6 +78,7 @@ function ir(id, { empujar = true } = {}) {
     if (activa) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
+  $("btn-mas").classList.toggle("activa", !!vista.enMas);   // en el celular, la vista esta dentro de «Más»
   document.title = vista.id === "jarvis" ? estado.nombre : `${vista.nombre} · ${estado.nombre}`;
   if (empujar) {
     const hash = vista.id === "jarvis" ? "" : `#${vista.id}`;
@@ -264,6 +268,16 @@ function abrirAjustes(boton, conAvisos = false) {
   }
   menu.innerHTML = "";
   if (conAvisos) {
+    // Celular: las apps que no caben en la barra de abajo (VISTAS con enMas).
+    for (const v of VISTAS.filter((x) => x.enMas)) {
+      const b = document.createElement("button");
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = `${v.icono}${v.nombre}`;
+      if (estado.vista === v.id) b.setAttribute("aria-current", "page");
+      b.addEventListener("click", () => { cerrarMenus(); ir(v.id); });
+      menu.appendChild(b);
+    }
+    if (VISTAS.some((x) => x.enMas)) menu.insertAdjacentHTML("beforeend", '<div class="separador"></div>');
     const b = document.createElement("button");
     b.innerHTML = `<svg viewBox="0 0 24 24">${ICONOS_AJUSTES.avisos}</svg>Avisos${$("globo-avisos").hidden ? "" : ` (${$("globo-avisos").textContent})`}`;
     b.addEventListener("click", () => abrirAvisos(boton));
