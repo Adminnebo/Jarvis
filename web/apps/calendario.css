@@ -256,3 +256,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: scale(.97); }
 button, a { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) { :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: none; } }
+
+/* iOS agranda la pagina al tocar un campo con letra de menos de 16px: en iPhone/iPad, 16px. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select { font-size: 16px !important; }
+}

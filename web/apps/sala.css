@@ -43,3 +43,8 @@ button:active:not(:disabled) { transform: scale(.97); }
 button, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--k-azul); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
+
+/* iOS agranda la pagina al tocar un campo con letra de menos de 16px: en iPhone/iPad, 16px. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select { font-size: 16px !important; }
+}

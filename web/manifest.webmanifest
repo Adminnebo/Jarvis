@@ -1,0 +1,16 @@
+{
+  "name": "Jarvis",
+  "short_name": "Jarvis",
+  "description": "El asistente de Nebo: correo, WhatsApp, calendario y reuniones en un solo lugar.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "icons": [
+    {"src": "/iconos/jarvis-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/iconos/jarvis-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/iconos/jarvis-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
