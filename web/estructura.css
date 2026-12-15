@@ -31,7 +31,12 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
   background: var(--fondo); border-right: 1px solid var(--borde); z-index: 5; }
 .riel-apps, .riel-abajo { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .riel-boton { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; color: var(--tenue); position: relative; }
-.riel-icono { width: 52px; height: 32px; border-radius: 16px; display: grid; place-items: center; position: relative; transition: background .15s; }
+.riel-icono { width: 52px; height: 32px; border-radius: 16px; display: grid; place-items: center; position: relative; transition: background-color .15s, color .15s; }
+/* Con el teclado, el anillo va en la pastilla del icono, no alrededor de todo el boton. */
+.riel-boton:focus-visible { outline: none; }
+.riel-boton:focus-visible .riel-icono { outline: 2px solid var(--acento); outline-offset: 1px; }
+.riel-boton:active .riel-icono { transform: scale(.96); }
+.riel-texto { transition: color .15s; }
 .riel-icono svg { width: 22px; height: 22px; }
 .riel-texto { font-size: 11px; font-weight: 500; letter-spacing: .01em; }
 .riel-boton:hover .riel-icono { background: rgba(255,255,255,.06); color: var(--texto); }
@@ -61,6 +66,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .cargando { position: absolute; inset: 0; display: grid; place-items: center; color: var(--tenue); }
 
 /* --- Jarvis rapido --- */
+.rapido:not([hidden]) { animation: rapido-entra .18s cubic-bezier(.2,.8,.2,1); }
+@keyframes rapido-entra { from { opacity: 0; transform: translateX(12px); } }
 .rapido { width: var(--rapido); display: flex; flex-direction: column; background: var(--superficie); border-left: 1px solid var(--borde); min-height: 0; }
 .rapido header { height: 56px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--borde); }
 .rapido header strong { flex: 1; font-weight: 600; }
@@ -94,8 +101,12 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 /* --- menus --- */
 .menu { position: fixed; z-index: 30; min-width: 230px; padding: 6px; background: var(--superficie-2); border: 1px solid var(--borde);
   border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+.menu:focus { outline: none; }
+.menu:not([hidden]) { animation: menu-entra .14s cubic-bezier(.2,.8,.2,1); transform-origin: left bottom; }
+@keyframes menu-entra { from { opacity: 0; transform: scale(.97) translateY(4px); } }
 .menu button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; text-align: left; }
-.menu button:hover { background: rgba(255,255,255,.06); }
+.menu button:hover, .menu button:focus-visible { background: rgba(255,255,255,.06); }
+.menu button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--acento); }
 .menu svg { width: 18px; height: 18px; color: var(--tenue); flex: none; }
 .menu .separador { height: 1px; background: var(--borde); margin: 6px 4px; }
 .menu .seccion { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--tenue); padding: 8px 12px 4px; }
@@ -132,3 +143,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
   .menu-avisos { width: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .orbe, .riel-icono { transition: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu:not([hidden]), .rapido:not([hidden]) { animation: none; }
+  .riel-boton:active .riel-icono { transform: none; }
+}

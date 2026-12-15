@@ -3,6 +3,7 @@
    Los formularios no estan escritos a mano: se dibujan a partir de
    /api/fuentes/tipos, asi que agregar un motor en el backend lo hace aparecer
    aqui sin tocar este archivo. */
+import { confirmar, pedir as pedirTexto } from "/dialogo.js";
 
 const $$ = (id) => document.getElementById(id);
 
@@ -92,7 +93,7 @@ function tarjetaDeFuente(fuente) {
     boton("Consultar", () => abrirConsola(fuente)),
     boton("Editar", () => cargarEnFormulario(fuente)),
     boton("Borrar", async () => {
-      if (!confirm(`Borrar la fuente "${fuente.nombre}"?`)) return;
+      if (!(await confirmar(`¿Borrar la fuente «${fuente.nombre}»?`, { si: "Borrar", peligro: true }))) return;
       await fetch(`/api/fuentes/${fuente.id}`, { method: "DELETE" });
       refrescarLista();
     }, "peligro"),
@@ -717,7 +718,7 @@ async function listarAccesos(fuente, caja) {
       boton("Probar", async () => {
         const valores = {};
         for (const [n, s] of Object.entries(a.parametros)) {
-          const v = prompt(`${n} (${s.tipo}) — ${s.descripcion || ""}`, s.por_defecto ?? "");
+          const v = await pedirTexto(`${n} (${s.tipo}) — ${s.descripcion || ""}`, { valor: s.por_defecto ?? "", si: "Seguir" });
           if (v === null) return;
           valores[n] = v;
         }
@@ -733,7 +734,7 @@ async function listarAccesos(fuente, caja) {
         listarAccesos(fuente, caja);
       }),
       boton("Borrar", async () => {
-        if (!confirm(`Borrar el acceso directo ${a.id}?`)) return;
+        if (!(await confirmar(`¿Borrar el acceso directo ${a.id}?`, { si: "Borrar", peligro: true }))) return;
         await pedirJson(`/api/accesos/${a.id}`, { method: "DELETE" });
         listarAccesos(fuente, caja);
       }, "peligro"),

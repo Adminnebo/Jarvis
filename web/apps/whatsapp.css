@@ -334,3 +334,11 @@ body.embebido { --wa-barra: 0px; }
   color: var(--wa-acento); font-size: 12.5px; background: transparent; cursor: pointer; }
 .leer:disabled { color: var(--wa-tenue); cursor: progress; }
 .leer-error { display: block; font-size: 12px; color: #f15c6d; margin-top: 2px; max-width: 300px; }
+
+/* Estados comunes de los botones (barrido de interfaz): el mismo foco con el teclado,
+   el mismo apagado y una presion leve en toda la app. */
+button:disabled { opacity: .5; cursor: not-allowed; }
+/* Solo botones sueltos: una fila de lista entera que se encoge se ve rara. */
+:is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: none; } }

@@ -6,6 +6,7 @@
    que muestra el reloj, instala la app que viene dentro del APK del teléfono, le da el
    micrófono y la abre con un código de vinculación de esta cuenta, así que el reloj queda
    listo con la cuenta de la persona sin escribir nada en él. */
+import { avisar } from "/dialogo.js";
 
 function capacitor() {
   let C = window.Capacitor;
@@ -124,7 +125,7 @@ export function bloqueDelReloj(enLaApp, alTerminar) {
   async function instalar({ codigo, emparejar, conectar }) {
     const reloj = relojNativo();
     if (codigo && codigo.length !== 6) {
-      alert("El código del reloj tiene 6 números.");
+      await avisar("El código del reloj tiene 6 números.");
       return;
     }
     pintar("instalando…", "Pidiendo el código de tu cuenta…");

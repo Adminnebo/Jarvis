@@ -18,6 +18,9 @@
   --radio: 8px;
   --radio-chico: 6px;
   --fuente: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Ojo: se nombra a si misma, asi que no vale y lo que la usa sale con la letra normal.
+     Es la apariencia de siempre (descripciones de Integraciones, fuentes...): si se
+     arregla, todo eso pasa a letra de maquina de escribir. */
   --mono: "JetBrains Mono", var(--mono);
 }
 
@@ -151,15 +154,52 @@ body {
 
 #btn-volver { color: var(--acento); }
 
+/* ---------- Botones ----------
+   Un solo juego para toda la pantalla de Jarvis y sus paneles:
+   .boton-primario (la accion principal, claro), .boton-secundario (con borde),
+   .boton-mini (acciones de tarjetas: Conectar, Editar...), .boton-texto (sin borde en
+   la barra; con borde dentro de paneles), .boton-cerrar (solo icono) y .peligro
+   (desconectar, borrar). Mismo radio, mismo foco con el teclado, mismo apagado. */
+.boton-texto,
+.boton-mini,
+.boton-primario,
+.boton-secundario,
+.boton-cerrar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radio);
+  font-family: var(--fuente);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s, transform 0.1s;
+}
+/* Sin esto el display de arriba le gana a [hidden] y salen botones que deben estar escondidos. */
+:is(.boton-texto, .boton-mini, .boton-primario, .boton-secundario, .boton-cerrar)[hidden] { display: none; }
+:is(.boton-texto, .boton-mini, .boton-primario, .boton-secundario, .boton-cerrar):active:not(:disabled) {
+  transform: scale(0.97);
+}
+:is(.boton-texto, .boton-mini, .boton-primario, .boton-secundario, .boton-cerrar):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+/* Los paneles reciben el foco al abrirse (app.js): sin anillo alrededor de todo el panel. */
+.panel:focus, .panel:focus-visible, .modal:focus { outline: none; }
+
 .boton-texto {
   background: none;
-  border: none;
-  border-radius: var(--radio-chico);
+  border: 1px solid transparent;
   color: var(--tenue);
-  font: 13px var(--fuente);
-  cursor: pointer;
-  padding: 6px 9px;
-  transition: color 0.15s, background 0.15s;
+  font-size: 13px;
+  min-height: 30px;
+  padding: 0 10px;
 }
 .boton-texto:hover { color: var(--texto); background: var(--superficie-2); }
 
@@ -521,14 +561,21 @@ body {
   border-left: 1px solid var(--borde);
   padding: 16px 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;      /* el scroll del panel no arrastra la conversacion de atras */
   box-shadow: -24px 0 48px rgba(0, 0, 0, 0.45);
 }
+/* Entra deslizando un poco desde la derecha (no la mesa: la abre la voz y se queda). */
+.panel:not(.panel-mesa):not([hidden]) { animation: panel-entra 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes panel-entra { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .panel:not(.panel-mesa):not([hidden]) { animation: none; } }
 
 /* La cabecera se queda pegada arriba: si hace scroll, el boton de cerrar
    desaparece y el panel se vuelve una trampa. */
 .panel-barra {
   position: sticky;
-  top: 0;
+  /* Lo pegajoso se mide desde dentro del relleno del panel (16 px): con top 0 quedaba
+     una franja vacia encima y el titulo se veia bajo. */
+  top: -16px;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -543,16 +590,12 @@ body {
 
 .boton-cerrar {
   flex: none;
-  width: 28px; height: 28px;
-  border-radius: var(--radio-chico);
+  width: 32px; height: 32px;
   border: none;
   background: transparent;
   color: var(--tenue);
   font-size: 18px;
   line-height: 1;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
 }
 .boton-cerrar:hover { color: var(--texto); background: var(--superficie-2); }
 
@@ -676,17 +719,22 @@ body {
 }
 
 .boton-mini {
-  padding: 5px 10px;
-  border-radius: var(--radio-chico);
-  border: 1px solid var(--borde);
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--borde-fuerte);
   background: transparent;
   color: var(--texto);
-  font: 12.5px var(--fuente);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  font-size: 12.5px;
+  font-weight: 500;
 }
-.boton-mini:hover { background: var(--superficie-2); border-color: var(--borde-fuerte); }
-.boton-mini.peligro:hover { border-color: var(--peligro); color: var(--peligro); }
+.boton-mini:hover:not(:disabled) { background: var(--superficie-2); border-color: #3a3a42; }
+/* La primera accion de una tarjeta (Conectar, Instalar...) se marca un poco mas. */
+.boton-mini.primario { background: var(--claro); border-color: var(--claro); color: #0a0a0b; }
+.boton-mini.primario:hover:not(:disabled) { background: #fff; border-color: #fff; }
+.boton-mini.peligro, .boton-texto.peligro { color: #ff8f8f; border-color: rgba(255, 107, 107, 0.28); }
+.boton-mini.peligro:hover:not(:disabled), .boton-texto.peligro:hover:not(:disabled) {
+  color: var(--peligro); border-color: var(--peligro); background: rgba(255, 107, 107, 0.08);
+}
 
 .fuente-estado {
   margin-top: 9px;
@@ -995,16 +1043,16 @@ body {
 }
 
 .boton-primario, .boton-secundario {
-  padding: 8px 16px;
-  border-radius: var(--radio-chico);
-  font: 500 13px var(--fuente);
-  cursor: pointer;
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 500;
   border: 1px solid transparent;
 }
 .boton-primario { background: var(--claro); color: #0a0a0b; }
-.boton-primario:hover { background: #fff; }
-.boton-secundario { background: transparent; border-color: var(--borde); color: var(--texto); }
-.boton-secundario:hover { background: var(--superficie-2); }
+.boton-primario:hover:not(:disabled) { background: #fff; }
+.boton-secundario { background: transparent; border-color: var(--borde-fuerte); color: var(--texto); }
+.boton-secundario:hover:not(:disabled) { background: var(--superficie-2); }
 
 .resultado-prueba {
   margin: 14px 0 0;
@@ -1046,6 +1094,7 @@ body {
 
 /* Dentro del modal la cabecera tambien se queda fija al hacer scroll. */
 .modal-caja .panel-barra {
+  top: -18px;
   margin: -18px -20px 14px;
   border-radius: 12px 12px 0 0;
 }
@@ -1189,12 +1238,12 @@ body.con-avatar .orbe { position: absolute; width: 1px; height: 1px; opacity: 0;
 
 /* Dentro de paneles y modales, .boton-texto es una accion: que se vea como boton. */
 .panel .boton-texto, .modal .boton-texto {
-  border: 1px solid var(--borde);
+  border-color: var(--borde-fuerte);
   color: var(--texto);
-  padding: 5px 10px;
 }
-.panel .boton-texto:hover, .modal .boton-texto:hover { border-color: var(--borde-fuerte); }
-.boton-texto:disabled, .boton-mini:disabled, .boton-primario:disabled { opacity: 0.45; cursor: not-allowed; }
+.panel .boton-texto:hover:not(:disabled), .modal .boton-texto:hover:not(:disabled) {
+  border-color: #3a3a42; background: var(--superficie-2);
+}
 
 /* ---------- Mesa de cotizaciones (mesa.js) ---------- */
 /* A la derecha en escritorio, con el chat corrido a la izquierda para que se
@@ -1205,7 +1254,7 @@ body.con-avatar .orbe { position: absolute; width: 1px; height: 1px; opacity: 0;
 .panel-mesa { width: var(--ancho-mesa); padding-top: 0; padding-bottom: 0; }
 /* La barra pegajosa se queda en el borde del relleno: sin relleno arriba no
    tapa las pestañas. */
-.panel-mesa .panel-barra { margin-top: 0; }
+.panel-mesa .panel-barra { margin-top: 0; top: 0; }
 
 @media (min-width: 1100px) {
   body.con-mesa { padding-right: var(--ancho-mesa); }

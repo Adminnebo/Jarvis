@@ -176,3 +176,12 @@ body.embebido { --k-barra: 0px; }
 .tareas-google button:hover:not(:disabled) { background: var(--k-hover); }
 .tareas-google button:disabled { opacity: .6; cursor: default; }
 .tareas-nota { color: var(--k-tenue); font-size: 13px; }
+
+/* Estados comunes de los botones (barrido de interfaz): el mismo foco con el teclado,
+   el mismo apagado y una presion leve en toda la app. */
+button:disabled { opacity: .5; cursor: not-allowed; }
+/* Solo botones sueltos: una fila de lista entera que se encoge se ve rara. */
+:is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--k-azul); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: none; } }

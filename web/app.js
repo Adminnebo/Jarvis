@@ -17,6 +17,7 @@ import { abrirPanelAsistente } from "./asistente.js";
 import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
 import { sincronizarAgenda } from "./agenda.js";
+import { confirmar } from "./dialogo.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -743,9 +744,13 @@ function vieneDeUnPanel() {
 }
 
 $("btn-salir").addEventListener("click", async () => {
-  if (!confirm("¿Cerrar sesión en Jarvis?")) return;
+  if (!(await confirmar("¿Cerrar sesión en Jarvis?", { si: "Cerrar sesión" }))) return;
   try { await fetch("/salir", { method: "POST", credentials: "same-origin" }); } catch (_) { /* igual se va */ }
-  location.replace("/");
+  // Toda la ventana, no solo este marco: si no, el login (y despues la estructura
+  // entera) quedaba dentro de la vista de Jarvis, con dos barras de apps.
+  let ventana = window;
+  try { if (window.top.location.origin === location.origin) ventana = window.top; } catch (_) { /* otro sitio arriba */ }
+  ventana.location.replace("/");
 });
 
 $("btn-volver").addEventListener("click", () => {
@@ -807,7 +812,9 @@ function capasAbiertas() {
 }
 
 document.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Escape") return;
+  if (evento.key !== "Escape" || evento.defaultPrevented) return;
+  // Con un dialogo abierto (dialogo.js), Escape es suyo: no cierra el panel de abajo.
+  if (document.querySelector("dialog[open]")) return;
   const encima = capasAbiertas().at(-1);
   if (encima) {
     encima.hidden = true;
@@ -821,6 +828,43 @@ for (const modal of document.querySelectorAll(".modal")) {
     if (evento.target === modal) modal.hidden = true;
   });
 }
+
+// Los paneles se portan todos igual, sin tocar cada uno: un panel a la vez (abrir
+// Integraciones cierra Memoria), el foco entra al panel al abrirlo y vuelve al boton
+// que lo abrio al cerrarlo, y un clic fuera (en la conversacion) lo cierra. La mesa
+// de cotizaciones queda fuera de todo esto: la abre la voz y puede tener una
+// cotizacion a medias, asi que ni se cierra sola ni roba el foco.
+const ABRIO_EL_PANEL = new WeakMap();
+const esPanelComun = (capa) => capa.classList.contains("panel") && capa.id !== "panel-mesa";
+
+new MutationObserver((cambios) => {
+  for (const { target: capa } of cambios) {
+    if (!esPanelComun(capa) && !capa.classList.contains("modal")) continue;
+    if (capa.hidden) {
+      const antes = ABRIO_EL_PANEL.get(capa);
+      ABRIO_EL_PANEL.delete(capa);
+      const focoPerdido = document.activeElement === document.body || capa.contains(document.activeElement);
+      if (antes?.isConnected && focoPerdido) antes.focus({ preventScroll: true });
+      continue;
+    }
+    if (esPanelComun(capa)) {
+      for (const otra of capasAbiertas()) if (otra !== capa && esPanelComun(otra)) otra.hidden = true;
+    }
+    if (!ABRIO_EL_PANEL.has(capa)) ABRIO_EL_PANEL.set(capa, document.activeElement);
+    if (!capa.hasAttribute("tabindex")) capa.tabIndex = -1;
+    if (!capa.contains(document.activeElement)) capa.focus({ preventScroll: true });
+  }
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+
+document.addEventListener("pointerdown", (evento) => {
+  // Dentro de un panel, de un modal, de un dialogo o de la barra de arriba (sus botones
+  // abren paneles), nada: cada uno se encarga.
+  if (evento.target.closest?.(".panel, .modal, dialog, .barra")) return;
+  const abiertos = capasAbiertas().filter(esPanelComun);
+  if (abiertos.length && !capasAbiertas().some((c) => c.classList.contains("modal"))) {
+    for (const capa of abiertos) capa.hidden = true;
+  }
+});
 
 $("btn-reiniciar").addEventListener("click", async () => {
   await fetch("/api/conversacion/reiniciar", { method: "POST" });

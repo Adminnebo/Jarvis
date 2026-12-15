@@ -1,5 +1,6 @@
 /* Panel del asistente: nombre, foto y videos de cada organizacion. Solo para
    el super admin (el servidor lo exige; esconder el boton es comodidad). */
+import { confirmar } from "/dialogo.js";
 
 const $$ = (id) => document.getElementById(id);
 const ESTADOS = [["reposo", "En reposo"], ["escuchando", "Escuchando"], ["hablando", "Hablando"]];
@@ -79,7 +80,7 @@ async function refrescar() {
 
 async function generar(estados, datos) {
   const costo = datos.costo_por_video ? ` (unos ${datos.costo_por_video * estados.length} créditos)` : "";
-  if (!confirm(`¿Generar ${estados.length} video${estados.length > 1 ? "s" : ""} con Higgsfield${costo}?`)) return;
+  if (!(await confirmar(`¿Generar ${estados.length} video${estados.length > 1 ? "s" : ""} con Higgsfield${costo}?`, { si: "Generar" }))) return;
   aviso("Pidiendo los videos…");
   try {
     pintar(await pedir(`/api/asistente/${encodeURIComponent(organizacion)}/generar`, {

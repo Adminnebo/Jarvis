@@ -4,6 +4,7 @@
    que comun.js redirija a la estructura, y aqui se abre al cargar. */
 import { EMBEBIDO, enEstructura } from "./comun.js";
 import * as grabadora from "./grabadora.js";
+import { confirmar, pedir as pedirTexto } from "/dialogo.js";
 
 const PENDIENTE = "jarvis-reunion-abrir";
 if (!EMBEBIDO && location.hash.length > 1) {
@@ -145,7 +146,7 @@ async function abrir(id) {
       b.textContent = v.nombre;
       b.title = v.nombre === v.etiqueta ? "Tocar para poner el nombre" : `${v.etiqueta} · tocar para cambiar`;
       b.addEventListener("click", async () => {
-        const a = prompt(`¿Quién es «${v.etiqueta}»? (vacío = sin nombre)`, v.nombre === v.etiqueta ? "" : v.nombre);
+        const a = await pedirTexto(`¿Quién es «${v.etiqueta}»? (vacío = sin nombre)`, { valor: v.nombre === v.etiqueta ? "" : v.nombre, si: "Guardar" });
         if (a === null) return;
         const r = await fetch(`/api/reuniones/${encodeURIComponent(id)}/nombres`, {
           method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ de: v.etiqueta, a }) });
@@ -229,7 +230,7 @@ async function cargarGenteSala() {
 
 function prepararSala() {
   $("presencial-sala").addEventListener("click", async () => {
-    const titulo = prompt("¿Cómo se llama la reunión? (opcional)", "");
+    const titulo = await pedirTexto("¿Cómo se llama la reunión? (opcional)", { si: "Crear sala" });
     if (titulo === null) return;
     const boton = $("presencial-sala");
     boton.disabled = true;
@@ -425,7 +426,7 @@ function prepararPresencial() {
     $("presencial-mensaje").textContent = "Este navegador no puede grabar audio.";
   }
   $("presencial-empezar").addEventListener("click", async () => {
-    const titulo = prompt("¿Cómo se llama la reunión? (opcional)", "");
+    const titulo = await pedirTexto("¿Cómo se llama la reunión? (opcional)", { si: "Empezar" });
     if (titulo === null) return;
     const muestras = await calibrar();
     if (muestras === null) return;   // canceló
@@ -444,7 +445,7 @@ function prepararPresencial() {
     }
   });
   $("presencial-terminar").addEventListener("click", async () => {
-    if (!confirm("¿Terminar la grabación? Jarvis la resume en unos minutos.")) return;
+    if (!(await confirmar("¿Terminar la grabación? Jarvis la resume en unos minutos.", { si: "Terminar" }))) return;
     $("presencial-terminar").disabled = true;
     await grabadora.terminar("usuario");
     $("presencial-terminar").disabled = false;
@@ -510,7 +511,7 @@ function pintarEnCurso() {
         : x.estado === "agendada"
           ? `¿Cancelar la grabación de «${x.titulo}»?`
           : `¿Sacar al bot de «${x.titulo}»? Sale para todos; lo grabado hasta ahora se resume igual.`;
-      if (!confirm(pregunta)) return;
+      if (!(await confirmar(pregunta, { si: presencial ? "Terminar" : x.estado === "agendada" ? "Cancelar grabación" : "Sacar al bot", no: "Volver", peligro: !presencial }))) return;
       boton.disabled = true;
       if (presencial && grabadora.estado().id === x.id) {   // se graba en este aparato
         await grabadora.terminar("usuario");

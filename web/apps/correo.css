@@ -268,3 +268,11 @@ body.embebido { --g-barra: 0px; }
 .sugerencias li b { color: var(--g-texto); font-weight: 500; }
 .sugerencias li span { color: var(--g-tenue); font-size: 12px; }
 .sugerencias li:hover, .sugerencias li.marcada { background: var(--g-hover); }
+
+/* Estados comunes de los botones (barrido de interfaz): el mismo foco con el teclado,
+   el mismo apagado y una presion leve en toda la app. */
+button:disabled { opacity: .5; cursor: not-allowed; }
+/* Solo botones sueltos: una fila de lista entera que se encoge se ve rara. */
+:is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: scale(.97); }
+button, a { -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { :is(.icono, [class^="boton"], [class*=" boton"]):active:not(:disabled) { transform: none; } }

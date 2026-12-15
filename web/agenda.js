@@ -5,6 +5,7 @@
    una vez al día), se lee la agenda con el plugin nativo Agenda (movil/, AgendaPlugin) y
    se manda a /api/apps/whatsapp/agenda: solo nombre y número. La primera vez se pregunta;
    si dice que no, no se vuelve a preguntar (se puede hacer desde Integraciones). */
+import { confirmar } from "/dialogo.js";
 
 const PERMISO = "jarvis_agenda_permiso";     // "si" | "no"
 const ULTIMA = "jarvis_agenda_ultima";       // ms de la última sincronización
@@ -82,7 +83,7 @@ async function sincronizar(forzar) {
     if (Date.now() - Number(localStorage.getItem(ULTIMA) || 0) < CADA_MS) return null;
     if (!(await tieneWhatsApp())) return null;
     if (localStorage.getItem(PERMISO) !== "si") {
-      const si = confirm(PREGUNTA);
+      const si = await confirmar(PREGUNTA, { si: "Usar mis contactos", no: "Ahora no" });
       localStorage.setItem(PERMISO, si ? "si" : "no");
       if (!si) return null;
     }
