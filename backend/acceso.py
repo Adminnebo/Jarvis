@@ -248,15 +248,16 @@ def avisar_de_contrasenas_repetidas() -> None:
 
 _ESTILO = """
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0a0a0b;
+  body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; background:#0a0a0b;
          color:#ececf0; font:14px/1.55 "Inter",system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
-  .caja { width:min(360px,92vw); padding:28px; border:1px solid #232327; border-radius:12px; background:#111113; }
+  .caja { width:min(360px,92vw); box-sizing:border-box; padding:28px; border:1px solid #232327; border-radius:12px; background:#111113; }
   h1 { margin:0 0 4px; font-size:15px; font-weight:600; }
   p { color:#7d7d86; font-size:13px; }
   a { color:#4da3ff; text-decoration:none; } a:hover { text-decoration:underline; }
   input { width:100%; box-sizing:border-box; margin-top:12px; padding:9px 12px; border-radius:6px;
           border:1px solid #232327; background:#0a0a0b; color:#ececf0; font:inherit; outline:none; }
   input:focus { border-color:#4da3ff; box-shadow:0 0 0 3px rgba(77,163,255,.12); }
+  @supports (-webkit-touch-callout: none) { input { font-size:16px; } }
   button { width:100%; margin-top:14px; padding:9px; border:none; border-radius:6px; background:#ededf0;
            color:#0a0a0b; font:inherit; font-weight:500; cursor:pointer; }
   button:hover { background:#fff; }
@@ -269,13 +270,27 @@ _ESTILO = """
 """
 
 
+# Para que "Agregar a inicio" en iPhone/iPad (y el icono del navegador) salga con el
+# icono y el nombre de Jarvis tambien desde la pantalla de entrada. Ver web/agregar-inicio.js.
+CABEZA_APP = (
+    '<link rel="manifest" href="/manifest.webmanifest">'
+    '<link rel="icon" href="/iconos/jarvis-192.png">'
+    '<link rel="apple-touch-icon" href="/iconos/jarvis-180.png">'
+    '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-title" content="Jarvis">'
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black">'
+    '<meta name="theme-color" content="#0a0a0b">'
+)
+
+
 def pagina_login(error: str = "") -> str:
     """La primera pantalla: el correo y la contrasena de los paneles (o de una cuenta
     de Jarvis). La clave de Jarvis queda en un enlace aparte (/acceso/clave)."""
     aviso = f'<p class="mal">{error}</p>' if error else ""
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis - Entrar</title><style>{_ESTILO}</style></head><body>
+{CABEZA_APP}<title>Jarvis - Entrar</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Jarvis</h1>
   <p>Entra con el correo y la contrasena de los paneles.</p>
@@ -297,7 +312,7 @@ def pagina_clave(error: str = "") -> str:
     aviso = f'<p class="mal">{error}</p>' if error else ""
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis - Clave</title><style>{_ESTILO}</style></head><body>
+{CABEZA_APP}<title>Jarvis - Clave</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Jarvis</h1>
   <p>Entrar con la clave de Jarvis.</p>
@@ -324,7 +339,7 @@ def pagina_registro(error: str = "", hecho: str = "") -> str:
     )
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis - Nueva organizacion</title><style>{_ESTILO}</style></head><body>
+{CABEZA_APP}<title>Jarvis - Nueva organizacion</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Nueva organizacion</h1>
   <p>Con la primera persona que la administra. Esa persona entra despues con
@@ -352,7 +367,7 @@ def pagina_entrar_cuenta(error: str = "") -> str:
 def pagina_sin_proteger() -> str:
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis - falta configurar</title><style>{_ESTILO}</style></head><body>
+{CABEZA_APP}<title>Jarvis - falta configurar</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Falta una contrasena</h1>
   <p>Jarvis no se sirve en un servidor sin proteccion. Quien tenga esta URL
@@ -421,7 +436,7 @@ function marcarQueVieneDeUnPanel() {
 """
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis</title><style>{_ESTILO}</style></head><body>
+{CABEZA_APP}<title>Jarvis</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Jarvis</h1>
   <p id="mensaje">Entrando...</p>
@@ -439,6 +454,8 @@ LIBRES = (
     # Cerrar sesion tiene que funcionar aunque la cookie ya no valga.
     "/salir",
     "/acceso/cuenta", "/acceso/clave", "/api/dispositivos/vincular", "/privacidad", "/acerca",
+    # El manifiesto y los iconos de "Agregar a inicio": iOS los pide sin sesion.
+    "/manifest.webmanifest",
     # Vuelve de Google sin cookie garantizada; la protege el state firmado (gmail.py).
     "/integraciones/gmail/callback",
     # Lo cargan los paneles de JH desde otro dominio (sin cookie de Jarvis).
@@ -467,7 +484,7 @@ LIBRES = (
 # cuenta) y manda niveles con su token; lo revisa rutas_salas.py.
 LIBRES_PATRON = re.compile(r"^/api/reuniones/[0-9a-f]{32}/(eventos|audio|hablantes|voces)$|^/reuniones/accion$"
                            r"|^/sala/[A-Za-z0-9_-]{12}$|^/api/salas/[A-Za-z0-9_-]{12}(/unirse|/niveles)?$"
-                           r"|^/apps/(sala\.js|sala\.css|niveles\.js)$")
+                           r"|^/apps/(sala\.js|sala\.css|niveles\.js)$|^/iconos/jarvis-[0-9a-z-]+\.png$")
 
 
 def es_libre(ruta: str) -> bool:

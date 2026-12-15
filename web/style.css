@@ -1494,3 +1494,8 @@ body.embebido #btn-reiniciar { display: none !important; }
   .pie-orbe { display: none; }
   .avatar { height: 24vh; height: 24dvh; }
 }
+
+/* iOS agranda la pagina al tocar un campo con letra de menos de 16px: en iPhone/iPad, 16px. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select { font-size: 16px !important; }
+}

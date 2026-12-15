@@ -4,6 +4,7 @@
    pregunta. Ver docs/superpowers/specs/2026-11-23-estructura-unica-design.md. */
 
 import { alTocarUnAviso } from "/notificaciones.js";
+import { explicar as explicarAgregarAInicio, pastilla as pastillaDeInicio, sePuedeAgregar } from "/agregar-inicio.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -237,6 +238,7 @@ function ubicarMenu(menu, boton) {
 }
 
 const ICONOS_AJUSTES = {
+  inicio: '<path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5zm6 3h2v3h3v2h-3v3h-2v-3H8v-2h3z"/>',
   integraciones: '<path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7s2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/>',
   consumo: '<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>',
   fuentes: '<path d="M12 3C7.58 3 4 4.79 4 7v10c0 2.21 3.59 4 8 4s8-1.79 8-4V7c0-2.21-3.58-4-8-4zm0 2c3.87 0 6 1.5 6 2s-2.13 2-6 2-6-1.5-6-2 2.13-2 6-2zm6 12c0 .5-2.13 2-6 2s-6-1.5-6-2v-2.23c1.61.78 3.72 1.23 6 1.23s4.39-.45 6-1.23V17zm0-4.55c-1.3.95-3.58 1.55-6 1.55s-4.7-.6-6-1.55V9.64c1.47.83 3.61 1.36 6 1.36s4.53-.53 6-1.36v2.81z"/>',
@@ -254,6 +256,7 @@ function abrirAjustes(boton, conAvisos = false) {
   // Integraciones es de cada persona (ahi tambien se vinculan el reloj y los lentes);
   // lo de abajo, solo del super admin.
   const items = [["integraciones", "Integraciones"]];
+  if (sePuedeAgregar()) items.push(["inicio", "Agregar a inicio"]);   // iPhone/iPad, en el navegador
   if (admin) {
     items.push(null, "Administración", ["consumo", "Consumo"], ["fuentes", "Fuentes"]);
     if (estado.esAdminOrg) items.push(["organizacion", "Organización"]);
@@ -274,7 +277,11 @@ function abrirAjustes(boton, conAvisos = false) {
     const b = document.createElement("button");
     b.setAttribute("role", "menuitem");
     b.innerHTML = `<svg viewBox="0 0 24 24">${ICONOS_AJUSTES[clave]}</svg>${texto}`;
-    b.addEventListener("click", () => abrirPanel(clave));
+    b.addEventListener("click", () => {
+      if (clave !== "inicio") return abrirPanel(clave);
+      cerrarMenus();
+      explicarAgregarAInicio();
+    });
     menu.appendChild(b);
   }
   mostrarMenu(menu, boton);
@@ -495,6 +502,7 @@ function dentroDeOtraEstructura() {
 async function arrancar() {
   pintarRiel();
   ir(vistaDeLaDireccion(), { empujar: false });
+  pastillaDeInicio();   // solo en iPhone/iPad, en el navegador
   alTocarUnAviso((jid) => { abrirChatDeWhatsApp(jid); cargarAvisos(); });   // notificaciones del APK
   try {
     const datos = await (await fetch("/api/estado")).json();

@@ -34,6 +34,15 @@ const ESTILO = `
 .jd button.jd-si:hover { background: #fff; }
 .jd button.jd-peligro { background: #e5484d; border-color: #e5484d; color: #fff; }
 .jd button.jd-peligro:hover { background: #f05a5f; }
+/* iOS agranda la pagina al escribir en un campo de menos de 16px */
+@supports (-webkit-touch-callout: none) { .jd input { font-size: 16px; } }
+/* Agregar a inicio (agregar-inicio.js) */
+.ai { display: grid; gap: 10px; justify-items: start; }
+.ai-logo { border-radius: 14px; }
+.jd p.ai-titulo { font-size: 16px; font-weight: 600; }
+.jd p.ai-sub { color: var(--texto-suave, #9a9aa3); font-size: 13px; }
+.ai ol { margin: 4px 0; padding-left: 20px; display: grid; gap: 8px; }
+.ai-icono { width: 18px; height: 18px; fill: var(--acento, #4da3ff); vertical-align: -3px; }
 `;
 
 function prepararEstilo() {
@@ -45,12 +54,13 @@ function prepararEstilo() {
 }
 
 /** Abre el dialogo y resuelve con el boton tocado: "si", "no" (o Escape / tocar fuera). */
-function abrir({ texto, si, no, peligro = false, campo = null }) {
+function abrir({ texto, si, no, peligro = false, campo = null, contenido = null }) {
   prepararEstilo();
   const dialogo = document.createElement("dialog");
   dialogo.className = "jd";
   dialogo.innerHTML = `<form method="dialog"><p></p>${campo ? "<input>" : ""}<menu></menu></form>`;
-  dialogo.querySelector("p").textContent = texto;
+  if (contenido) dialogo.querySelector("p").replaceWith(contenido);
+  else dialogo.querySelector("p").textContent = texto;
   const entrada = dialogo.querySelector("input");
   if (entrada) {
     entrada.value = campo.valor ?? "";
@@ -94,6 +104,11 @@ export async function confirmar(texto, { si = "Aceptar", no = "Cancelar", peligr
 
 export async function avisar(texto, { boton = "Entendido" } = {}) {
   await abrir({ texto, si: boton });
+}
+
+/** Un contenido armado (un nodo) con un solo boton para cerrar. */
+export async function mostrar(nodo, { boton = "Entendido" } = {}) {
+  await abrir({ contenido: nodo, si: boton });
 }
 
 /** El texto escrito, o null si cancelo. */
