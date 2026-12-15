@@ -55,10 +55,13 @@ INSTRUCCIONES = (
 class ErrorDrive(Exception):
     """Algo que se le puede decir a la persona tal cual."""
 
-    def __init__(self, mensaje: str, sin_permiso: bool = False, apagado: bool = False):
+    def __init__(self, mensaje: str, sin_permiso: bool = False, apagado: bool = False,
+                 sin_google: bool = False, no_existe: bool = False):
         super().__init__(mensaje)
         self.sin_permiso = sin_permiso
         self.apagado = apagado
+        self.sin_google = sin_google
+        self.no_existe = no_existe
 
 
 SIN_GOOGLE = "No tienes Google conectado: conectalo en Integraciones para usar tu Drive."
@@ -94,21 +97,23 @@ def _pedir(ruta: str, token: str, params: dict | None = None) -> httpx.Response:
     if razones & {"cannotDownloadFile", "cannotExportFile"}:
         raise ErrorDrive("El dueño de ese archivo no permite descargarlo: solo se puede ver en Drive.")
     if r.status_code == 401:
-        raise ErrorDrive("Google retiro el acceso: vuelve a conectar Google en Integraciones.")
+        raise ErrorDrive("Google retiro el acceso: vuelve a conectar Google en Integraciones.", sin_google=True)
     if r.status_code == 404:
-        raise ErrorDrive("Ese archivo no existe en tu Drive o ya no tienes acceso.")
+        raise ErrorDrive("Ese archivo no existe en tu Drive o ya no tienes acceso.", no_existe=True)
     raise ErrorDrive(f"Google Drive respondio {r.status_code}.")
 
 
 def token(usuario_id: str) -> str:
     conexion = integraciones.conexion(usuario_id)
     if not conexion or conexion["estado"] != "conectado" or not conexion["token"]:
-        raise ErrorDrive(SIN_GOOGLE)
+        raise ErrorDrive(SIN_GOOGLE, sin_google=True)
     try:
         acceso = gmail.token_de_acceso(conexion["token"])
         dados = gmail.permisos(conexion["token"])
     except gmail.ErrorGmail as error:
-        raise ErrorDrive(str(error)) from error
+        if error.revocado:
+            integraciones.marcar_desconectado(usuario_id, str(error))
+        raise ErrorDrive(str(error), sin_google=error.revocado) from error
     if gmail.DRIVE not in dados:
         raise ErrorDrive(SIN_PERMISO, sin_permiso=True)
     return acceso
@@ -256,3 +261,151 @@ def fecha_corta(iso: str) -> str:
         return datetime.fromisoformat(iso).strftime("%d/%m/%Y")
     except ValueError:
         return iso
+
+
+# ---------------------------------------------------------------- la pestaña Drive (/apps/drive)
+# Navegar como en drive.google.com, sin escribir nada: carpetas, compartidos, recientes, buscar,
+# los datos de un archivo y una vista previa (solo imagen y PDF; Docs, Sheets y Slides pasados a
+# PDF por Google). Ver rutas_apps_drive.py.
+
+CARPETA = GOOGLE + "folder"
+CAMPOS_LISTA = CAMPOS + ",parents,thumbnailLink,shortcutDetails(targetId,targetMimeType)"
+MAX_PAGINA = 100
+MAX_VISTA = 15 * 1024 * 1024   # tope de la vista previa (bajar o exportar)
+MAX_MINIATURA = 2 * 1024 * 1024
+VISTA_DIRECTA = ("image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf")   # sin SVG: trae scripts
+VISTA_EXPORTADA = (GOOGLE + "document", GOOGLE + "spreadsheet", GOOGLE + "presentation", GOOGLE + "drawing")
+VISTAS = ("mia", "compartidos", "recientes")
+
+
+def _id_valido(archivo_id: str) -> str:
+    archivo_id = (archivo_id or "").strip()
+    if not re.fullmatch(r"[\w-]{1,200}", archivo_id):
+        raise ErrorDrive("Ese no es un id de archivo de Drive.", no_existe=True)
+    return archivo_id
+
+
+def _de_lista(f: dict) -> dict:
+    """Lo de _archivo mas lo que necesita la lista: si es carpeta, si hay vista previa y la miniatura.
+    Un acceso directo se muestra como lo que apunta (carpeta o archivo, con el id de destino)."""
+    destino = f.get("shortcutDetails") or {}
+    if destino.get("targetId"):
+        f = {**f, "id": destino["targetId"], "mimeType": destino.get("targetMimeType") or f.get("mimeType")}
+    a = _archivo(f)
+    a["carpeta"] = a["mime"] == CARPETA
+    a["vista"] = previsualizable(a["mime"], a["tamano"])
+    a["miniatura"] = bool(f.get("thumbnailLink"))
+    a["padre"] = (f.get("parents") or [None])[0]
+    return a
+
+
+def previsualizable(mime: str, tamano: int | None = None) -> bool:
+    if mime in VISTA_EXPORTADA:
+        return True
+    return mime in VISTA_DIRECTA and (tamano is None or tamano <= MAX_VISTA)
+
+
+def listar(usuario_id: str, vista: str = "mia", carpeta: str = "", texto: str = "",
+           pagina: str = "", limite: int = 50) -> dict:
+    """{archivos, siguiente}. Con texto busca en todo el Drive; con carpeta, lo de adentro; si no,
+    la vista: mia (raiz de Mi unidad), compartidos (conmigo) o recientes."""
+    acceso = token(usuario_id)
+    params = {"pageSize": max(1, min(limite, MAX_PAGINA)), "fields": f"nextPageToken,files({CAMPOS_LISTA})",
+              "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+    texto = (texto or "").strip()
+    if texto:
+        t = _comillas(texto)
+        params["q"] = f"trashed = false and (name contains '{t}' or fullText contains '{t}')"
+        params["corpora"] = "allDrives"
+    elif carpeta:
+        params["q"] = f"'{_id_valido(carpeta)}' in parents and trashed = false"
+        params["orderBy"] = "folder,name_natural"
+    elif vista == "compartidos":
+        params["q"] = "sharedWithMe and trashed = false"
+        params["orderBy"] = "sharedWithMeTime desc"
+    elif vista == "recientes":
+        params["q"] = f"trashed = false and mimeType != '{CARPETA}'"
+        params["orderBy"] = "recency desc"
+    else:
+        params["q"] = "'root' in parents and trashed = false"
+        params["orderBy"] = "folder,name_natural"
+    if pagina:
+        params["pageToken"] = pagina[:1000]
+    datos = _pedir("/files", acceso, params).json()
+    archivos = [_de_lista(f) for f in datos.get("files") or []]
+    if texto:   # carpetas primero, despues los que lo tienen en el nombre
+        plano = texto.lower()
+        archivos.sort(key=lambda a: (not a["carpeta"], plano not in a["nombre"].lower()))
+    return {"archivos": archivos, "siguiente": datos.get("nextPageToken") or None}
+
+
+def datos(usuario_id: str, archivo_id: str) -> dict:
+    acceso = token(usuario_id)
+    archivo_id = _id_valido(archivo_id)
+    return _de_lista(_pedir(f"/files/{archivo_id}", acceso,
+                            {"fields": CAMPOS_LISTA, "supportsAllDrives": "true"}).json())
+
+
+def ruta(usuario_id: str, carpeta_id: str, maximo: int = 12) -> list[dict]:
+    """Las migas de pan hasta la carpeta (de arriba hacia abajo): [{id, nombre}]. La raiz de Mi
+    unidad se llama asi; si una carpeta de arriba no es de la persona (compartida), ahi se corta."""
+    acceso = token(usuario_id)
+    actual = _id_valido(carpeta_id)
+    raiz = _pedir("/files/root", acceso, {"fields": "id"}).json().get("id")
+    salida = []
+    for _ in range(maximo):
+        if actual in ("root", raiz):
+            salida.append({"id": "root", "nombre": "Mi unidad"})
+            break
+        try:
+            f = _pedir(f"/files/{actual}", acceso, {"fields": "id,name,parents", "supportsAllDrives": "true"}).json()
+        except ErrorDrive:
+            break   # sin acceso a la de arriba: la ruta empieza en la ultima que se ve
+        salida.append({"id": f["id"], "nombre": f.get("name") or "(sin nombre)"})
+        padres = f.get("parents") or []
+        if not padres:
+            break
+        actual = padres[0]
+    return list(reversed(salida))
+
+
+def vista_previa(usuario_id: str, archivo_id: str) -> tuple[bytes, str, str]:
+    """(contenido, mime, nombre) para ver dentro de Jarvis: imagen o PDF. Docs, Sheets, Slides y
+    dibujos los pasa Google a PDF. Lo demas, no: se abre en Drive."""
+    acceso = token(usuario_id)
+    a = datos(usuario_id, archivo_id)
+    if a["mime"] in VISTA_EXPORTADA:
+        contenido = _exportar(acceso, a["id"], "application/pdf")
+        mime = "application/pdf"
+    elif a["mime"] in VISTA_DIRECTA:
+        if a["tamano"] and a["tamano"] > MAX_VISTA:
+            raise ErrorDrive(f"«{a['nombre']}» es muy grande para verlo aqui: abrelo en Drive.")
+        contenido, mime = _bajar(acceso, a["id"]), a["mime"]
+    else:
+        raise ErrorDrive(f"«{a['nombre']}» no tiene vista previa en Jarvis: abrelo en Drive.")
+    if len(contenido) > MAX_VISTA:
+        raise ErrorDrive(f"«{a['nombre']}» es muy grande para verlo aqui: abrelo en Drive.")
+    return contenido, mime, a["nombre"]
+
+
+def miniatura(usuario_id: str, archivo_id: str) -> tuple[bytes, str]:
+    """La miniatura que hace Google (pedida con el token de la persona). Solo a hosts de Google."""
+    from urllib.parse import urlparse
+
+    acceso = token(usuario_id)
+    archivo_id = _id_valido(archivo_id)
+    enlace = _pedir(f"/files/{archivo_id}", acceso, {"fields": "thumbnailLink", "supportsAllDrives": "true"}
+                    ).json().get("thumbnailLink") or ""
+    host = (urlparse(enlace).hostname or "").lower()
+    if urlparse(enlace).scheme != "https" or not (host.endswith(".googleusercontent.com") or host.endswith(".google.com")):
+        raise ErrorDrive("Ese archivo no tiene miniatura.", no_existe=True)
+    try:
+        r = _http().get(enlace, headers={"authorization": f"Bearer {acceso}"})
+    except httpx.HTTPError as error:
+        raise ErrorDrive(f"No se pudo traer la miniatura: {error}") from error
+    mime = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if r.status_code >= 400 or mime not in ("image/jpeg", "image/png", "image/webp", "image/gif") \
+            or len(r.content) > MAX_MINIATURA:
+        raise ErrorDrive("Ese archivo no tiene miniatura.", no_existe=True)
+    return r.content, mime
+

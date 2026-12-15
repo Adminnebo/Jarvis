@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1b1b">
+  <title>Drive · Jarvis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/drive.css">
+</head>
+<body>
+  <header class="jarvis-barra">
+    <a href="/" class="jarvis-volver" aria-label="Volver a Jarvis">&larr; Jarvis</a>
+    <span class="jarvis-cuenta">Drive</span>
+  </header>
+
+  <div class="d" id="app">
+    <header class="d-arriba">
+      <form class="buscar" id="buscar" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="q" type="search" placeholder="Buscar en Drive" autocomplete="off" aria-label="Buscar en Drive" enterkeyhint="search">
+        <button type="button" class="icono chico" id="q-borrar" aria-label="Borrar búsqueda" hidden><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      </form>
+    </header>
+
+    <nav class="d-lado" aria-label="Secciones del Drive">
+      <div class="secciones" id="secciones" role="tablist">
+        <button type="button" role="tab" data-vista="mia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg><span>Mi unidad</span></button>
+        <button type="button" role="tab" data-vista="compartidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg><span>Compartidos<span class="largo"> conmigo</span></span></button>
+        <button type="button" role="tab" data-vista="recientes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7z"/></svg><span>Recientes</span></button>
+      </div>
+      <p class="lado-nota">Solo lectura: Jarvis no cambia nada en tu Drive.</p>
+    </nav>
+
+    <main class="d-centro">
+      <nav class="migas" id="migas" aria-label="Ubicación"></nav>
+      <div class="encabezado" aria-hidden="true"><span>Nombre</span><span class="col-dueno">Propietario</span><span class="col-fecha">Modificado</span><span class="col-tamano">Tamaño</span></div>
+      <ul class="lista" id="lista" aria-label="Archivos"></ul>
+      <p class="vacio" id="vacio" hidden></p>
+      <div class="mas-fila"><button type="button" class="boton-borde" id="btn-mas" hidden>Cargar más</button></div>
+    </main>
+
+    <!-- detalle de un archivo: a la derecha en computadora, hoja de abajo en celular -->
+    <aside class="detalle" id="detalle" hidden aria-labelledby="detalle-nombre" tabindex="-1">
+      <header>
+        <h2 id="detalle-nombre"></h2>
+        <button type="button" class="icono" id="detalle-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      </header>
+      <div class="detalle-miniatura" id="detalle-miniatura"></div>
+      <dl class="detalle-datos" id="detalle-datos"></dl>
+      <div class="detalle-botones">
+        <button type="button" class="boton-azul" id="btn-vista" hidden>Vista previa</button>
+        <a class="boton-borde" id="btn-abrir" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>
+        <button type="button" class="boton-borde" id="btn-jarvis">Pregúntale a Jarvis</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- vista previa a pantalla completa (imagen o PDF) -->
+  <div class="previa" id="previa" hidden role="dialog" aria-modal="true" aria-labelledby="previa-nombre">
+    <header>
+      <button type="button" class="icono" id="previa-cerrar" aria-label="Cerrar vista previa"><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      <h2 id="previa-nombre"></h2>
+      <a class="boton-borde" id="previa-abrir" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>
+    </header>
+    <div class="previa-cuerpo" id="previa-cuerpo"></div>
+  </div>
+
+  <div class="conectar" id="conectar" hidden>
+    <div class="conectar-caja">
+      <h2>Tu Drive en Jarvis</h2>
+      <p id="conectar-texto">Conecta tu cuenta de Google (y marca la casilla del Drive) para ver tus archivos sin salir de Jarvis. Solo lectura: Jarvis no cambia nada.</p>
+      <a class="boton-azul" href="/integraciones/gmail/conectar" target="_top" id="conectar-boton">Conectar Google</a>
+    </div>
+  </div>
+
+  <div class="aviso" id="aviso" role="status" hidden><span id="aviso-texto"></span></div>
+
+  <script type="module" src="/apps/drive.js"></script>
+</body>
+</html>
