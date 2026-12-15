@@ -110,4 +110,4 @@ def test_sin_supabase_configurado_no_se_le_pregunta(monkeypatch):
 
 
 def test_la_pagina_de_login_ofrece_el_correo_de_los_paneles():
-    assert "el mismo de los paneles" in TestClient(app).get("/acceso").text
+    assert "correo y la contrasena de los paneles" in TestClient(app).get("/acceso").text

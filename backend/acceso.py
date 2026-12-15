@@ -270,23 +270,44 @@ _ESTILO = """
 
 
 def pagina_login(error: str = "") -> str:
+    """La primera pantalla: el correo y la contrasena de los paneles (o de una cuenta
+    de Jarvis). La clave de Jarvis queda en un enlace aparte (/acceso/clave)."""
     aviso = f'<p class="mal">{error}</p>' if error else ""
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis</title><style>{_ESTILO}</style></head><body>
+<title>Jarvis - Entrar</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Jarvis</h1>
-  <p>Esta instancia esta protegida.</p>
+  <p>Entra con el correo y la contrasena de los paneles.</p>
+  <form method="post" action="/acceso/cuenta">
+    <input type="email" name="email" placeholder="Correo" required
+           autofocus autocomplete="email">
+    <input type="password" name="password" placeholder="Contrasena" required
+           autocomplete="current-password">
+    <button type="submit">Entrar</button>
+  </form>
+  {aviso}
+  <p style="margin-top:18px;"><a href="/acceso/clave">Entrar con la clave de Jarvis</a></p>
+  <p><a href="/acerca">Que es el Asistente Virtual</a> · <a href="/privacidad">Politica de privacidad</a></p>
+</div></body></html>"""
+
+
+def pagina_clave(error: str = "") -> str:
+    """Entrar con la clave de Jarvis (JARVIS_PASSWORD y las de cada persona)."""
+    aviso = f'<p class="mal">{error}</p>' if error else ""
+    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis - Clave</title><style>{_ESTILO}</style></head><body>
+<div class="caja">
+  <h1>Jarvis</h1>
+  <p>Entrar con la clave de Jarvis.</p>
   <form method="post" action="/acceso">
-    <input type="password" name="clave" placeholder="Contrasena"
+    <input type="password" name="clave" placeholder="Clave de Jarvis"
            autofocus autocomplete="current-password">
     <button type="submit">Entrar</button>
   </form>
   {aviso}
-  <p style="margin-top:18px;">
-    <a href="/acceso/cuenta">Entrar con tu correo (el mismo de los paneles)</a>
-  </p>
-  <p><a href="/acerca">Que es el Asistente Virtual</a> · <a href="/privacidad">Politica de privacidad</a></p>
+  <p style="margin-top:18px;"><a href="/acceso">Entrar con el correo de los paneles</a></p>
 </div></body></html>"""
 
 
@@ -324,23 +345,8 @@ def pagina_registro(error: str = "", hecho: str = "") -> str:
 
 
 def pagina_entrar_cuenta(error: str = "") -> str:
-    aviso = f'<p class="mal">{error}</p>' if error else ""
-    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis - Entrar</title><style>{_ESTILO}</style></head><body>
-<div class="caja">
-  <h1>Entrar</h1>
-  <p>Con tu cuenta de Jarvis o con el correo y la contrasena de los paneles.</p>
-  <form method="post" action="/acceso/cuenta">
-    <input type="email" name="email" placeholder="Correo" required
-           autofocus autocomplete="email">
-    <input type="password" name="password" placeholder="Contrasena" required
-           autocomplete="current-password">
-    <button type="submit">Entrar</button>
-  </form>
-  {aviso}
-  <p style="margin-top:18px;"><a href="/privacidad">Politica de privacidad</a></p>
-</div></body></html>"""
+    """/acceso/cuenta: la misma pantalla que la primera (correo de los paneles)."""
+    return pagina_login(error)
 
 
 def pagina_sin_proteger() -> str:
@@ -432,7 +438,7 @@ LIBRES = (
     "/acceso", "/api/salud", "/api/version", "/entrar", "/acceso/supabase",
     # Cerrar sesion tiene que funcionar aunque la cookie ya no valga.
     "/salir",
-    "/acceso/cuenta", "/api/dispositivos/vincular", "/privacidad", "/acerca",
+    "/acceso/cuenta", "/acceso/clave", "/api/dispositivos/vincular", "/privacidad", "/acerca",
     # Vuelve de Google sin cookie garantizada; la protege el state firmado (gmail.py).
     "/integraciones/gmail/callback",
     # Lo cargan los paneles de JH desde otro dominio (sin cookie de Jarvis).

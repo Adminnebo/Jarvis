@@ -423,3 +423,32 @@ def test_el_pedido_del_reloj_se_marca_como_tal(cliente, monkeypatch):
     cliente.post("/api/chat", json={"mensaje": "hola"})
 
     assert vistos == [consumo.RELOJ_SIN_VINCULAR, "navegador"]
+
+
+# ---------------------------------------------------------------------------
+# La primera pantalla es la del correo de los paneles; la clave de Jarvis, aparte
+# ---------------------------------------------------------------------------
+
+def test_primera_pantalla_es_el_correo_de_los_paneles(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    monkeypatch.setenv("JARVIS_PASSWORD", "clave-de-prueba")
+    cliente = TestClient(app)
+    for ruta in ("/", "/acceso"):
+        r = cliente.get(ruta)
+        assert 'action="/acceso/cuenta"' in r.text and 'name="email"' in r.text, ruta
+        assert 'name="clave"' not in r.text, ruta
+        assert 'href="/acceso/clave"' in r.text, ruta
+
+
+def test_la_clave_de_jarvis_sigue_entrando(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    monkeypatch.setenv("JARVIS_PASSWORD", "clave-de-prueba")
+    cliente = TestClient(app)
+    r = cliente.get("/acceso/clave")
+    assert r.status_code == 200 and 'name="clave"' in r.text and 'action="/acceso"' in r.text
+    mala = cliente.post("/acceso", data={"clave": "otra"}, follow_redirects=False)
+    assert mala.status_code == 401 and 'name="clave"' in mala.text and "Clave incorrecta" in mala.text
+    buena = cliente.post("/acceso", data={"clave": "clave-de-prueba"}, follow_redirects=False)
+    assert buena.status_code == 303 and buena.headers["location"] == "/"
