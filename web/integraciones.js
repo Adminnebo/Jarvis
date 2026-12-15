@@ -1,7 +1,7 @@
-/* Panel de Integraciones: una tarjeta por app (Gmail, WhatsApp, Outlook), la de
+/* Panel de Integraciones: una tarjeta por app (Google, WhatsApp, Outlook), la de
    "Reloj y lentes" (los aparatos de la persona) y, si hay alguna conectada, la
    tarjeta "Avisos" con las reglas de "importante" y el WhatsApp donde llegan los
-   avisos. Outlook trae además el horario laboral. */
+   avisos. El horario laboral va con el calendario (Google, o el Outlook por Zernio). */
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
@@ -22,7 +22,7 @@ const APPS = {
     // Si falta algo de lo que se puede dar, un boton para volver a pasar por Google y marcarlo.
     agregar: "Agregar permisos",
     // El horario va en la tarjeta de Outlook si está conectado; si no, aquí (si dio el calendario).
-    extra: (app, apps) => app.calendario && !apps.some((a) => a.app === "outlook" && a.estado === "conectado")
+    extra: (app, apps) => app.calendario && !apps.some((a) => a.app === "outlook" && a.estado === "conectado" && a.calendario)
       ? formularioDeHorario() : null,
     avisoConectado: (app) => app.calendario === false
       ? "Jarvis todavía no puede ver tu calendario de Google: toca Agregar permisos y marca la casilla del calendario."
@@ -39,9 +39,11 @@ const APPS = {
   outlook: {
     conectar: "Conectar Outlook", cambiar: "Reconectar",
     ruta: "/integraciones/outlook/conectar", borrar: "/api/integraciones/outlook",
-    adios: (c) => `¿Desconectar ${c}? Jarvis dejará de leer tu correo y tu calendario de Outlook.`,
-    nota: "Entrarás con tu cuenta de Microsoft. Si tu empresa usa Microsoft 365, puede que su administrador tenga que aprobar la app la primera vez.",
-    extra: () => formularioDeHorario(),
+    adios: (c) => `¿Desconectar ${c}? Jarvis dejará de leer tu correo de Outlook.`,
+    nota: "Entrarás con tu cuenta de Microsoft y aceptas los permisos. Si tu empresa usa Microsoft 365, puede que su administrador tenga que aprobar Jarvis la primera vez.",
+    agregar: "Agregar permisos",
+    // El horario es del calendario: solo si este Outlook lo trae.
+    extra: (app) => app.calendario ? formularioDeHorario() : null,
   },
 };
 

@@ -316,6 +316,15 @@ _ESQUEMA = """
         actualizado TEXT NOT NULL
     );
 
+    -- Outlook con la app propia de Microsoft: el id de hilo de Graph es largo
+    -- (~130 caracteres); al modelo y a los avisos se les da uno corto.
+    CREATE TABLE IF NOT EXISTS outlook_hilos (
+        usuario_id TEXT NOT NULL,
+        corto TEXT NOT NULL,
+        conversacion TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, corto)
+    );
+
     -- Quien dio permiso al calendario de Google al conectar Gmail (la casilla
     -- es opcional). Ver google_calendario.py.
     CREATE TABLE IF NOT EXISTS google_calendario (

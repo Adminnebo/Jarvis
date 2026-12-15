@@ -1,6 +1,6 @@
 """Lo que hacen las herramientas de correo: buscar, leer, preparar y enviar.
 
-Siempre con el correo de quien habla: su Gmail, su Outlook (por Zernio) o los
+Siempre con el correo de quien habla: su Gmail, su Outlook (app propia o Zernio) o los
 dos. Los ids de Outlook llevan "o:" delante y son de hilo; los de Gmail van sin
 prefijo, como siempre (asi siguen valiendo los avisos viejos). Enviar es en dos
 pasos, como WhatsApp: preparar() arma el borrador y devuelve el texto para
@@ -46,7 +46,7 @@ def _tiene_gmail(usuario_id: str) -> bool:
 
 def _buzones(usuario_id: str) -> list[str]:
     salida = (["gmail"] if _tiene_gmail(usuario_id) else []) + \
-             (["outlook"] if integraciones.cuenta_outlook(usuario_id) else [])
+             (["outlook"] if outlook.conectado(usuario_id) else [])
     if not salida:
         raise ErrorCorreo("No tienes correo conectado. Conecta Gmail u Outlook en Integraciones "
                           "(menu de arriba) y vuelve a pedirmelo.")

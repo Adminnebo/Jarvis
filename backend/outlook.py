@@ -1,7 +1,11 @@
-"""Outlook (Microsoft 365 / Outlook.com) de cada persona por Zernio: el correo y sus avisos.
+"""Outlook (Microsoft 365 / Outlook.com) de cada persona: el correo y sus avisos.
 
-La cuenta de Microsoft vive en el mismo perfil de Zernio que el WhatsApp de la
-persona. Correo: buscar, leer, responder y enviar (lo llama correo.py; los ids
+Dos formas de conexion. La de ahora: la app propia de Jarvis en Microsoft
+(microsoft.py, Graph), con el refresh token en integraciones, como Gmail; los
+ids de hilo son cortos (integraciones.corto_de_hilo) y los avisos salen de
+revisar la bandeja cada pocos minutos. La de antes: por Zernio, con la cuenta en
+el mismo perfil que el WhatsApp de la persona. Si la persona tiene token de
+Microsoft se usa Graph; si no, Zernio. Correo: buscar, leer, responder y enviar (lo llama correo.py; los ids
 que salen de aqui son de hilo y llevan "o:" delante). Avisos: el webhook solo
 anota a la persona "por revisar"; el hilo de fondo lista los hilos nuevos desde
 el cursor y los clasifica con las reglas de siempre. El calendario esta en
@@ -9,6 +13,7 @@ calendario.py.
 Ver docs/superpowers/specs/2026-11-18-integraciones-outlook-calendario-design.md.
 """
 
+import hashlib
 import html
 import os
 import re
@@ -16,10 +21,11 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import avisos, integraciones, zernio
+from . import avisos, integraciones, microsoft, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/outlook/callback"
-BARRIDO = 1800         # respaldo del webhook, por persona
+BARRIDO = 1800         # respaldo del webhook, por persona (Zernio)
+BARRIDO_GRAPH = 120    # con la app propia no hay webhook: se mira la bandeja cada 2 minutos
 MAX_POR_VUELTA = 20
 PERDIDO = {"account_scope_missing", "admin_consent_required", "mailbox_not_available"}
 
@@ -43,6 +49,146 @@ def _cuando(texto: str | None) -> datetime:
 # --------------------------------------------------------------------------
 # Cuenta y errores
 # --------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------
+# App propia de Microsoft (Graph): el token de cada persona
+# --------------------------------------------------------------------------
+
+_tokens: dict[str, tuple[str, float]] = {}   # usuario -> (access token, vence)
+_permisos: dict[str, set[str]] = {}          # usuario -> permisos que dio
+_candado_token = threading.Lock()
+
+
+def por_graph(usuario_id: str) -> bool:
+    """Si la persona conecto Outlook con la app propia (hay token de Microsoft)."""
+    actual = integraciones.conexion(usuario_id, "outlook")
+    return bool(actual and actual["estado"] == "conectado" and actual["token"])
+
+
+def conectado(usuario_id: str) -> bool:
+    return por_graph(usuario_id) or bool(integraciones.cuenta_outlook(usuario_id))
+
+
+def _guardar(usuario_id: str, datos: dict) -> str:
+    """Con _candado_token tomado."""
+    _tokens[usuario_id] = (datos["access_token"], time.time() + int(datos.get("expires_in") or 3600) - 120)
+    if datos.get("scope"):
+        _permisos[usuario_id] = microsoft.concedidos(datos["scope"])
+    return datos["access_token"]
+
+
+def olvidar(usuario_id: str) -> None:
+    with _candado_token:
+        _tokens.pop(usuario_id, None)
+        _permisos.pop(usuario_id, None)
+
+
+def token(usuario_id: str) -> str:
+    """El access token de Graph. Renueva si vencio y guarda el refresh token nuevo."""
+    with _candado_token:   # una renovacion a la vez: Microsoft rota el refresh token
+        guardado = _tokens.get(usuario_id)
+        if guardado and guardado[1] > time.time():
+            return guardado[0]
+        actual = integraciones.conexion(usuario_id, "outlook")
+        if not actual or actual["estado"] != "conectado" or not actual["token"]:
+            raise ErrorOutlook("No tienes Outlook conectado. Conectalo en Integraciones (menu de arriba) "
+                               "y vuelve a pedirmelo.")
+        try:
+            datos = microsoft.renovar(actual["token"])
+        except microsoft.ErrorMicrosoft as error:
+            fallo = error
+        else:
+            if datos.get("refresh_token") and datos["refresh_token"] != actual["token"]:
+                integraciones.cambiar_token(usuario_id, "outlook", datos["refresh_token"])
+            return _guardar(usuario_id, datos)
+    raise _graph_error(usuario_id, fallo) from fallo   # fuera del candado: olvidar() lo toma
+
+
+def partes(usuario_id: str) -> list[dict]:
+    """Lo que dio la persona en Microsoft, para la tarjeta (una linea por cosa)."""
+    with _candado_token:
+        conocidos = _permisos.get(usuario_id)
+    if conocidos is None:
+        olvidar(usuario_id)   # se fuerza una renovacion, que trae los permisos
+        token(usuario_id)
+        with _candado_token:
+            conocidos = _permisos.get(usuario_id, set())
+    return microsoft.partes(conocidos)
+
+
+def conectar_microsoft(usuario_id: str, codigo: str) -> str:
+    """Termina el OAuth de Microsoft: guarda la conexion y devuelve la direccion."""
+    datos = microsoft.canjear_codigo(codigo)
+    correo = microsoft.yo(datos["access_token"])
+    integraciones.guardar_outlook_microsoft(usuario_id, correo, datos["refresh_token"])
+    with _candado_token:
+        _guardar(usuario_id, datos)
+    return correo
+
+
+def _graph_error(usuario_id: str, error: microsoft.ErrorMicrosoft) -> ErrorOutlook:
+    if error.revocado:
+        olvidar(usuario_id)
+        desconectado(usuario_id, str(error))
+        return ErrorOutlook("Microsoft retiro el acceso a tu Outlook: vuelve a conectarlo en Integraciones.")
+    return ErrorOutlook(str(error))
+
+
+def _graph(usuario_id: str, funcion, *args):
+    try:
+        return funcion(token(usuario_id), *args)
+    except microsoft.ErrorMicrosoft as error:
+        raise _graph_error(usuario_id, error) from error
+
+
+def _g_persona(p: dict | None) -> str:
+    datos = (p or {}).get("emailAddress") or {}
+    return _persona({"name": datos.get("name"), "email": datos.get("address")})
+
+
+def _g_correo(p: dict | None) -> str:
+    return (((p or {}).get("emailAddress") or {}).get("address") or "").lower()
+
+
+def _g_texto(m: dict) -> str:
+    for campo in ("uniqueBody", "body"):
+        contenido = ((m.get(campo) or {}).get("content") or "").strip()
+        if contenido:
+            if (m.get(campo) or {}).get("contentType", "text").lower() == "html":
+                return _texto({"html": contenido})
+            return contenido
+    return (m.get("bodyPreview") or "").strip()
+
+
+def _g_id(usuario_id: str, m: dict) -> str:
+    return "o:" + integraciones.corto_de_hilo(usuario_id, m.get("conversationId") or m.get("id") or "")
+
+
+def _g_conversacion(usuario_id: str, hilo_id: str) -> str:
+    """El id de Graph detras de un id corto (o el mismo, si ya venia largo)."""
+    largo = integraciones.hilo_de_corto(usuario_id, hilo_id)
+    if largo:
+        return largo
+    if len(hilo_id) > 20:
+        return hilo_id
+    raise ErrorOutlook("No encuentro ese correo de Outlook. Buscalo de nuevo y usa el id que salga.")
+
+
+def _g_buscar(usuario_id: str, consulta: str, cuantos: int) -> list[dict]:
+    salida, vistos = [], set()
+    for m in _graph(usuario_id, microsoft.buscar, consulta, cuantos):
+        ident = _g_id(usuario_id, m)
+        if ident in vistos:   # varios correos del mismo hilo: uno solo, el mas reciente
+            continue
+        vistos.add(ident)
+        salida.append({"id": ident, "fecha": _fecha(m.get("receivedDateTime")), "de": _g_persona(m.get("from")),
+                       "asunto": m.get("subject") or "", "fragmento": (m.get("bodyPreview") or "").strip()})
+    return salida
+
+
+def _g_mensajes(usuario_id: str, hilo_id: str) -> list[dict]:
+    return _graph(usuario_id, microsoft.conversacion, _g_conversacion(usuario_id, hilo_id))
+
 
 def cuenta(usuario_id: str) -> str:
     cuenta_id = integraciones.cuenta_outlook(usuario_id)
@@ -108,6 +254,8 @@ def _de_otro(m: dict, propia: str) -> bool:
 
 
 def buscar(usuario_id: str, consulta: str, cuantos: int) -> list[dict]:
+    if por_graph(usuario_id):
+        return _g_buscar(usuario_id, consulta, cuantos)
     cuenta_id = cuenta(usuario_id)
     propia = direccion(usuario_id).lower()
     try:
@@ -133,6 +281,11 @@ def _hilo(usuario_id: str, hilo_id: str) -> dict:
 
 
 def leer(usuario_id: str, hilo_id: str) -> list[dict]:
+    if por_graph(usuario_id):
+        return [{"id": m.get("id", ""), "de": _g_persona(m.get("from")),
+                 "para": ", ".join(_g_persona(p) for p in m.get("toRecipients") or []),
+                 "fecha": _fecha(m.get("receivedDateTime")), "asunto": m.get("subject") or "",
+                 "texto": _g_texto(m)} for m in _g_mensajes(usuario_id, hilo_id)]
     datos = _hilo(usuario_id, hilo_id)
     return [{"id": m.get("id", ""), "de": _persona(m.get("from")),
              "para": ", ".join(_persona(p) for p in m.get("to") or []),
@@ -143,6 +296,8 @@ def leer(usuario_id: str, hilo_id: str) -> list[dict]:
 def a_quien_responder(usuario_id: str, hilo_id: str) -> dict:
     """El ultimo mensaje del hilo que no mando la persona: {mensaje_id, para, asunto}."""
     propia = direccion(usuario_id).lower()
+    if por_graph(usuario_id):
+        return _g_a_quien_responder(usuario_id, hilo_id, propia)
     datos = _hilo(usuario_id, hilo_id)
     mensajes = datos.get("messages") or []
     ajenos = [m for m in mensajes if _de_otro(m, propia)]
@@ -159,8 +314,30 @@ def a_quien_responder(usuario_id: str, hilo_id: str) -> dict:
             "asunto": base if base.lower().startswith("re:") else f"Re: {base}"}
 
 
+def _g_a_quien_responder(usuario_id: str, hilo_id: str, propia: str) -> dict:
+    mensajes = _g_mensajes(usuario_id, hilo_id)
+    ajenos = [m for m in mensajes if _g_correo(m.get("from")) != propia]
+    if ajenos:
+        ultimo = ajenos[-1]
+        destino = _g_correo((ultimo.get("replyTo") or [None])[0] or ultimo.get("from"))
+    elif mensajes:
+        ultimo = mensajes[-1]
+        destino = _g_correo((ultimo.get("toRecipients") or [None])[0])
+    else:
+        raise ErrorOutlook("Ese hilo de Outlook esta vacio.")
+    base = ultimo.get("subject") or ""
+    return {"mensaje_id": ultimo.get("id", ""), "para": destino,
+            "asunto": base if base.lower().startswith(("re:", "rv:")) else f"Re: {base}"}
+
+
 def enviar(usuario_id: str, para: list[str], asunto: str, texto: str, clave: str,
            responder_a: str | None = None) -> None:
+    if por_graph(usuario_id):
+        if responder_a:
+            _graph(usuario_id, microsoft.responder, responder_a, para, texto)
+        else:
+            _graph(usuario_id, microsoft.enviar, para, asunto, texto)
+        return
     cuenta_id = cuenta(usuario_id)
     try:
         zernio.enviar_correo(cuenta_id, para, asunto, texto, clave, responder_a)
@@ -212,6 +389,11 @@ def _procesar(usuario, usuario_id: str, cuenta_id: str, propia: str, h: dict, re
     m = recibidos[-1]
     correo = {"de": _persona(m.get("from")), "asunto": m.get("subject") or h.get("subject") or "",
               "texto": _texto(m)}
+    return _avisar(usuario, usuario_id, correo, f"o:{h.get('id')}", ref, regla)
+
+
+def _avisar(usuario, usuario_id: str, correo: dict, hilo: str, ref: str, regla: dict) -> bool:
+    """Clasifica con las reglas de la persona y avisa si es importante. True si quedo resuelto."""
     intentos = avisos._sumar_intento(usuario_id, ref)
     try:
         veredicto = avisos.clasificar(regla["reglas"], correo, usuario, etiqueta="avisos-outlook")
@@ -220,7 +402,7 @@ def _procesar(usuario, usuario_id: str, cuenta_id: str, propia: str, h: dict, re
             return False
         veredicto = {"importante": True, "resumen": correo["asunto"] or "(sin asunto)"}
     if veredicto["importante"]:
-        avisos.crear(usuario_id, ref, f"o:{h.get('id')}", correo["de"], correo["asunto"],
+        avisos.crear(usuario_id, ref, hilo, correo["de"], correo["asunto"],
                      veredicto["resumen"] or correo["asunto"], con_whatsapp=bool(regla["whatsapp"]),
                      app="outlook")
     avisos._resolver(usuario_id, ref)
@@ -233,8 +415,9 @@ def revisar(usuario_id: str) -> None:
     from . import dispositivos
 
     conexion = integraciones.conexion(usuario_id, "outlook")
+    graph = por_graph(usuario_id)
     cuenta_id = integraciones.cuenta_outlook(usuario_id)
-    if not conexion or not cuenta_id:
+    if not conexion or not (graph or cuenta_id):
         return
     usuario = dispositivos.usuario_para(usuario_id)
     if usuario is None:
@@ -244,6 +427,9 @@ def revisar(usuario_id: str) -> None:
         integraciones.mover_cursor(usuario_id, _ahora(), app="outlook")
         return
     desde = conexion["cursor"] or _ahora()
+    if graph:
+        _g_revisar(usuario, usuario_id, (conexion["cuenta"] or "").lower(), desde, regla)
+        return
     try:
         lista = zernio.hilos(cuenta_id, despues=desde, limite=MAX_POR_VUELTA + 1, ascendente=True)
     except zernio.ErrorZernio as error:
@@ -264,6 +450,31 @@ def revisar(usuario_id: str) -> None:
         integraciones.mover_cursor(usuario_id, cursor, app="outlook")
 
 
+def _g_revisar(usuario, usuario_id: str, propia: str, desde: str, regla: dict) -> None:
+    """Lo que entro a la bandeja desde el cursor. Se pide desde el mismo segundo
+    (ge) y lo ya resuelto se salta por su ref: no se pierde un correo que llego
+    en el mismo segundo que el ultimo revisado."""
+    inicio = _cuando(desde).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        lista = microsoft.nuevos(token(usuario_id), inicio, MAX_POR_VUELTA)
+    except ErrorOutlook:
+        return
+    except microsoft.ErrorMicrosoft as error:
+        _graph_error(usuario_id, error)
+        return   # 429/5xx: se intenta en la proxima vuelta
+    cursor = desde
+    for m in lista:
+        recibido = m.get("receivedDateTime") or ""
+        ref = "olg:" + hashlib.sha256((m.get("id") or "").encode()).hexdigest()[:24]
+        if _g_correo(m.get("from")) != propia and not avisos._resuelto(usuario_id, ref):
+            correo = {"de": _g_persona(m.get("from")), "asunto": m.get("subject") or "", "texto": _g_texto(m)}
+            if not _avisar(usuario, usuario_id, correo, _g_id(usuario_id, m), ref, regla):
+                break
+        cursor = recibido or cursor
+    if cursor != desde:
+        integraciones.mover_cursor(usuario_id, cursor, app="outlook")
+
+
 def una_vuelta() -> None:
     ahora = time.time()
     with _candado:
@@ -271,7 +482,8 @@ def una_vuelta() -> None:
         _por_revisar.clear()
     for conexion in integraciones.conectados("outlook"):
         usuario_id = conexion["usuario_id"]
-        if usuario_id not in anotados and ahora - _ultimo_barrido.get(usuario_id, 0) < BARRIDO:
+        cada_cuanto = BARRIDO_GRAPH if conexion["token"] else BARRIDO
+        if usuario_id not in anotados and ahora - _ultimo_barrido.get(usuario_id, 0) < cada_cuanto:
             continue
         _ultimo_barrido[usuario_id] = ahora
         try:
@@ -292,8 +504,9 @@ def cada() -> int:
 
 
 def arrancar() -> None:
-    if not zernio.configurado():
-        print("  Outlook (Zernio): falta ZERNIO_API_KEY; Integraciones > Outlook apagado.")
+    if not (microsoft.configurado() or zernio.configurado()):
+        print("  Outlook: falta la app de Microsoft (MICROSOFT_JARVIS_CLIENT_ID) y Zernio; "
+              "Integraciones > Outlook apagado.")
         return
 
     def vigilar() -> None:

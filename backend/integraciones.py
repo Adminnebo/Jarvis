@@ -1,16 +1,17 @@
-"""Las apps que cada persona conecta a Jarvis: Gmail, WhatsApp y Outlook (Zernio).
+"""Las apps que cada persona conecta a Jarvis: Gmail, WhatsApp y Outlook.
 
-Guarda la conexion (el refresh token cifrado de Gmail, la cuenta de Zernio de
-WhatsApp y de Outlook), las reglas de aviso y el horario laboral. No habla con
+Guarda la conexion (el refresh token cifrado de Gmail y de Microsoft, la cuenta
+de Zernio de WhatsApp y del Outlook viejo por Zernio), las reglas de aviso y el horario laboral. No habla con
 Google ni con Microsoft: eso es gmail.py, outlook.py y calendario.py. Agregar
 otra app = otra entrada en _APPS y su propio modulo.
 """
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import basedatos, evolution_wa, gmail, secretos, whatsapp, zernio
+from . import basedatos, evolution_wa, gmail, microsoft, secretos, whatsapp, zernio
 
 _APPS = [
     {"app": "gmail", "nombre": "Google",
@@ -26,8 +27,12 @@ _APPS = [
     {"app": "outlook", "nombre": "Outlook",
      "descripcion": "Correo y calendario de Microsoft 365 / Outlook.com. Jarvis lee y responde "
                     "tus correos, mira tu agenda, agenda reuniones con Teams y te avisa antes de cada una.",
-     "configurado": zernio.configurado},
+     "configurado": lambda: microsoft.configurado() or zernio.configurado()},
 ]
+
+# Con la app propia de Microsoft, por ahora solo el correo (lo demas viene despues).
+DESCRIPCION_MICROSOFT = ("Correo de Microsoft 365 / Outlook.com. Jarvis busca, lee y responde tus "
+                         "correos (con tu permiso) y te avisa de los importantes.")
 
 
 def _ahora() -> str:
@@ -168,6 +173,13 @@ def catalogo(usuario_id: str) -> list[dict]:
         })
         if app["app"] == "gmail" and actual and actual["estado"] == "conectado" and actual["token"]:
             salida[-1]["permisos"] = _partes_de_google(actual["token"])
+        if app["app"] == "outlook":
+            # Calendario y horario: solo el Outlook por Zernio. Con la app propia, el correo.
+            salida[-1]["calendario"] = bool(cuenta_outlook(usuario_id))
+            if microsoft.configurado():
+                salida[-1]["descripcion"] = DESCRIPCION_MICROSOFT
+            if actual and actual["estado"] == "conectado" and actual["token"]:
+                salida[-1]["permisos"] = _partes_de_microsoft(usuario_id)
         if app["app"] == "whatsapp" and evolution_wa.configurado():
             # Con Evolution se vincula como WhatsApp Web: QR o codigo, sin Facebook.
             salida[-1]["vincular"] = True
@@ -180,6 +192,15 @@ def _partes_de_google(token: str) -> list[dict] | None:
     try:
         return gmail.partes_concedidas(token)
     except Exception:   # revocado, sin red...: es solo para mostrar, no debe tumbar el panel
+        return None
+
+
+def _partes_de_microsoft(usuario_id: str) -> list[dict] | None:
+    from . import outlook   # outlook importa este modulo
+
+    try:
+        return outlook.partes(usuario_id)
+    except Exception:   # noqa: BLE001 - es solo para mostrar, no debe tumbar el panel
         return None
 
 
@@ -276,6 +297,44 @@ def guardar_outlook(usuario_id: str, cuenta_id: str, correo: str) -> None:
             (usuario_id, correo, ahora, ahora))
 
 
+def guardar_outlook_microsoft(usuario_id: str, correo: str, refresh: str) -> None:
+    """Conecta con la app propia de Microsoft (sin Zernio): el refresh token va cifrado
+    en integraciones. Si tenia una cuenta por Zernio, esa se suelta. El cursor arranca
+    ahora: no se avisa de correo viejo."""
+    ahora = _ahora()
+    with basedatos.conexion() as con:
+        con.execute("DELETE FROM outlook_cuentas WHERE usuario_id = ?", (usuario_id,))
+        con.execute(
+            "INSERT INTO integraciones (usuario_id, app, cuenta, token, cursor, estado, error, conectado) "
+            "VALUES (?, 'outlook', ?, ?, ?, 'conectado', NULL, ?) "
+            "ON CONFLICT (usuario_id, app) DO UPDATE SET cuenta = excluded.cuenta, token = excluded.token, "
+            "cursor = excluded.cursor, estado = 'conectado', error = NULL, conectado = excluded.conectado",
+            (usuario_id, correo, secretos.cifrar(refresh), ahora, ahora))
+
+
+def cambiar_token(usuario_id: str, app: str, refresh: str) -> None:
+    """Microsoft da un refresh token nuevo en cada renovacion: se guarda el nuevo."""
+    with basedatos.conexion() as con:
+        con.execute("UPDATE integraciones SET token = ? WHERE usuario_id = ? AND app = ?",
+                    (secretos.cifrar(refresh), usuario_id, app))
+
+
+def corto_de_hilo(usuario_id: str, conversacion: str) -> str:
+    """Un id corto y estable para un hilo de Graph (el de Graph es muy largo)."""
+    corto = hashlib.sha256(f"{usuario_id}:{conversacion}".encode()).hexdigest()[:12]
+    with basedatos.conexion() as con:
+        con.execute("INSERT OR IGNORE INTO outlook_hilos (usuario_id, corto, conversacion) VALUES (?, ?, ?)",
+                    (usuario_id, corto, conversacion))
+    return corto
+
+
+def hilo_de_corto(usuario_id: str, corto: str) -> str | None:
+    with basedatos.conexion() as con:
+        fila = con.execute("SELECT conversacion FROM outlook_hilos WHERE usuario_id = ? AND corto = ?",
+                           (usuario_id, corto)).fetchone()
+    return fila["conversacion"] if fila else None
+
+
 def cuenta_outlook(usuario_id: str) -> str | None:
     """El accountId de Zernio, solo si la conexion esta en pie."""
     with basedatos.conexion() as con:
@@ -295,16 +354,16 @@ def usuario_de_outlook(cuenta_id: str) -> str | None:
 
 
 def desconectar_outlook(usuario_id: str) -> str | None:
-    """Suelta la cuenta y devuelve su id (para borrarla en Zernio). El perfil se conserva."""
+    """Suelta la cuenta (y borra el token de Microsoft, si era con la app propia).
+    Devuelve el id de Zernio, si era por Zernio, para borrarla alla. El perfil se conserva."""
     with basedatos.conexion() as con:
         fila = con.execute("SELECT cuenta_id FROM outlook_cuentas WHERE usuario_id = ?",
                            (usuario_id,)).fetchone()
-        if not fila:
-            return None
         con.execute("DELETE FROM outlook_cuentas WHERE usuario_id = ?", (usuario_id,))
-        con.execute("UPDATE integraciones SET estado = 'desconectado', error = NULL "
+        con.execute("DELETE FROM outlook_hilos WHERE usuario_id = ?", (usuario_id,))
+        con.execute("UPDATE integraciones SET token = NULL, estado = 'desconectado', error = NULL "
                     "WHERE usuario_id = ? AND app = 'outlook'", (usuario_id,))
-    return fila["cuenta_id"]
+    return fila["cuenta_id"] if fila else None
 
 
 # --------------------------------------------------------------------------
