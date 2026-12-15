@@ -1,5 +1,6 @@
-/* Bandeja de Gmail dentro de Jarvis (/apps/correo). Todo pasa por /api/apps/correo
-   (Jarvis habla con Gmail con el token de la persona). Lo nuevo se pide cada 25 s.
+/* Bandeja de correo dentro de Jarvis (/apps/correo): Gmail u Outlook, la misma pantalla.
+   Todo pasa por /api/apps/correo (Jarvis habla con Gmail o con Outlook con el token de la
+   persona); con Outlook cada pedido lleva ?buzon=outlook. Lo nuevo se pide cada 25 s.
    Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md. */
 
 import { enEstructura } from "./comun.js";
@@ -7,14 +8,19 @@ import { pedir as pedirTexto } from "/dialogo.js";
 
 const estructura = enEstructura("correo", {
   refrescar: () => { cargarEtiquetas(); if (!estado.abierto) cargarLista(false, true); },
-  abrir: (id) => abrirHilo(estado.hilos.find((h) => h.id === id) || { id, asunto: "", etiquetas: [] }),
+  abrir: (id) => abrirDesdeFuera(String(id || "")),
 });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/apps/correo";
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
 
-const CARPETAS = [
+const ICONO_CARPETA = {
+  ARCHIVE: '<path d="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z"/>',
+  FLAG: '<path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/>',
+  CARPETA: '<path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>',
+};
+const CARPETAS_GMAIL = [
   { id: "INBOX", nombre: "Recibidos", icono: '<path d="M19 3H4.99C3.88 3 3 3.9 3 5l.01 14c0 1.1.88 2 1.99 2H19c1.1 0 2-.9 2-2V5a2 2 0 0 0-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.34-3-3H4.99V5H19v10z"/>' },
   { id: "STARRED", nombre: "Destacados", icono: '<path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/>' },
   { id: "SENT", nombre: "Enviados", icono: '<path d="M3 20v-6l8-2-8-2V4l19 8-19 8z"/>' },
@@ -23,6 +29,26 @@ const CARPETAS = [
   { id: "SPAM", nombre: "Spam", icono: '<path d="M15.73 3H8.27L3 8.27v7.46L8.27 21h7.46L21 15.73V8.27L15.73 3zM12 17.3c-.72 0-1.3-.58-1.3-1.3s.58-1.3 1.3-1.3 1.3.58 1.3 1.3-.58 1.3-1.3 1.3zm1-4.3h-2V7h2v6z"/>' },
   { id: "TRASH", nombre: "Papelera", icono: '<path d="M15 4V3H9v1H4v2h1v13c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V6h1V4h-5zm2 15H7V6h10v13zM9 8h2v9H9zm4 0h2v9h-2z"/>' },
 ];
+const deGmail = (id) => CARPETAS_GMAIL.find((c) => c.id === id);
+// Outlook: sus carpetas de siempre, con los mismos ids que usa el servidor.
+const CARPETAS_OUTLOOK = [
+  { ...deGmail("INBOX") },
+  { id: "STARRED", nombre: "Marcados", icono: ICONO_CARPETA.FLAG },
+  { ...deGmail("SENT") },
+  { ...deGmail("DRAFT") },
+  { id: "ARCHIVE", nombre: "Archivo", icono: ICONO_CARPETA.ARCHIVE },
+  { ...deGmail("SPAM"), nombre: "Correo no deseado" },
+  { ...deGmail("TRASH"), nombre: "Elementos eliminados" },
+];
+const esOutlook = () => estado.buzon === "outlook";
+const esZernio = () => esOutlook() && estado.via === "zernio";
+function carpetasFijas() {
+  if (!esOutlook()) return CARPETAS_GMAIL;
+  if (esZernio()) return CARPETAS_OUTLOOK.slice(0, 1);   // Zernio: solo la bandeja de entrada
+  // las que esa cuenta tiene (una cuenta sin Archivo, por ejemplo, no lo muestra)
+  const tiene = new Set(estado.etiquetas.map((e) => e.id));
+  return CARPETAS_OUTLOOK.filter((c) => c.id === "STARRED" || !estado.etiquetas.length || tiene.has(c.id));
+}
 const ICONO = {
   archivar: '<path d="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z"/>',
   eliminar: '<path d="M15 4V3H9v1H4v2h1v13c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V6h1V4h-5zm2 15H7V6h10v13zM9 8h2v9H9zm4 0h2v9h-2z"/>',
@@ -41,9 +67,11 @@ const ICONO = {
 };
 const svg = (nombre) => `<svg viewBox="0 0 24 24">${ICONO[nombre] || ""}</svg>`;
 const NOMBRE_ACCION = { archivar: "Archivar", eliminar: "Eliminar", leido: "Marcar como leído", no_leido: "Marcar como no leído",
-  mover: "Mover a", spam: "Marcar como spam", restaurar: "Sacar de la papelera", no_spam: "No es spam" };
+  mover: "Mover a", spam: "Marcar como spam", restaurar: "Sacar de la papelera", no_spam: "No es spam",
+  a_recibidos: "Mover a Recibidos" };
 
 const estado = {
+  buzon: "gmail", via: "gmail", buzones: [], motivo: "", microsoft: false,
   cuenta: "", modificar: false, historyId: null,
   etiquetas: [], carpeta: "INBOX", categoria: "primary", busqueda: "",
   hilos: [], paginas: [""], indice: 0, siguiente: null,
@@ -76,8 +104,12 @@ function fechaLarga(ms) {
 }
 const tamano = (b) => !b ? "" : b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
 
+/** La ruta con el buzon elegido (Gmail no lleva nada: asi queda igual que antes). */
+function conBuzon(ruta) {
+  return esOutlook() ? `${ruta}${ruta.includes("?") ? "&" : "?"}buzon=outlook` : ruta;
+}
 async function pedir(ruta, opciones = {}) {
-  const r = await fetch(API + ruta, opciones);
+  const r = await fetch(API + conBuzon(ruta), opciones);
   let datos = {};
   try { datos = await r.json(); } catch { /* sin cuerpo */ }
   if (r.status === 409 && datos.conectar) { $("conectar").hidden = false; throw new Error(datos.error); }
@@ -86,6 +118,26 @@ async function pedir(ruta, opciones = {}) {
   return datos;
 }
 function mostrarFranja() { $("franja").hidden = false; document.body.classList.add("con-franja"); }
+function pintarFranja() {
+  const enlace = $("franja-enlace");
+  if (esOutlook()) {
+    $("franja-texto").textContent = estado.motivo || "Conecta Outlook de nuevo con Microsoft para ordenar tu bandeja.";
+    enlace.href = "/integraciones/outlook/conectar";
+    enlace.textContent = esZernio() ? "Conectar con Microsoft" : "Agregar permisos";
+    enlace.hidden = !estado.microsoft;
+  } else {
+    $("franja-texto").textContent = "Reconecta tu Gmail para archivar, eliminar y marcar correos.";
+    enlace.href = "/integraciones/gmail/conectar";
+    enlace.textContent = "Reconectar";
+    enlace.hidden = false;
+  }
+}
+/** Lo que no se puede con esta conexion de Outlook queda gris, con el porque al pasar el mouse. */
+function bloquear(boton, motivo = estado.motivo) {
+  boton.disabled = true;
+  boton.title = motivo || "Conecta Outlook de nuevo con Microsoft para ordenar tu bandeja.";
+}
+const puedeOrdenar = () => !esOutlook() || estado.modificar;
 
 let avisoReloj = null;
 function avisar(texto, deshacer = null) {
@@ -106,22 +158,44 @@ $("aviso-deshacer").addEventListener("click", () => {
 // ---------------------------------------------------------------- menu
 
 function nombreCarpeta(id) {
-  return CARPETAS.find((c) => c.id === id)?.nombre || estado.etiquetas.find((e) => e.id === id)?.nombre || "Correo";
+  return carpetasFijas().find((c) => c.id === id)?.nombre || estado.etiquetas.find((e) => e.id === id)?.nombre || "Correo";
 }
 
 function pintarMenu() {
   const noLeidos = Object.fromEntries(estado.etiquetas.map((e) => [e.id, e]));
   $("carpetas").innerHTML = "";
-  for (const c of CARPETAS) {
+  for (const c of carpetasFijas()) {
     const dato = noLeidos[c.id];
     const cuenta = c.id === "DRAFT" ? dato?.total : ["INBOX", "SPAM"].includes(c.id) ? dato?.no_leidos : 0;
     $("carpetas").appendChild(itemMenu(c.id, c.nombre, `<svg viewBox="0 0 24 24">${c.icono}</svg>`, cuenta));
   }
   const propias = estado.etiquetas.filter((e) => e.propia).sort((a, b) => a.nombre.localeCompare(b.nombre));
   $("etiquetas-titulo").hidden = !propias.length;
+  $("etiquetas-titulo").textContent = esOutlook() ? "Carpetas" : "Etiquetas";
   $("etiquetas").innerHTML = "";
   for (const e of propias) {
-    $("etiquetas").appendChild(itemMenu(e.id, e.nombre, `<span class="punto" style="background:${esc(e.color || "#8f8f8f")}"></span>`, e.no_leidos));
+    const icono = esOutlook() ? `<svg viewBox="0 0 24 24">${ICONO_CARPETA.CARPETA}</svg>`
+      : `<span class="punto" style="background:${esc(e.color || "#8f8f8f")}"></span>`;
+    $("etiquetas").appendChild(itemMenu(e.id, e.nombre, icono, e.no_leidos));
+  }
+  pintarBuzones();
+}
+
+/** Gmail / Outlook: solo si la persona tiene los dos conectados. */
+function pintarBuzones() {
+  const caja = $("buzones");
+  caja.hidden = estado.buzones.length < 2;
+  caja.innerHTML = "";
+  for (const b of estado.buzones) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.setAttribute("role", "tab");
+    boton.setAttribute("aria-selected", String(b.id === estado.buzon));
+    boton.className = b.id === estado.buzon ? "activa" : "";
+    boton.title = b.cuenta || b.nombre;
+    boton.textContent = b.nombre;
+    boton.addEventListener("click", () => { document.body.classList.remove("menu-abierto"); cambiarBuzon(b.id); });
+    caja.appendChild(boton);
   }
 }
 function itemMenu(id, nombre, icono, cuenta) {
@@ -158,7 +232,7 @@ function irA(carpeta) {
 
 function consulta() {
   if (estado.busqueda) return estado.busqueda;
-  if (estado.carpeta !== "INBOX") return "";
+  if (estado.carpeta !== "INBOX" || esOutlook()) return "";   // Outlook no tiene pestañas
   // Principal es lo que queda fuera de las otras pestañas (asi lo arma Gmail): no todos los
   // correos traen la categoria "primary", y pedirla dejaba Principal vacia.
   return estado.categoria === "primary" ? "-category:promotions -category:social" : `category:${estado.categoria}`;
@@ -168,7 +242,7 @@ async function cargarLista(desdeElPrincipio = false, silencioso = false) {
   if (desdeElPrincipio) { estado.paginas = [""]; estado.indice = 0; estado.elegidos.clear(); }
   const etiqueta = estado.busqueda ? "" : estado.carpeta;
   const pagina = estado.paginas[estado.indice] || "";
-  $("pestanas").hidden = Boolean(estado.carpeta !== "INBOX" || estado.busqueda);
+  $("pestanas").hidden = Boolean(estado.carpeta !== "INBOX" || estado.busqueda || esOutlook());
   $("titulo-movil").textContent = estado.busqueda ? `Resultados de «${estado.busqueda}»` : nombreCarpeta(estado.carpeta);
   if (!silencioso) { $("filas").innerHTML = '<li class="cargando">Cargando…</li>'; $("vacio").hidden = true; }
   try {
@@ -205,6 +279,12 @@ function quienes(h) {
   return esc(nombres) + (h.cantidad > 1 ? ` <small>${h.cantidad}</small>` : "");
 }
 
+/** Las acciones al pasar el mouse por una fila. En Outlook archivar solo sale de Recibidos. */
+function rapidas(h) {
+  const archivar = !esOutlook() || ["INBOX", "STARRED"].includes(estado.carpeta);
+  return [...(archivar ? ["archivar"] : []), "eliminar", h.no_leido ? "leido" : "no_leido"];
+}
+
 function filaDe(h) {
   const li = document.createElement("li");
   li.className = "fila" + (h.no_leido ? "" : " leida") + (estado.elegidos.has(h.id) ? " elegida" : "");
@@ -218,7 +298,7 @@ function filaDe(h) {
     <span class="centro"><span class="asunto">${esc(h.asunto)}</span> - ${esc(h.fragmento)}</span>
     ${h.adjuntos ? `<span class="clip">${svg("clip")}</span>` : ""}
     <span class="fecha">${esc(fechaCorta(h.fecha))}</span>
-    <span class="rapidas">${["archivar", "eliminar", h.no_leido ? "leido" : "no_leido"].map((a) =>
+    <span class="rapidas">${rapidas(h).map((a) =>
       `<button type="button" class="icono" data-accion="${a}" aria-label="${NOMBRE_ACCION[a]}" title="${NOMBRE_ACCION[a]}">${svg(a)}</button>`).join("")}</span>
     <div class="cuerpo-movil">
       <div class="linea1"><span class="quien">${quienes(h)}</span><span class="fecha">${esc(fechaCorta(h.fecha))}</span></div>
@@ -240,6 +320,7 @@ function filaDe(h) {
     abrirHilo(h);
   });
   li.querySelector(".casilla input")?.addEventListener("change", (e) => elegir(h.id, e.target.checked));
+  if (!puedeOrdenar()) li.querySelectorAll(".estrella, [data-accion]").forEach((b) => bloquear(b));
   let presion = null;   // mantener presionado en celular = elegir
   li.addEventListener("touchstart", () => { presion = setTimeout(() => { presion = null; elegir(h.id, true); }, 500); }, { passive: true });
   ["touchend", "touchmove"].forEach((ev) => li.addEventListener(ev, () => clearTimeout(presion), { passive: true }));
@@ -259,6 +340,20 @@ function accionesPara(ids) {
   const hilos = estado.hilos.filter((h) => ids.includes(h.id));
   const algunoNoLeido = hilos.some((h) => h.no_leido);
   const lista = [];
+  if (esOutlook()) {   // en Outlook un correo esta en una carpeta: archivar y mover salen de Recibidos
+    const c = estado.carpeta;
+    if (c === "TRASH") lista.push("restaurar");
+    else if (c === "SPAM") lista.push("no_spam", "eliminar");
+    else {
+      if (c === "INBOX" || c === "STARRED") lista.push("archivar");
+      if (c === "ARCHIVE" || estado.etiquetas.some((e) => e.propia && e.id === c)) lista.push("a_recibidos");
+      if (c !== "SENT" && c !== "DRAFT") lista.push("spam");
+      lista.push("eliminar");
+    }
+    lista.push(algunoNoLeido ? "leido" : "no_leido");
+    if (c === "INBOX") lista.push("mover");
+    return lista;
+  }
   if (estado.carpeta === "TRASH") lista.push("restaurar");
   else if (estado.carpeta === "SPAM") lista.push("no_spam", "eliminar");
   else {
@@ -276,8 +371,10 @@ function botonesDeAccion(contenedor, ids, alHacer) {
     b.type = "button";
     b.className = "icono";
     b.title = b.ariaLabel = NOMBRE_ACCION[accion];
-    b.innerHTML = svg(accion === "no_spam" ? "restaurar" : accion);
+    b.innerHTML = accion === "a_recibidos" ? `<svg viewBox="0 0 24 24">${deGmail("INBOX").icono}</svg>`
+      : svg(accion === "no_spam" ? "restaurar" : accion);
     b.addEventListener("click", () => (accion === "mover" ? elegirEtiqueta(ids, alHacer) : hacer(accion, ids, alHacer)));
+    if (!puedeOrdenar()) bloquear(b);
     contenedor.appendChild(b);
   }
 }
@@ -305,7 +402,8 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
   const antes = estado.hilos.map((h) => ({ ...h }));
   // en pantalla, ya
   const sale = SALE_DE_LA_LISTA[accion];
-  if (sale === "*" || (sale && sale.includes(estado.carpeta)) || (accion === "mover" && estado.carpeta === "INBOX")) {
+  const saleEnOutlook = esOutlook() && accion === "a_recibidos" && estado.carpeta !== "INBOX" && estado.carpeta !== "STARRED";
+  if (sale === "*" || (sale && sale.includes(estado.carpeta)) || (accion === "mover" && estado.carpeta === "INBOX") || saleEnOutlook) {
     estado.hilos = estado.hilos.filter((h) => !ids.includes(h.id));
   } else {
     for (const h of estado.hilos.filter((x) => ids.includes(x.id))) {
@@ -335,7 +433,9 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
     restaurar: "sacada de la papelera", leido: "marcada como leída", no_leido: "marcada como no leída",
     mover: `movida a ${nombreCarpeta(etiqueta)}`, a_recibidos: "movida a Recibidos" };
   if (textos[accion]) {
-    const deshacer = accion === "mover"
+    const deshacer = accion === "mover" && esOutlook()
+      ? () => hacer("quitar_etiqueta", ids, null, etiqueta, true)   // en Outlook: de esa carpeta a Recibidos
+      : accion === "mover"
       ? () => { hacer("quitar_etiqueta", ids, null, etiqueta, true); hacer("a_recibidos", ids, null, "", true); }
       : CONTRARIA[accion] ? () => hacer(CONTRARIA[accion], ids, null, "", true) : null;
     avisar(`${uno ? "Conversación" : `${ids.length} conversaciones`} ${hecho(textos[accion])}.`, deshacer);
@@ -345,25 +445,38 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
 function elegirEtiqueta(ids, alHacer) {
   const lista = $("lista-mover");
   lista.innerHTML = "";
-  const opciones = [...estado.etiquetas.filter((e) => e.propia), { id: "INBOX", nombre: "Recibidos" }];
+  const opciones = esOutlook()
+    ? [...estado.etiquetas.filter((e) => e.propia), ...(estado.etiquetas.some((e) => e.id === "ARCHIVE") ? [{ id: "ARCHIVE", nombre: "Archivo" }] : [])]
+    : [...estado.etiquetas.filter((e) => e.propia), { id: "INBOX", nombre: "Recibidos" }];
+  if (!opciones.length) { avisar("No tienes carpetas propias en Outlook."); return; }
   for (const e of opciones) {
     const li = document.createElement("li");
     li.innerHTML = `<button type="button">${esc(e.nombre)}</button>`;
     li.querySelector("button").addEventListener("click", () => {
-      $("capa-etiquetas").hidden = true;
+      cerrarMover();
       if (e.id === "INBOX") hacer("a_recibidos", ids, alHacer);
+      else if (e.id === "ARCHIVE") hacer("archivar", ids, alHacer);
       else hacer("mover", ids, alHacer, e.id);
     });
     lista.appendChild(li);
   }
+  moverAntes = document.activeElement;
   $("capa-etiquetas").hidden = false;
+  lista.querySelector("button")?.focus();
 }
-$("mover-cancelar").addEventListener("click", () => { $("capa-etiquetas").hidden = true; });
+let moverAntes = null;   // el foco vuelve a donde estaba al cerrar
+function cerrarMover() {
+  $("capa-etiquetas").hidden = true;
+  if (moverAntes?.isConnected) moverAntes.focus();
+  moverAntes = null;
+}
+$("mover-cancelar").addEventListener("click", cerrarMover);
+$("capa-etiquetas").addEventListener("click", (e) => { if (e.target === $("capa-etiquetas")) cerrarMover(); });
 
 // ---------------------------------------------------------------- leer
 
 async function abrirHilo(resumen) {
-  if (estado.carpeta === "DRAFT") { abrirBorrador(resumen.id); return; }
+  if (estado.carpeta === "DRAFT" && puedeOrdenar()) { abrirBorrador(resumen.id); return; }
   estado.abierto = resumen.id;
   $("vista-lista").hidden = true;
   $("vista-hilo").hidden = false;
@@ -378,7 +491,9 @@ async function abrirHilo(resumen) {
     pintarHilo(resumen, datos);
     const ultimo = datos.mensajes[datos.mensajes.length - 1] || {};
     const asunto = resumen.asunto || ultimo.asunto || "(sin asunto)";
-    estructura.contexto(`Correo (Gmail): hilo id ${resumen.id}, asunto «${asunto}», último mensaje de ${ultimo.de?.nombre || ""} <${ultimo.de?.correo || ""}> (id ${ultimo.id})`,
+    const marca = esOutlook() ? "Correo (Outlook)" : "Correo (Gmail)";
+    const idHilo = esOutlook() ? `o:${resumen.id}` : resumen.id;   // asi lo entiende la herramienta de correo de Jarvis
+    estructura.contexto(`${marca}: hilo id ${idHilo}, asunto «${asunto}», último mensaje de ${ultimo.de?.nombre || ""} <${ultimo.de?.correo || ""}>${esOutlook() ? "" : ` (id ${ultimo.id})`}`,
       `correo «${asunto.slice(0, 50)}»`);
     cargarEtiquetas();
   } catch (error) {
@@ -413,6 +528,7 @@ function pintarHilo(resumen, datos) {
   botones.innerHTML = `<button type="button" class="boton-borde" data-modo="responder">${svg("responder")}Responder</button>
     <button type="button" class="boton-borde" data-modo="todos">${svg("todos")}Responder a todos</button>
     <button type="button" class="boton-borde" data-modo="reenviar">${svg("reenviar")}Reenviar</button>`;
+  if (esZernio()) bloquear(botones.querySelector('[data-modo="todos"]'));   // Zernio no manda con CC
   botones.addEventListener("click", (e) => {
     const modo = e.target.closest("[data-modo]")?.dataset.modo;
     if (modo) responder(modo, ultimo, datos.cuenta, resumen.id);
@@ -449,7 +565,7 @@ function bloqueMensaje(m, plegado, cuenta) {
   if (!plegado) pintar();
   const adjuntos = div.querySelector(".adjuntos");
   for (const a of m.adjuntos) {
-    const url = `${API}/adjunto/${encodeURIComponent(a.mensaje)}/${encodeURIComponent(a.id)}?nombre=${encodeURIComponent(a.nombre)}&tipo=${encodeURIComponent(a.tipo)}`;
+    const url = API + conBuzon(`/adjunto/${encodeURIComponent(a.mensaje)}/${encodeURIComponent(a.id)}?nombre=${encodeURIComponent(a.nombre)}&tipo=${encodeURIComponent(a.tipo)}`);
     const ext = (a.nombre.split(".").pop() || "").slice(0, 4).toUpperCase();
     const enlace = document.createElement("a");
     enlace.className = "adjunto";
@@ -505,6 +621,7 @@ function abrirRedactor({ para = "", cc = "", asunto = "", html = "", hilo = null
   $("redactor-titulo").textContent = titulo;
   $("redactor").hidden = false;
   $("redactor").classList.remove("minimizado");
+  pintarLimitesDelRedactor();
   pintarAdjuntos();
   (para ? $("r-editor") : $("r-para")).focus();
   if (para) { // cursor al principio del texto, antes de la cita
@@ -515,6 +632,15 @@ function abrirRedactor({ para = "", cc = "", asunto = "", html = "", hilo = null
     getSelection().addRange(rango);
   }
 }
+
+/** Outlook por Zernio no manda CC ni adjuntos; Outlook sin el permiso de ordenar, sin adjuntos. */
+function pintarLimitesDelRedactor() {
+  for (const id of ["r-mostrar-cc", "r-adjuntar"]) { $(id).disabled = false; $(id).removeAttribute("title"); }
+  $("r-adjuntar").title = "Adjuntar archivos";
+  if (esZernio()) { bloquear($("r-mostrar-cc")); bloquear($("r-adjuntar")); }
+  else if (esOutlook() && !estado.modificar) bloquear($("r-adjuntar"));
+}
+const maxAdjuntos = () => (esOutlook() ? 3 : 25) * 1024 * 1024;
 
 function pintarAdjuntos() {
   const lista = $("r-adjuntos");
@@ -693,7 +819,9 @@ $("r-archivos").addEventListener("change", (e) => {
   redactor.adjuntos.push(...e.target.files);
   e.target.value = "";
   const total = redactor.adjuntos.reduce((s, f) => s + f.size, 0) + redactor.originales.reduce((s, a) => s + (a.tamano || 0), 0);
-  $("r-error").textContent = total > 25 * 1024 * 1024 ? "Los adjuntos pasan de 25 MB: Gmail no los acepta." : "";
+  $("r-error").textContent = total <= maxAdjuntos() ? ""
+    : esOutlook() ? "Los adjuntos pasan de 3 MB: desde Jarvis, Outlook acepta hasta 3 MB por ahora."
+    : "Los adjuntos pasan de 25 MB: Gmail no los acepta.";
   pintarAdjuntos();
   cambio();
 });
@@ -807,7 +935,7 @@ $("btn-menu").addEventListener("click", () => {
 $("velo").addEventListener("click", () => document.body.classList.remove("menu-abierto"));
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("capa-etiquetas").hidden) $("capa-etiquetas").hidden = true;
+  if (!$("capa-etiquetas").hidden) cerrarMover();
   else if (document.body.classList.contains("menu-abierto")) document.body.classList.remove("menu-abierto");
   else if (estado.abierto && document.activeElement?.closest?.("#redactor") == null) cerrarHilo();
 });
@@ -825,20 +953,85 @@ async function revisarCambios() {
   } catch { /* se reintenta en la proxima vuelta */ }
 }
 
-// ---------------------------------------------------------------- arranque
+// ---------------------------------------------------------------- arranque y buzones
+
+const BUZON_GUARDADO = "correo-buzon";
+let revisando = false;
+
+function buzonGuardado() {
+  try { return localStorage.getItem(BUZON_GUARDADO) || ""; } catch { return ""; }
+}
+
+/** Pide el estado del buzon (o del que tenga, si ese no esta) y pinta todo de nuevo. */
+async function entrar(buzon) {
+  const r = await fetch(`${API}/estado?buzon=${encodeURIComponent(buzon || "")}`);
+  let datos = {};
+  try { datos = await r.json(); } catch { /* sin cuerpo */ }
+  if (!r.ok && !datos.buzones) throw new Error(datos.error || `Error ${r.status}`);
+  Object.assign(estado, {
+    buzon: datos.buzon || "gmail", via: datos.via || datos.buzon || "gmail", buzones: datos.buzones || [],
+    motivo: datos.motivo || "", microsoft: Boolean(datos.microsoft),
+  });
+  if (r.status === 409 && datos.conectar) { mostrarConectar(datos); return false; }
+  if (!r.ok) throw new Error(datos.error || `Error ${r.status}`);
+  if (!datos.conectado) { mostrarConectar(datos); return false; }
+  $("conectar").hidden = true;
+  Object.assign(estado, { cuenta: datos.cuenta, modificar: Boolean(datos.modificar), historyId: datos.historyId,
+    etiquetas: [], carpeta: "INBOX", categoria: "primary", busqueda: "", hilos: [], elegidos: new Set() });
+  $("buscar").value = "";
+  $("buscar-limpiar").hidden = true;
+  $("buscar").placeholder = esOutlook() ? "Buscar en Outlook" : "Buscar correo";
+  $("pestanas").querySelectorAll("button").forEach((b) => b.classList.toggle("activa", b.dataset.cat === "primary"));
+  $("cuenta").textContent = datos.cuenta;
+  document.querySelector(".g-arriba .avatar-propio").outerHTML = avatar(datos.cuenta, "avatar-propio");
+  pintarFranja();
+  $("franja").hidden = true;
+  document.body.classList.remove("con-franja");
+  if (!datos.modificar) mostrarFranja();
+  document.body.dataset.buzon = estado.buzon;
+  pintarMenu();
+  await Promise.all([cargarEtiquetas(), cargarLista(true)]);
+  return true;
+}
+
+/** Sin correo conectado: la pantalla de siempre, ahora con Outlook tambien. */
+function mostrarConectar(datos) {
+  $("conectar").hidden = false;
+  const outlook = (datos.buzones || []).some((b) => b.id === "outlook");
+  $("conectar-outlook").hidden = !datos.outlook_disponible || outlook;
+  $("conectar-gmail").hidden = (datos.buzones || []).some((b) => b.id === "gmail");
+}
+
+async function cambiarBuzon(id) {
+  if (id === estado.buzon) return;
+  try { localStorage.setItem(BUZON_GUARDADO, id); } catch { /* sin storage: se elige cada vez */ }
+  cerrarHilo(false);
+  $("redactor").hidden = true;
+  $("filas").innerHTML = '<li class="cargando">Cargando…</li>';
+  try { await entrar(id); } catch (error) { $("filas").innerHTML = `<li class="cargando">${esc(error.message)}</li>`; }
+}
+
+/** Jarvis pide abrir un correo (un aviso, el chat): "o:..." es de Outlook. */
+async function abrirDesdeFuera(id) {
+  const outlook = id.startsWith("o:");
+  const limpio = outlook ? id.slice(2) : id;
+  const buzon = outlook ? "outlook" : "gmail";
+  if (buzon !== estado.buzon && estado.buzones.some((b) => b.id === buzon)) {
+    try { localStorage.setItem(BUZON_GUARDADO, buzon); } catch { /* sin storage */ }
+    await entrar(buzon).catch(() => {});
+  }
+  if (buzon !== estado.buzon) return;
+  abrirHilo(estado.hilos.find((h) => h.id === limpio) || { id: limpio, asunto: "", etiquetas: [] });
+}
 
 async function arrancar() {
   try {
-    const datos = await pedir("/estado");
-    if (!datos.conectado) { $("conectar").hidden = false; return; }
-    Object.assign(estado, { cuenta: datos.cuenta, modificar: datos.modificar, historyId: datos.historyId });
-    $("cuenta").textContent = datos.cuenta;
-    $("avatar-propio").outerHTML = avatar(datos.cuenta, "avatar-propio");
-    if (!datos.modificar) mostrarFranja();
-    pintarMenu();
-    await Promise.all([cargarEtiquetas(), cargarLista(true)]);
-    setInterval(revisarCambios, 25000);
-    document.addEventListener("visibilitychange", revisarCambios);
+    if (!(await entrar(buzonGuardado()))) return;
+    if (!revisando) {
+      revisando = true;
+      setInterval(revisarCambios, 25000);
+      document.addEventListener("visibilitychange", revisarCambios);
+    }
   } catch (error) {
     $("filas").innerHTML = `<li class="cargando">${esc(error.message)}</li>`;
   }
@@ -848,9 +1041,10 @@ async function arrancar() {
 async function revisarConexionAlVolver() {
   if (document.visibilityState !== "visible" || ($("conectar").hidden && $("franja").hidden)) return;
   try {
-    const r = await fetch(API + "/estado");
+    const r = await fetch(`${API}/estado?buzon=${encodeURIComponent(estado.buzon)}`);
     const datos = await r.json();
-    if (datos.conectado && datos.modificar !== false) location.reload();
+    const cuantos = (datos.buzones || []).length;
+    if ((datos.conectado && datos.modificar !== false) || cuantos > estado.buzones.length) location.reload();
   } catch { /* sin red: se revisa la proxima vez */ }
 }
 document.addEventListener("visibilitychange", revisarConexionAlVolver);

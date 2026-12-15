@@ -1,5 +1,6 @@
 """Rutas de la bandeja de correo (/apps/correo). Todas con la sesion de la persona y
-siempre sobre SU Gmail (integraciones, app 'gmail'). Ver apps_correo.py."""
+siempre sobre SU correo: su Gmail (integraciones, app 'gmail'; apps_correo.py) o,
+con ?buzon=outlook, su Outlook (apps_correo_outlook.py), con las mismas respuestas."""
 
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
-from . import apps_correo, gmail, integraciones
+from . import apps_correo, apps_correo_outlook, gmail, integraciones, microsoft, outlook, zernio
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ADJUNTOS = 25 * 1024 * 1024   # el limite de Gmail para un correo
@@ -72,20 +73,94 @@ def _con_gmail(funcion):
     return envuelta_sync
 
 
+def _outlook(funcion):
+    """Con ?buzon=outlook la ruta va a apps_correo_outlook: sus errores, en respuestas."""
+    import functools
+    import inspect
+
+    def traducir(error: Exception, kwargs: dict) -> JSONResponse:
+        if kwargs.get("buzon") != "outlook" and not isinstance(error, _Fallo):
+            raise error   # en Gmail todo sigue como antes
+        if isinstance(error, _Fallo):
+            return error.respuesta
+        usuario_id = kwargs["peticion"].state.usuario.id
+        if isinstance(error, apps_correo_outlook.Prohibido):
+            return _error(403, str(error), reconectar=True)
+        if isinstance(error, microsoft.ErrorMicrosoft):
+            if error.revocado:   # lo marca desconectado, como cuando lo usa el chat
+                return _error(409, str(outlook._graph_error(usuario_id, error)), conectar=True)
+            return _error(error.status if error.status in (404, 413, 429) else 502, str(error))
+        if isinstance(error, zernio.ErrorZernio):
+            error = outlook.explicar(usuario_id, error)
+        if isinstance(error, outlook.ErrorOutlook):
+            conectar = "Integraciones" in str(error)
+            return _error(409 if conectar else 502, str(error), conectar=conectar)
+        if isinstance(error, LookupError):
+            return _error(404, str(error))
+        if isinstance(error, ValueError):
+            return _error(400, str(error))
+        raise error
+
+    errores = (_Fallo, apps_correo_outlook.Prohibido, microsoft.ErrorMicrosoft, outlook.ErrorOutlook,
+               zernio.ErrorZernio, LookupError, ValueError)
+    if inspect.iscoroutinefunction(funcion):
+        @functools.wraps(funcion)
+        async def envuelta(*args, **kwargs):
+            try:
+                return await funcion(*args, **kwargs)
+            except errores as error:
+                return traducir(error, kwargs)
+        return envuelta
+
+    @functools.wraps(funcion)
+    def envuelta_sync(*args, **kwargs):
+        try:
+            return funcion(*args, **kwargs)
+        except errores as error:
+            return traducir(error, kwargs)
+    return envuelta_sync
+
+
+def _es_outlook(buzon: str) -> bool:
+    return buzon == "outlook"
+
+
+def _buzones(usuario_id: str) -> list[dict]:
+    """Los correos que la persona tiene conectados, para el selector de la pestaña."""
+    salida = []
+    gm = integraciones.conexion(usuario_id)
+    if gm and gm["estado"] == "conectado" and gm["token"]:
+        salida.append({"id": "gmail", "nombre": "Gmail", "cuenta": gm["cuenta"]})
+    via = outlook.via(usuario_id)
+    if via:
+        salida.append({"id": "outlook", "nombre": "Outlook", "cuenta": outlook.direccion(usuario_id), "via": via})
+    return salida
+
+
 @router.get("/apps/correo")
 def pagina():
     return FileResponse(WEB / "apps-correo.html")
 
 
 @router.get("/api/apps/correo/estado")
+@_outlook
 @_con_gmail
-def estado(peticion: Request):
-    conexion = integraciones.conexion(peticion.state.usuario.id)
+def estado(peticion: Request, buzon: str = ""):
+    """El buzon pedido (o el primero que tenga) y la lista de los que tiene, para el selector."""
+    usuario_id = peticion.state.usuario.id
+    buzones = _buzones(usuario_id)
+    ids = [b["id"] for b in buzones]
+    elegido = buzon if buzon in ids else (ids[0] if ids else "gmail")
+    comun = {"buzones": buzones, "buzon": elegido, "microsoft": microsoft.configurado(),
+             "outlook_disponible": microsoft.configurado() or zernio.configurado()}
+    if elegido == "outlook":
+        return {**apps_correo_outlook.estado(usuario_id), **comun}
+    conexion = integraciones.conexion(usuario_id)
     if not conexion or conexion["estado"] != "conectado":
-        return {"conectado": False, "configurado": gmail.configurado()}
+        return {"conectado": False, "configurado": gmail.configurado(), **comun}
     token, conexion = _gmail(peticion)
     return {"conectado": True, "cuenta": conexion["cuenta"], "modificar": gmail.puede_modificar(conexion["token"]),
-            "historyId": gmail.perfil(token)["historyId"]}
+            "historyId": gmail.perfil(token)["historyId"], "via": "gmail", **comun}
 
 
 @router.get("/api/apps/correo/contactos")
@@ -103,23 +178,33 @@ def contactos_para_el_correo(peticion: Request, q: str = ""):
 
 
 @router.get("/api/apps/correo/etiquetas")
+@_outlook
 @_con_gmail
-def etiquetas(peticion: Request):
+def etiquetas(peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        return {"etiquetas": apps_correo_outlook.carpetas(peticion.state.usuario.id)}
     token, _ = _gmail(peticion)
     return {"etiquetas": gmail.etiquetas(token)}
 
 
 @router.get("/api/apps/correo/hilos")
+@_outlook
 @_con_gmail
-def hilos(peticion: Request, etiqueta: str = "INBOX", q: str = "", pagina: str = ""):
+def hilos(peticion: Request, etiqueta: str = "INBOX", q: str = "", pagina: str = "", buzon: str = ""):
+    if _es_outlook(buzon):
+        lista, siguiente = apps_correo_outlook.hilos(peticion.state.usuario.id, etiqueta, q, pagina)
+        return {"hilos": lista, "siguiente": siguiente}
     token, conexion = _gmail(peticion)
     ids, siguiente = gmail.hilos(token, etiqueta, q, pagina or None)
     return {"hilos": apps_correo.hilos_para_lista(token, ids, conexion["cuenta"]), "siguiente": siguiente}
 
 
 @router.get("/api/apps/correo/hilos/{hilo_id}")
+@_outlook
 @_con_gmail
-def hilo(hilo_id: str, peticion: Request):
+def hilo(hilo_id: str, peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        return apps_correo_outlook.hilo(peticion.state.usuario.id, hilo_id)
     token, conexion = _gmail(peticion)
     datos = gmail.hilo_completo(token, hilo_id)
     mensajes = [apps_correo.mensaje_para_ver(token, m) for m in datos.get("messages", [])]
@@ -129,15 +214,26 @@ def hilo(hilo_id: str, peticion: Request):
     return {"id": hilo_id, "mensajes": mensajes, "cuenta": conexion["cuenta"]}
 
 
+# Lo que se puede mostrar dentro de Jarvis; lo demas se baja (un HTML adjunto no se abre aqui).
+VER_EN_LINEA = ("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "application/pdf")
+
+
 @router.get("/api/apps/correo/adjunto/{mensaje_id}/{adjunto_id}")
+@_outlook
 @_con_gmail
 def adjunto(mensaje_id: str, adjunto_id: str, peticion: Request, nombre: str = "archivo",
-            tipo: str = "application/octet-stream", ver: int = 0):
-    token, _ = _gmail(peticion)
-    datos = gmail.adjunto(token, mensaje_id, adjunto_id)
+            tipo: str = "application/octet-stream", ver: int = 0, buzon: str = ""):
+    if _es_outlook(buzon):
+        datos = apps_correo_outlook.adjunto(peticion.state.usuario.id, mensaje_id, adjunto_id)
+    else:
+        token, _ = _gmail(peticion)
+        datos = gmail.adjunto(token, mensaje_id, adjunto_id)
     nombre_seguro = quote(nombre.replace("\r", " ").replace("\n", " "), safe="")
+    tipo_limpio = tipo.split(";")[0].strip().lower() or "application/octet-stream"
+    if _es_outlook(buzon) and tipo_limpio not in VER_EN_LINEA:
+        ver = 0
     disposicion = "inline" if ver else "attachment"
-    return Response(datos, media_type=tipo.split(";")[0].strip() or "application/octet-stream", headers={
+    return Response(datos, media_type=tipo_limpio, headers={
         "Content-Disposition": f"{disposicion}; filename*=UTF-8''{nombre_seguro}",
         "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
@@ -149,8 +245,12 @@ class Accion(BaseModel):
 
 
 @router.post("/api/apps/correo/acciones")
+@_outlook
 @_con_gmail
-def acciones(peticion: Request, datos: Accion):
+def acciones(peticion: Request, datos: Accion, buzon: str = ""):
+    if _es_outlook(buzon):
+        apps_correo_outlook.accion(peticion.state.usuario.id, datos.ids, datos.accion, datos.etiqueta)
+        return {"ok": True}
     token, _ = _gmail(peticion, modificar=True)
     ids = datos.ids[:200]
     if datos.accion == "eliminar":
@@ -195,9 +295,36 @@ async def _correo_del_formulario(peticion: Request, token: str, cuenta: str) -> 
                    "hay_destino": any(campo(c).strip() for c in ("para", "cc", "cco"))}
 
 
+async def _formulario_outlook(peticion: Request) -> tuple[dict, list]:
+    """Los campos de la ventana de redactar y los adjuntos (los nuevos y los del correo reenviado)."""
+    formulario = await peticion.form()
+    campos = {c: str(formulario.get(c) or "") for c in (
+        "para", "cc", "cco", "asunto", "html", "hilo", "borrador_id", "responder_message_id")}
+    adjuntos, total = [], 0
+    for subido in formulario.getlist("adjuntos"):
+        if isinstance(subido, UploadFile):
+            datos = await subido.read()
+            total += len(datos)
+            adjuntos.append((subido.filename or "archivo", subido.content_type or "application/octet-stream", datos))
+    try:
+        originales = json.loads(str(formulario.get("adjuntos_originales") or "[]"))
+    except ValueError:
+        originales = []
+    if isinstance(originales, list) and originales:
+        adjuntos += apps_correo_outlook.adjuntos_originales(peticion.state.usuario.id, originales)
+    if sum(len(d) for _, _, d in adjuntos) > MAX_ADJUNTOS:
+        raise _Fallo(_error(413, "Los adjuntos pasan de 25 MB."))
+    return campos, adjuntos
+
+
 @router.put("/api/apps/correo/borrador")
+@_outlook
 @_con_gmail
-async def guardar_borrador(peticion: Request):
+async def guardar_borrador(peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        campos, adjuntos = await _formulario_outlook(peticion)
+        borrador = apps_correo_outlook.guardar_borrador(peticion.state.usuario.id, campos, adjuntos)
+        return {"id": borrador, "mensaje": borrador}
     token, conexion = _gmail(peticion, modificar=True)
     crudo, datos = await _correo_del_formulario(peticion, token, conexion["cuenta"])
     guardado = gmail.guardar_borrador(token, crudo, datos["borrador_id"], datos["hilo"])
@@ -205,16 +332,27 @@ async def guardar_borrador(peticion: Request):
 
 
 @router.delete("/api/apps/correo/borrador/{borrador_id}")
+@_outlook
 @_con_gmail
-def descartar_borrador(borrador_id: str, peticion: Request):
+def descartar_borrador(borrador_id: str, peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        apps_correo_outlook.descartar_borrador(peticion.state.usuario.id, borrador_id)
+        return {"ok": True}
     token, _ = _gmail(peticion, modificar=True)
     gmail.borrar_borrador(token, borrador_id)
     return {"ok": True}
 
 
 @router.post("/api/apps/correo/enviar")
+@_outlook
 @_con_gmail
-async def enviar(peticion: Request):
+async def enviar(peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        campos, adjuntos = await _formulario_outlook(peticion)
+        if not any(campos[c].strip() for c in ("para", "cc", "cco")):
+            return _error(400, "Falta a quién enviarlo.")
+        apps_correo_outlook.enviar(peticion.state.usuario.id, campos, adjuntos)
+        return {"ok": True}
     token, conexion = _gmail(peticion)
     crudo, datos = await _correo_del_formulario(peticion, token, conexion["cuenta"])
     if not datos["hay_destino"]:
@@ -228,8 +366,12 @@ async def enviar(peticion: Request):
 
 
 @router.get("/api/apps/correo/cambios")
+@_outlook
 @_con_gmail
-def cambios(peticion: Request, desde: str):
+def cambios(peticion: Request, desde: str, buzon: str = ""):
+    if _es_outlook(buzon):
+        ahora = apps_correo_outlook.marca(peticion.state.usuario.id)
+        return {"historyId": ahora, "hay": ahora != desde}
     token, _ = _gmail(peticion)
     try:
         datos = gmail.cambios(token, desde)
@@ -241,8 +383,11 @@ def cambios(peticion: Request, desde: str):
 
 
 @router.get("/api/apps/correo/borrador-de/{mensaje_id}")
+@_outlook
 @_con_gmail
-def borrador_de(mensaje_id: str, peticion: Request):
+def borrador_de(mensaje_id: str, peticion: Request, buzon: str = ""):
+    if _es_outlook(buzon):
+        return {"id": apps_correo_outlook.borrador_de(peticion.state.usuario.id, mensaje_id)}
     token, _ = _gmail(peticion)
     borrador_id = gmail.borrador_de_mensaje(token, mensaje_id)
     return {"id": borrador_id} if borrador_id else _error(404, "Ese borrador ya no existe.")

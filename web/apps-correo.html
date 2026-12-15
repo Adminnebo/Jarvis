@@ -22,8 +22,8 @@
   </header>
 
   <div class="franja" id="franja" hidden>
-    <span>Reconecta tu Gmail para archivar, eliminar y marcar correos.</span>
-    <a href="/integraciones/gmail/conectar" target="_top">Reconectar</a>
+    <span id="franja-texto">Reconecta tu Gmail para archivar, eliminar y marcar correos.</span>
+    <a id="franja-enlace" href="/integraciones/gmail/conectar" target="_top">Reconectar</a>
   </div>
 
   <div class="g" id="app">
@@ -50,6 +50,7 @@
         <svg viewBox="0 0 24 24"><path d="M20.41 4.94l-1.35-1.35c-.78-.78-2.05-.78-2.83 0L3 16.82V21h4.18L20.41 7.77c.79-.78.79-2.05 0-2.83zm-14 14.12L5 19v-1.36l9.82-9.82 1.41 1.41-9.82 9.83z"/></svg>
         <span>Redactar</span>
       </button>
+      <div class="buzones" id="buzones" role="tablist" aria-label="Buzón" hidden></div>
       <ul id="carpetas" class="carpetas"></ul>
       <div class="menu-titulo" id="etiquetas-titulo" hidden>Etiquetas</div>
       <ul id="etiquetas" class="carpetas"></ul>
@@ -142,8 +143,11 @@
   <div class="conectar" id="conectar" hidden>
     <div class="conectar-caja">
       <h2>Tu correo en Jarvis</h2>
-      <p>Conecta tu Gmail para leer, responder y organizar tus correos sin salir de Jarvis.</p>
-      <a class="boton-azul" href="/integraciones/gmail/conectar" target="_top">Conectar Gmail</a>
+      <p>Conecta tu Gmail o tu Outlook para leer, responder y organizar tus correos sin salir de Jarvis.</p>
+      <div class="conectar-botones">
+        <a class="boton-azul" id="conectar-gmail" href="/integraciones/gmail/conectar" target="_top">Conectar Gmail</a>
+        <a class="boton-azul" id="conectar-outlook" href="/integraciones/outlook/conectar" target="_top">Conectar Outlook</a>
+      </div>
     </div>
   </div>
 

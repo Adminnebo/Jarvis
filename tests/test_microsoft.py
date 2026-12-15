@@ -90,8 +90,22 @@ def test_conectar_guarda_la_cuenta_y_la_tarjeta_lo_dice(conectado):
     assert outlook.conectado("u1") and integraciones.cuenta_outlook("u1") is None   # sin Zernio
     tarjeta = next(a for a in integraciones.catalogo("u1") if a["app"] == "outlook")
     assert tarjeta["estado"] == "conectado" and tarjeta["calendario"] is False
-    assert tarjeta["permisos"] == [{"clave": "correo", "nombre": "Correo: leer y enviar", "concedido": True}]
+    # sin Mail.ReadWrite falta ordenar: la tarjeta muestra "Agregar permisos"
+    assert tarjeta["permisos"] == [{"clave": "correo", "nombre": "Correo: leer, enviar y ordenar", "concedido": False}]
     assert "Microsoft 365" in tarjeta["descripcion"] and "Teams" not in tarjeta["descripcion"]
+
+
+def test_con_permiso_de_ordenar_la_tarjeta_queda_completa(graph):
+    graph["scope"] = "Mail.Read Mail.ReadWrite Mail.Send User.Read openid email"
+    outlook.conectar_microsoft("u1", "codigo")
+    tarjeta = next(a for a in integraciones.catalogo("u1") if a["app"] == "outlook")
+    assert tarjeta["permisos"] == [{"clave": "correo", "nombre": "Correo: leer, enviar y ordenar", "concedido": True}]
+    assert outlook.puede_ordenar("u1") and outlook.via("u1") == "graph"
+
+
+def test_url_pide_ordenar(graph):
+    q = parse_qs(urlparse(microsoft.url_de_autorizacion("e")).query)
+    assert "Mail.ReadWrite" in q["scope"][0].split()
 
 
 def test_renovar_guarda_el_refresh_token_nuevo(conectado):

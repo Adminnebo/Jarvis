@@ -66,6 +66,13 @@ body.con-franja .g { height: calc(100% - var(--g-barra) - 30px); }
   background: var(--g-azul-fondo); color: var(--g-azul-claro); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .redactar:hover { box-shadow: 0 2px 6px rgba(0,0,0,.5); }
 .redactar svg { width: 24px; height: 24px; }
+/* Gmail / Outlook: solo aparece con los dos conectados */
+.buzones { display: flex; gap: 2px; margin: 0 0 12px 8px; padding: 3px; border-radius: 12px; background: var(--g-panel-2); }
+.buzones[hidden] { display: none; }
+.buzones button { flex: 1; height: 32px; border-radius: 9px; color: var(--g-tenue); font-weight: 500; font-size: 13px; }
+.buzones button:hover { color: var(--g-texto); background: rgba(255,255,255,.05); }
+.buzones button.activa { background: var(--g-azul-fondo); color: var(--g-azul-claro); }
+.buzones button:focus-visible { outline: 2px solid var(--g-azul); outline-offset: 1px; }
 .carpetas { list-style: none; margin: 0; padding: 0; }
 .carpeta { display: flex; align-items: center; gap: 18px; height: 32px; padding: 0 12px 0 26px; border-radius: 0 16px 16px 0; cursor: pointer; color: var(--g-texto); }
 .carpeta:hover { background: var(--g-hover); }
@@ -193,6 +200,8 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--g-azul);
 .conectar-caja { max-width: 420px; text-align: center; }
 .conectar-caja h2 { font-weight: 400; font-size: 28px; margin: 0 0 12px; }
 .conectar-caja p { color: var(--g-tenue); margin: 0 0 24px; }
+.conectar-botones { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.boton-azul[hidden] { display: none; }
 .boton-azul { display: inline-block; padding: 12px 24px; border-radius: 24px; background: var(--g-azul); color: #062e6f; text-decoration: none; font-weight: 500; }
 
 .redactar-flotante, .velo { display: none; }
