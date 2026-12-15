@@ -260,6 +260,11 @@ def formulario_de_acceso():
     return HTMLResponse(acceso.pagina_login())
 
 
+@app.get("/acceso/clave")
+def formulario_de_clave():
+    return HTMLResponse(acceso.pagina_clave())
+
+
 @app.post("/acceso")
 async def entrar(clave: str = Form("")):
     if not acceso.protegido():
@@ -268,7 +273,7 @@ async def entrar(clave: str = Form("")):
     usuario = acceso.quien_entra(clave)
     if usuario is None:
         return HTMLResponse(
-            acceso.pagina_login("Contrasena incorrecta."), status_code=401
+            acceso.pagina_clave("Clave incorrecta."), status_code=401
         )
 
     respuesta = RedirectResponse("/", status_code=303)
