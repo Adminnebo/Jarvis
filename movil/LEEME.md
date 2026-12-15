@@ -38,6 +38,20 @@ a la oreja.
   para los lentes; en Meta AI hace falta el modo desarrollador (Ajustes › Información de la app,
   5 toques en la versión) para la cámara. El SDK (`com.meta.wearable:mwdat-*` 0.9.0) se baja de
   GitHub Packages con `GITHUB_TOKEN` (en Actions el del workflow; en local `gh auth token`).
+- `reloj/` (Kotlin, desde la v8): instala la app del reloj (Wear OS) desde el teléfono, sin
+  Play Store ni computadora. `RelojPlugin.kt` es el puente `Reloj` que usa `web/reloj.js`
+  (Integraciones > Reloj y lentes > «Instalar en el reloj»). `InstaladorReloj.kt` hace por
+  Wi-Fi lo de `adb pair` + `adb connect` + `adb install` con la librería Kadb: se empareja con
+  el código de 6 números de «Vincular nuevo dispositivo» del reloj (la llave ADB del teléfono
+  queda en `files/adb/` y la próxima vez basta conectar), instala
+  `assets/reloj/jarvis-reloj.apk` (la app del reloj compilada desde `Adminnebo/jarvis-reloj`;
+  para actualizarla se reemplaza ese archivo y se sube `versionCode`), le da el micrófono, la
+  abre con un código de vinculación de la cuenta (`am start … --es vinculo`, que la app del
+  reloj canjea sola desde la v2.1) y apaga la depuración inalámbrica del reloj.
+  `BuscadorAdb.kt` encuentra el reloj por mDNS (`_adb-tls-pairing._tcp`,
+  `_adb-tls-connect._tcp`); si no lo ve, se escriben la IP y los puertos a mano. Kadb va en la
+  2.1.1 (desde la 2.1.2 pide compileSdk 37) y viene compilada con Kotlin 2.3: por eso
+  `-Xskip-metadata-version-check`. Su dependencia spake2-java sale de JitPack.
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con
   «Terminar»). Graba OGG/Opus mono 16 kHz en pedazos de 5 min y los sube él mismo

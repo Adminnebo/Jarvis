@@ -39,6 +39,11 @@ allprojects {
             }
             content { includeGroup 'com.meta.wearable' }
         }
+        // spake2-java (lo usa Kadb para emparejar el reloj) solo esta en JitPack.
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.Flyfish233' }
+        }
     }
 }
 

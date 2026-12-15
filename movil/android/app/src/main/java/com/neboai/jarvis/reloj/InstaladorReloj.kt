@@ -1,0 +1,190 @@
+package com.neboai.jarvis.reloj
+
+import android.content.Context
+import android.os.Build
+import com.flyfishxu.kadb.Kadb
+import com.flyfishxu.kadb.cert.KadbCert
+import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore
+import okio.Path.Companion.toOkioPath
+import java.io.File
+
+/**
+ * Instala la app de Jarvis en el reloj (Wear OS) desde el telefono, por Wi-Fi, sin Play
+ * Store ni computadora: lo mismo que `adb pair` + `adb connect` + `adb install`, con la
+ * libreria Kadb.
+ *
+ * 1. Emparejar: con el codigo de 6 numeros de «Vincular nuevo dispositivo» del reloj
+ *    (Opciones de desarrollador > Depuracion inalambrica). Una vez por reloj: la llave
+ *    queda guardada en el telefono y el reloj confia en ella.
+ * 2. Conectar a la depuracion inalambrica del reloj (o a IP:5555, la vieja, que en vez
+ *    de codigo pregunta «¿Permitir depuracion?» en el reloj).
+ * 3. Instalar el APK que viene dentro de esta app (assets/reloj/jarvis-reloj.apk).
+ * 4. Darle el microfono y abrirla con el codigo de Integraciones: se vincula sola a la
+ *    cuenta de la persona (la app del reloj lo lee desde la v2.1).
+ * 5. Apagar la depuracion inalambrica del reloj (gasta bateria y queda abierta).
+ */
+class InstaladorReloj(private val contexto: Context, private val aviso: (paso: String, texto: String) -> Unit) {
+
+    class Falla(mensaje: String) : Exception(mensaje)
+
+    data class Resultado(val version: String?, val modelo: String, val vinculado: Boolean)
+
+    private val buscador = BuscadorAdb(contexto)
+
+    init {
+        // La identidad ADB de este telefono, la misma siempre: al emparejar el reloj
+        // confia en ella y despues basta conectar.
+        val archivo = File(contexto.filesDir, "adb/adbkey")
+        archivo.parentFile?.mkdirs()
+        KadbCert.configure(OkioFilePrivateKeyStore(archivo.toOkioPath()))
+    }
+
+    suspend fun instalar(
+        codigoAdb: String?,
+        emparejarEn: String?,
+        conectarEn: String?,
+        vinculo: String?,
+        apagarDepuracion: Boolean,
+    ): Resultado {
+        var hostDelReloj: String? = null
+
+        // 1. Emparejar (si dieron el codigo del reloj).
+        if (!codigoAdb.isNullOrBlank()) {
+            val codigo = codigoAdb.filter { it.isDigit() }
+            if (codigo.length != 6) throw Falla("El código del reloj tiene 6 números.")
+            val (host, puerto) = direccion(emparejarEn) ?: run {
+                aviso("buscando", "Buscando el reloj en el Wi-Fi…")
+                val s = buscador.buscar(BuscadorAdb.EMPAREJAR, 12) { it.isNotEmpty() }.firstOrNull()
+                    ?: throw Falla("No encuentro el reloj. En el reloj deja abierta la pantalla con el código "
+                        + "(Depuración inalámbrica › Vincular nuevo dispositivo) y revisa que el teléfono y el reloj "
+                        + "estén en el mismo Wi-Fi.")
+                s.host to s.puerto
+            }
+            aviso("emparejando", "Emparejando con el reloj…")
+            try {
+                Kadb.pair(host, puerto, codigo)
+            } catch (e: Exception) {
+                throw Falla("El reloj no aceptó el código. Revisa los 6 números o pide uno nuevo en el reloj "
+                    + "(se cambia cada vez que abres «Vincular nuevo dispositivo"
+                    + "»). (${e.message ?: e.javaClass.simpleName})")
+            }
+            hostDelReloj = host
+        }
+
+        // 2. Conectar.
+        val (host, puerto) = direccion(conectarEn) ?: run {
+            aviso("buscando", "Buscando la depuración del reloj…")
+            val todos = buscador.buscar(BuscadorAdb.CONECTAR, 15) { lista ->
+                hostDelReloj == null || lista.any { it.host == hostDelReloj }
+            }
+            val s = todos.firstOrNull { it.host == hostDelReloj } ?: todos.singleOrNull()
+            when {
+                s != null -> s.host to s.puerto
+                hostDelReloj != null -> hostDelReloj to 5555
+                todos.size > 1 -> throw Falla("Hay varios aparatos con la depuración abierta en este Wi-Fi. "
+                    + "Escribe la IP y el puerto que muestra el reloj.")
+                else -> throw Falla("No encuentro el reloj. Revisa que «Depuración inalámbrica» siga encendida en el "
+                    + "reloj y que esté en el mismo Wi-Fi que el teléfono.")
+            }
+        }
+        aviso("conectando", "Conectando con el reloj… Si en el reloj sale «¿Permitir depuración?», marca "
+            + "«Permitir siempre» y acepta.")
+        val adb = try {
+            Kadb.create(host, puerto, connectTimeout = 10_000, socketTimeout = 120_000).also {
+                // La primera orden abre la conexion (y la pregunta del reloj si hace falta).
+                it.shell("echo ok")
+            }
+        } catch (e: Exception) {
+            throw Falla("No pude conectar con el reloj en $host:$puerto. Si nunca lo emparejaste desde este teléfono, "
+                + "escribe el código del reloj. (${e.message ?: e.javaClass.simpleName})")
+        }
+
+        adb.use {
+            val props = adb.shell("getprop ro.build.characteristics; getprop ro.build.version.sdk; getprop ro.product.model")
+                .output.lines().map { it.trim() }
+            val modelo = props.getOrNull(2).orEmpty().ifBlank { "reloj" }
+            if (props.getOrNull(0)?.contains("watch") != true) {
+                throw Falla("Ese aparato ($modelo) no es un reloj Wear OS.")
+            }
+            if ((props.getOrNull(1)?.toIntOrNull() ?: 0) < 30) {
+                throw Falla("El reloj ($modelo) necesita Wear OS 3 o más nuevo.")
+            }
+
+            // 3. Instalar.
+            val apk = apkDelReloj()
+            val version = runCatching {
+                @Suppress("DEPRECATION")
+                contexto.packageManager.getPackageArchiveInfo(apk.path, 0)?.versionName
+            }.getOrNull()
+            aviso("instalando", "Instalando Jarvis${version?.let { " v$it" } ?: ""} en el $modelo… (puede tardar un minuto)")
+            try {
+                adb.install(apk, "-r")
+            } catch (e: Exception) {
+                val m = e.message.orEmpty()
+                when {
+                    // Una version vieja firmada con otra llave: se quita y se pone la nueva.
+                    "UPDATE_INCOMPATIBLE" in m || "SIGNATURES" in m -> {
+                        aviso("instalando", "Quitando una versión vieja de Jarvis del reloj…")
+                        adb.uninstall(PAQUETE)
+                        adb.install(apk)
+                    }
+                    "VERSION_DOWNGRADE" in m -> adb.install(apk, "-r", "-d")
+                    else -> throw Falla("El reloj no dejó instalar Jarvis: ${m.ifBlank { e.javaClass.simpleName }}")
+                }
+            }
+
+            // 4. Microfono y vincular con la cuenta de la persona.
+            runCatching { adb.shell("pm grant $PAQUETE android.permission.RECORD_AUDIO") }
+            var vinculado = false
+            if (!vinculo.isNullOrBlank()) {
+                val limpio = vinculo.filter { it.isLetterOrDigit() }
+                if (limpio.length in 4..12) {
+                    aviso("vinculando", "Abriendo Jarvis en el reloj con tu cuenta…")
+                    val r = adb.shell("am start -S -n $PAQUETE/.MainActivity --es vinculo $limpio")
+                    vinculado = !r.allOutput.contains("Error")
+                }
+            }
+
+            // 5. Cerrar la puerta: la depuracion inalambrica abierta gasta bateria.
+            if (apagarDepuracion) {
+                aviso("terminando", "Apagando la depuración del reloj…")
+                runCatching { adb.shell("settings put global adb_wifi_enabled 0") }
+            }
+            return Resultado(version, modelo, vinculado)
+        }
+    }
+
+    /** El APK del reloj que viene en la app, copiado a la cache (Kadb lo lee de un archivo). */
+    private fun apkDelReloj(): File {
+        val destino = File(contexto.cacheDir, "reloj/jarvis-reloj.apk")
+        destino.parentFile?.mkdirs()
+        val tamano = runCatching { contexto.assets.openFd(ASSET).use { it.length } }.getOrDefault(-1L)
+        if (!destino.exists() || destino.length() != tamano) {
+            contexto.assets.open(ASSET).use { entrada -> destino.outputStream().use { entrada.copyTo(it) } }
+        }
+        return destino
+    }
+
+    /** Version de la app del reloj que trae este telefono (sin copiarla si ya esta). */
+    fun versionIncluida(): String? = runCatching {
+        @Suppress("DEPRECATION")
+        contexto.packageManager.getPackageArchiveInfo(apkDelReloj().path, 0)?.versionName
+    }.getOrNull()
+
+    private fun direccion(texto: String?): Pair<String, Int>? {
+        val t = texto?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        val partes = t.split(":")
+        val puerto = partes.getOrNull(1)?.toIntOrNull()
+        if (partes.size != 2 || puerto == null || puerto !in 1..65535) {
+            throw Falla("Escribe la dirección como la muestra el reloj, por ejemplo 192.168.1.50:37123.")
+        }
+        return partes[0] to puerto
+    }
+
+    companion object {
+        const val PAQUETE = "ai.nebo.jarvisreloj"
+        const val ASSET = "reloj/jarvis-reloj.apk"
+        val soportado = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    }
+}

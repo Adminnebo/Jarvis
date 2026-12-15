@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AgendaPlugin.class);      // los nombres de la agenda del teléfono para los chats de WhatsApp
         registerPlugin(AvisosPlugin.class);      // notificaciones de los mensajes importantes de WhatsApp
         registerPlugin(com.neboai.jarvis.lentes.LentesPlugin.class);   // conectar los lentes y hablar por ellos
+        registerPlugin(com.neboai.jarvis.reloj.RelojPlugin.class);     // instalar y vincular la app del reloj por Wi-Fi
         super.onCreate(savedInstanceState);
         WebView web = getBridge().getWebView();
         // Que una nota pueda sonar aunque el play no venga pegado a un toque (el respaldo de
