@@ -142,8 +142,13 @@ def instruccion(panel: str, usuario_id: str = "") -> str:
             "buscar_correos ni otras herramientas personales para esto: esas son el WhatsApp y el correo propios "
             "de la persona y solo van si lo pide explicitamente ('mi WhatsApp', 'mi correo'). "
             + _consultas(panel)
-            + "\nSi la consulta devuelve una lista vacia o un error, dilo tal cual. Si algo no esta en estas "
-            "consultas, dilo; no inventes datos." + _acciones(panel))
+            + "\nAntes de llamar, mira si lo que preguntan puede salir de estas consultas. Si por logica no esta "
+            "en este panel (por ejemplo productos, precios, costos, inventario, compras o ventas de JH, cuando "
+            "las consultas de arriba no los traen), no te quedes en el panel ni digas que no esta: buscalo en "
+            "las bases de datos con tus herramientas normales (consultar_datos, buscar_en_fuente, "
+            "consultar_fuente). consultar_panel solo llega a este panel; no intentes llegar a otro panel. "
+            "Si la consulta del panel devuelve una lista vacia o un error, dilo tal cual. Si tampoco esta en las "
+            "bases, dilo; no inventes datos." + _acciones(panel))
 
 
 def _consultas(panel: str) -> str:
