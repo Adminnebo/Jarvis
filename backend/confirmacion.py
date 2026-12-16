@@ -122,6 +122,16 @@ def _respuesta_chat(usuario_id: str, ahora: float):
     return f"una respuesta por WhatsApp a {b.destinatario}", "confirmar_respuesta_chat"
 
 
+def _mensaje_programado(usuario_id: str, ahora: float):
+    from . import mensajes_programados as mp
+
+    b = mp.pendiente_de(usuario_id, ahora)
+    if b is None:
+        return None
+    return (f"un mensaje programado por WhatsApp a {b.destinatario} para {mp.legible(usuario_id, b.enviar)}",
+            "confirmar_mensaje_programado")
+
+
 def _master_plan(usuario_id: str, ahora: float):
     from . import envio_plan
 
@@ -141,7 +151,8 @@ def _ticket(usuario_id: str, ahora: float):
     return f"el ticket de soporte «{p.titulo}»", "confirmar_ticket_soporte"
 
 
-_REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _master_plan, _ticket)
+_REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _mensaje_programado,
+            _master_plan, _ticket)
 
 
 def pendientes(usuario_id: str, ahora: float | None = None) -> list[tuple[str, str]]:

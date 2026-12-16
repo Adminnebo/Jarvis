@@ -62,6 +62,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     herramientas,
     integraciones,
     memoria,
+    mensajes_programados,
     microsoft,
     outlook,
     rutas,
@@ -141,6 +142,8 @@ def al_arrancar():
     al_dia.arrancar()
     # Jarvis pasivo, fase 2: entrega los recordatorios y arma los automaticos (solo lectura).
     recordatorios.arrancar()
+    # Los mensajes de WhatsApp que la persona pidio mandar mas tarde (mensajes_programados.py).
+    mensajes_programados.arrancar()
     # Si este despliegue trae una version nueva de la app del reloj: avisar a quien tenga una vieja.
     reloj_version.avisar_a_todos_en_segundo_plano()
 
