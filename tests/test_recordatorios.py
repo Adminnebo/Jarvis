@@ -491,3 +491,28 @@ def test_ajustar_recordatorios_por_chat():
     assert _herramienta("ajustar_recordatorios").startswith("Asi esta:")
     assert "va como 08:00" in _herramienta("ajustar_recordatorios", hora_tareas="temprano")
     assert recordatorios.ajustes("u1")["hora_manana"] == "19:00"
+
+
+def test_las_tareas_se_miran_otra_vez_y_las_hechas_se_cancelan():
+    hoy = datetime.now(recordatorios.zona_de("u1"))
+    dia = hoy.date().isoformat()
+    aj = recordatorios.ajustes("u1")
+    recordatorios.sincronizar_tareas("u1", [{"id": "t1", "titulo": "Una", "vence": dia}], hoy, aj)
+    # Media hora despues: llego una nueva y la primera ya esta hecha.
+    assert recordatorios.sincronizar_tareas("u1", [{"id": "t1", "titulo": "Una", "vence": dia, "hecha": True},
+                                                   {"id": "t2", "titulo": "Nueva", "vence": dia}], hoy, aj) == 1
+    pendientes = {r["texto"] for r in recordatorios.listar("u1")}
+    assert pendientes == {"Nueva"}
+    assert [r["estado"] for r in recordatorios.listar("u1", "pasados")] == ["cancelado"]
+
+
+def test_el_chequeo_de_tareas_es_cada_media_hora(monkeypatch):
+    from backend import google_tareas
+
+    llamadas = []
+    monkeypatch.setattr(google_tareas, "pendientes", lambda u: llamadas.append(u) or [])
+    recordatorios.guardar_ajustes("u1", {"hora_tareas": "00:00"})
+    aj = recordatorios.ajustes("u1")
+    recordatorios._sync_tareas("u1", aj)
+    recordatorios._sync_tareas("u1", aj)   # misma media hora: no vuelve a pedir
+    assert len(llamadas) == 1
