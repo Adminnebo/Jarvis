@@ -30,7 +30,7 @@ import time
 
 import httpx
 
-from . import consumo
+from . import confirmacion, consumo
 
 DISPOSITIVO = "panel-presentacion"
 MAX_HTML = 3 * 1024 * 1024
@@ -417,8 +417,9 @@ def preparar(usuario_id: str, whatsapp: str = "", correos: str = "", mensaje: st
     return ("Envio del master plan en PDF preparado (aun NO enviado): " + " y ".join(partes) + "."
             + (f" Con el mensaje: «{pendiente['mensaje']}»." if pendiente["mensaje"] else "")
             + " Sale del WhatsApp y del correo de quien presenta." + detalle_problemas
-            + " Di a quien va (nombre y numero o correo) y pregunta a quien presenta si lo mandas. "
-            "Llama a confirmar_envio_master_plan solo si dice que si.")
+            + " Di a quien va (nombre y numero o correo)."
+            + confirmacion.al_preparar("confirmar_envio_master_plan",
+                                       "sale del WhatsApp y del correo de quien presenta"))
 
 
 def confirmar(usuario_id: str):

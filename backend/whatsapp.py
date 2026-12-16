@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import rutas
+from . import confirmacion, rutas
 
 MAX_POR_HORA = 20
 VIGENCIA_PENDIENTE = 10 * 60
@@ -247,9 +247,11 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
     return (
         f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
         "Sale por el numero de envios de Jarvis, no por el WhatsApp personal de la persona. "
-        + ("Di a quien va y lee el numero cifra por cifra" if nombre_contacto else "Lee el numero cifra por cifra")
-        + " y lo que se va a mandar, y pregunta si lo envias. "
-        "Llama a confirmar_envio_whatsapp solo si dice que si."
+        + ("Di a quien va y el numero (por voz, cifra por cifra) y lo que se va a mandar."
+           if nombre_contacto else "Al preguntar, di el numero (por voz, cifra por cifra) y lo que se va a mandar.")
+        + confirmacion.al_preparar(
+            "confirmar_envio_whatsapp",
+            "el numero lo sacaste de sus contactos por el nombre" if nombre_contacto else "")
     )
 
 

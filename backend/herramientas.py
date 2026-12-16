@@ -453,8 +453,8 @@ def _cotizaciones_disponibles() -> bool:
 @herramienta(
     "Prepara el BORRADOR de una cotizacion (no la emite): busca al cliente y "
     "pone los precios del catalogo segun su nivel, o desde el costo si lo "
-    "piden (al_costo y margen). Devuelve un resumen para que el usuario "
-    "lo confirme. Nunca calcules ni inventes precios tu: salen de aqui. "
+    "piden (al_costo y margen). Devuelve un resumen para confirmarlo una sola "
+    "vez. Nunca calcules ni inventes precios tu: salen de aqui. "
     "Necesita el Codigo exacto de cada producto; si no lo tienes, buscalo "
     "antes con buscar_en_fuente.",
     disponible=_cotizaciones_disponibles,
@@ -487,7 +487,8 @@ def preparar_cotizacion(productos: str, cliente: str = "", contado: str = "no",
 @herramienta(
     "Emite cotizaciones sin emitir de la mesa (de preparar_cotizacion, crear_variantes "
     "o ajustar_precios): le da numero (JV-...) a cada una, genera el PDF y lo manda al "
-    "chat. Usala SOLO despues de que el usuario confirme con un si claro.",
+    "chat. Usala en cuanto el usuario diga que si al resumen (una sola pregunta), o de una "
+    "si ya pidio emitirla; no vuelvas a preparar ni repitas el resumen.",
     disponible=_cotizaciones_disponibles,
     cuales="Vacio para la que se esta trabajando; 'todas' para emitir todas las "
            "variantes; o el nombre de una ('a costo', 'costo + 50%', 'P5').",
@@ -685,7 +686,7 @@ def _whatsapp_disponible() -> bool:
     "Prepara el envio por WhatsApp (no lo manda) de la imagen o ficha tecnica "
     "de productos y/o de una cotizacion a un numero. La cotizacion puede ser de "
     "Jarvis (JV-) o una real de JH (numero tipo 3813), que se arma en PDF tal "
-    "cual. Devuelve el resumen para confirmarlo. Usala solo cuando pidan mandar "
+    "cual. Devuelve el resumen para confirmarlo una sola vez. Usala solo cuando pidan mandar "
     "algo a un numero de WhatsApp. Los productos van por su Codigo del catalogo.",
     disponible=_whatsapp_disponible,
     numero="El numero de WhatsApp tal como lo dijo el usuario, o el nombre del contacto "
@@ -706,9 +707,9 @@ def preparar_envio_whatsapp(numero: str, codigos: str = "", tipo: str = "ambas",
 
 
 @herramienta(
-    "Manda por WhatsApp el envio preparado con preparar_envio_whatsapp. Usala "
-    "SOLO despues de que el usuario confirme el numero y lo que se manda con "
-    "un si claro.",
+    "Manda por WhatsApp el envio preparado con preparar_envio_whatsapp. Usala en "
+    "cuanto el usuario diga que si al numero y a lo que se manda (una sola pregunta), "
+    "o de una si el numero ya estaba confirmado y pidio mandarlo. No vuelvas a preparar.",
     disponible=_whatsapp_disponible,
 )
 def confirmar_envio_whatsapp(usuario: str = "") -> str:
@@ -884,7 +885,7 @@ def _buscar_reuniones(texto: str, desde: str, hasta: str, usuario: str) -> str:
 
 
 @herramienta(
-    "Prepara un correo o una respuesta. NO lo envia: devuelve el borrador para leerselo. "
+    "Prepara un correo o una respuesta. NO lo envia: devuelve el borrador para confirmarlo una sola vez. "
     "Para responder, pasa responder_a con el id del correo (para, asunto y buzon se completan "
     "solos). Si la persona tiene Gmail y Outlook y es un correo nuevo, pregunta desde cual y "
     "pasalo en desde.",
@@ -903,8 +904,9 @@ def preparar_correo(para: str, asunto: str, cuerpo: str, responder_a: str = "", 
 
 
 @herramienta(
-    "Envia el correo que preparo preparar_correo. Usala SOLO despues de que la persona "
-    "escucho el borrador y dijo que si.",
+    "Envia el correo que preparo preparar_correo. Usala en cuanto la persona diga que si "
+    "(una sola pregunta), o de una si la direccion ya estaba confirmada y pidio mandarlo. "
+    "No vuelvas a preparar ni a leer el borrador.",
     disponible=_correo_disponible,
 )
 def confirmar_correo(usuario: str = "") -> str:
@@ -959,7 +961,7 @@ def ver_disponibilidad(desde: str = "", hasta: str = "", duracion: str = "30", u
 
 @herramienta(
     "Prepara una reunion en el calendario de la persona: con Teams en Outlook o con Meet en "
-    "Google. NO la crea: devuelve la frase para leersela. Si tiene los dos calendarios, "
+    "Google. NO la crea: devuelve la frase para confirmarla una sola vez. Si tiene los dos calendarios, "
     "pregunta en cual y pasalo en desde. Si necesitas la fecha de hoy, usa hora_actual antes.",
     disponible=_calendario_disponible,
     titulo="Titulo de la reunion.",
@@ -977,8 +979,8 @@ def preparar_reunion(titulo: str, inicio: str, duracion: str = "30", invitados: 
 
 
 @herramienta(
-    "Crea la reunion que preparo preparar_reunion. Usala SOLO despues de que la persona "
-    "escucho los datos y dijo que si.",
+    "Crea la reunion que preparo preparar_reunion. Usala en cuanto la persona diga que si "
+    "(una sola pregunta), o de una si el pedido ya traia todo. No vuelvas a preparar.",
     disponible=_calendario_disponible,
 )
 def confirmar_reunion(usuario: str = "") -> str:
@@ -1002,7 +1004,7 @@ def _accion_cal(funcion, *args) -> str:
 
 @herramienta(
     "Prepara mover un evento del Google Calendar de la persona a otra hora. NO lo mueve: "
-    "describe el cambio para preguntarle. El id sale de ver_agenda o de lo que tiene abierto.",
+    "describe el cambio. El id sale de ver_agenda o de lo que tiene abierto.",
     disponible=_calendario_disponible,
     id="El id del evento de Google.",
     inicio="La hora nueva completa con zona, ej. 2026-11-25T10:00:00-04:00.",
@@ -1017,7 +1019,7 @@ def mover_evento(id: str, inicio: str, calendario: str = "primary", fin: str = "
 
 @herramienta(
     "Prepara cancelar (borrar) un evento del Google Calendar de la persona. NO lo borra: "
-    "describe el cambio para preguntarle.",
+    "describe el cambio para preguntarle una vez (borrar siempre se pregunta).",
     disponible=_calendario_disponible,
     id="El id del evento de Google.",
     calendario="Opcional: el calendario (por defecto el principal).",
@@ -1029,8 +1031,8 @@ def cancelar_evento(id: str, calendario: str = "primary", usuario: str = "") -> 
 
 
 @herramienta(
-    "Hace el cambio de calendario que preparo mover_evento o cancelar_evento. Usala SOLO "
-    "despues de que la persona dijo que si.",
+    "Hace el cambio de calendario que preparo mover_evento o cancelar_evento. Usala en cuanto "
+    "la persona diga que si (una sola pregunta); mover, de una si ya lo pidio claro. No vuelvas a preparar.",
     disponible=_calendario_disponible,
 )
 def confirmar_cambio_evento(usuario: str = "") -> str:
@@ -1143,8 +1145,8 @@ def ver_tareas(lista: str = "", usuario: str = "") -> str:
 
 
 @herramienta(
-    "Prepara crear una tarea en el Google Tasks de quien habla. NO la crea: describe la tarea "
-    "para preguntarle. Despues del si, confirmar_tarea.",
+    "Prepara crear una tarea en el Google Tasks de quien habla. NO la crea todavia: si la pidio "
+    "clara, llama enseguida a confirmar_tarea sin preguntar; si no, pregunta una sola vez.",
     disponible=_gmail_disponible,
     titulo="Lo que hay que hacer, corto.",
     notas="Opcional: detalles.",
@@ -1158,8 +1160,9 @@ def crear_tarea(titulo: str, notas: str = "", fecha: str = "", lista: str = "", 
 
 
 @herramienta(
-    "Prepara marcar como hecha una tarea del Google Tasks de quien habla. NO la marca: dice cual "
-    "es para preguntarle. El id sale de ver_tareas. Despues del si, confirmar_tarea.",
+    "Prepara marcar como hecha una tarea del Google Tasks de quien habla. NO la marca todavia: si "
+    "dijo claro cual, llama enseguida a confirmar_tarea; si no, pregunta una sola vez. El id sale de "
+    "ver_tareas.",
     disponible=_gmail_disponible,
     id="El id de la tarea (de ver_tareas).",
 )
@@ -1170,8 +1173,8 @@ def completar_tarea(id: str, usuario: str = "") -> str:  # noqa: A002
 
 
 @herramienta(
-    "Hace lo que preparo crear_tarea o completar_tarea. Usala SOLO despues de que la persona "
-    "dijo que si.",
+    "Hace lo que preparo crear_tarea o completar_tarea. Usala de una si lo pidio claro, o en "
+    "cuanto diga que si (una sola pregunta). No vuelvas a preparar.",
     disponible=_gmail_disponible,
 )
 def confirmar_tarea(usuario: str = "") -> str:
@@ -1203,7 +1206,7 @@ def _accion_panel(funcion, *args) -> str:
 
 @herramienta(
     "Prepara una accion en el panel de JH desde el que te hablan (ej. llamar: que Camila llame a un "
-    "cliente). NO la hace: dice que se va a hacer para que se lo preguntes a la persona. Las acciones "
+    "cliente). NO la hace: dice que se va a hacer para preguntarselo una sola vez. Las acciones "
     "disponibles vienen en tus instrucciones de este turno.",
     accion="El nombre de la accion, ej. llamar.",
     parametros="Parametros en JSON, ej. {\"codigos\": [\"1234\"]}.",
@@ -1215,8 +1218,8 @@ def preparar_accion_panel(accion: str, parametros: str = "{}", usuario: str = ""
 
 
 @herramienta(
-    "Hace la accion del panel que preparo preparar_accion_panel. Usala SOLO despues de que la persona "
-    "dijo que si.",
+    "Hace la accion del panel que preparo preparar_accion_panel. Usala en cuanto la persona diga que "
+    "si (una sola pregunta). No vuelvas a preparar.",
 )
 def confirmar_accion_panel(usuario: str = "") -> str:
     from . import acciones_panel
@@ -1302,7 +1305,7 @@ def editar_master_plan(cambio: str, palanca: str = "", pedido: str = "", usuario
 @herramienta(
     "Prepara (no lo manda) el envio del master plan de la presentacion del Plan 2027 en PDF, por el WhatsApp "
     "y/o el correo de quien presenta. Usala cuando digan 'mandale el plan a X por WhatsApp' o 'mandalo al "
-    "correo Y'. Devuelve a quien va para confirmarlo.",
+    "correo Y'. Devuelve a quien va para confirmarlo una sola vez.",
     whatsapp="Opcional: a quien por WhatsApp, separados por coma: nombres como los dijeron ('Pedro', 'Tulio "
              "Nunez'; se buscan en la agenda de su WhatsApp) o numeros.",
     correos="Opcional: correos separados por coma, tal cual los dijeron.",
@@ -1315,8 +1318,8 @@ def preparar_envio_master_plan(whatsapp: str = "", correos: str = "", mensaje: s
 
 
 @herramienta(
-    "Manda el master plan preparado con preparar_envio_master_plan. Usala SOLO despues de que quien presenta "
-    "confirme a quien va con un si claro. No sale de una: la pantalla cuenta 10 segundos con un boton Cancelar.",
+    "Manda el master plan preparado con preparar_envio_master_plan. Usala en cuanto quien presenta diga "
+    "que si a quien va (una sola pregunta), sin volver a preparar. No sale de una: la pantalla cuenta 10 segundos con un boton Cancelar.",
 )
 def confirmar_envio_master_plan(usuario: str = ""):
     from . import envio_plan
@@ -1391,7 +1394,7 @@ def leer_chat(id: str, usuario: str = "") -> str:  # noqa: A002 - es el nombre q
 
 @herramienta(
     "Prepara una respuesta en un chat del WhatsApp de la persona. NO la envia: devuelve "
-    "el borrador para leerselo. Solo sirve para chats que ya existen.",
+    "el borrador para confirmarlo una sola vez. Solo sirve para chats que ya existen.",
     disponible=_zernio_disponible,
     id="El id del chat.",
     texto="La respuesta, ya redactada.",
@@ -1403,8 +1406,8 @@ def responder_chat(id: str, texto: str, usuario: str = "") -> str:  # noqa: A002
 
 
 @herramienta(
-    "Envia la respuesta que preparo responder_chat. Usala SOLO despues de que la persona "
-    "escucho el borrador y dijo que si.",
+    "Envia la respuesta que preparo responder_chat. Usala en cuanto la persona diga que si "
+    "(una sola pregunta), o de una si te dicto el texto exacto. No vuelvas a preparar.",
     disponible=_zernio_disponible,
 )
 def confirmar_respuesta_chat(usuario: str = "") -> str:

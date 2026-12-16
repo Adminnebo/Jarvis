@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from email.utils import getaddresses
 from zoneinfo import ZoneInfo
 
-from . import avisos, cerebro, gmail, integraciones, outlook, zernio
+from . import avisos, cerebro, confirmacion, gmail, integraciones, outlook, zernio
 from . import google_calendario as gc
 
 VIGENCIA = 600
@@ -303,8 +303,7 @@ def preparar(usuario_id: str, titulo: str, inicio: str, duracion: str = "30",
     con = f" con {', '.join(correos)}" if correos else ""
     donde = f" en tu calendario de {NOMBRE[proveedor]}" if len(proveedores) > 1 else ""
     return (f"Reunion lista{donde}: «{reunion.titulo}»{con}, el {_legible(comienzo)} hasta las "
-            f"{reunion.fin:%H:%M}, con {VIDEO[proveedor]}. Leeselo a la persona y creala con "
-            "confirmar_reunion SOLO si dice que si.")
+            f"{reunion.fin:%H:%M}, con {VIDEO[proveedor]}." + confirmacion.al_preparar("confirmar_reunion"))
 
 
 def confirmar(usuario_id: str) -> str:

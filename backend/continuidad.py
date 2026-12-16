@@ -126,7 +126,7 @@ def _turnos_recientes(id_usuario: str, ahora: float) -> list[dict]:
 
 
 def _pendientes(id_usuario: str, ahora: float) -> list[str]:
-    from . import cotizaciones, whatsapp
+    from . import confirmacion, cotizaciones, whatsapp
 
     lineas = []
 
@@ -160,6 +160,12 @@ def _pendientes(id_usuario: str, ahora: float) -> list[str]:
             f"- Hay un envio de WhatsApp preparado y SIN confirmar, a "
             f"{whatsapp.legible(envio.numero)}, con {len(envio.archivos)} archivo(s)."
         )
+
+    # Lo demas que quedo preparado (correo, reunion, tarea...). Si el si llega ya
+    # en la voz, se confirma sin volver a preparar ni a preguntar.
+    for que, herramienta in confirmacion.pendientes(id_usuario, ahora):
+        if herramienta != "confirmar_envio_whatsapp":
+            lineas.append(f"- Quedo preparado y SIN confirmar: {que}. Si dice que si, llama a {herramienta}.")
 
     return lineas
 

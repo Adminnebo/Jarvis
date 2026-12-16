@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 
 import httpx
 
-from . import basedatos, gmail, integraciones
+from . import basedatos, confirmacion, gmail, integraciones
 
 URL = "https://tasks.googleapis.com/tasks/v1"
 VIGENCIA = 600            # lo que dura una tarea preparada esperando el "si"
@@ -252,7 +252,7 @@ def preparar_crear(usuario_id: str, titulo: str, notas: str = "", fecha: str = "
                                              "lista_id": lista_id, "lista": nombre}))
     detalle = (f" para el {fecha.strip()[:10]}" if vence else "") + (f" en la lista «{nombre}»" if nombre else "")
     return (f"Listo para crear la tarea «{titulo}»{detalle}" + (f" con la nota «{notas.strip()}»" if notas.strip() else "")
-            + ". Pregúntale a la persona y llama a confirmar_tarea SOLO si dice que sí.")
+            + "." + confirmacion.al_preparar("confirmar_tarea"))
 
 
 def preparar_completar(usuario_id: str, tarea_id: str) -> str:
@@ -262,7 +262,7 @@ def preparar_completar(usuario_id: str, tarea_id: str) -> str:
         raise ErrorTareas(f"«{t['titulo']}» ya estaba completada.")
     _guardar(usuario_id, Pendiente("completar", {"lista_id": t["lista_id"], "tarea_id": t["id"], "titulo": t["titulo"]}))
     return (f"Listo para marcar como hecha «{t['titulo']}»" + (f" (lista {t['lista']})" if t["lista"] else "")
-            + ". Pregúntale a la persona y llama a confirmar_tarea SOLO si dice que sí.")
+            + "." + confirmacion.al_preparar("confirmar_tarea"))
 
 
 def confirmar(usuario_id: str) -> str:

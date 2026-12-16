@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import paneles_jh
+from . import confirmacion, paneles_jh
 
 VIGENCIA = 600   # una confirmacion vale 10 minutos
 
@@ -53,8 +53,8 @@ def instruccion(panel: str) -> str:
     if not acciones:
         return ""
     lineas = [f"- {nombre}: {a['descripcion']}" for nombre, a in acciones.items()]
-    return ("\nAcciones que puedes hacer en este panel (preparar_accion_panel y, SOLO despues de que la "
-            "persona diga que si, confirmar_accion_panel):\n" + "\n".join(lineas)
+    return ("\nAcciones que puedes hacer en este panel (preparar_accion_panel, preguntas una sola vez y, "
+            "con el si, confirmar_accion_panel de una):\n" + "\n".join(lineas)
             + "\nSi te piden llamar a un cliente, no digas que no puedes: busca su codigo con la consulta "
               "clientes y prepara la accion llamar.")
 
@@ -131,8 +131,8 @@ def preparar(usuario_id: str, accion: str, parametros: str = "{}") -> str:
         _pendientes[usuario_id] = Pendiente(panel, accion, {"codigos": [c for c, _ in nombres]}, resumen)
     aviso = f" No se incluyen: {'; '.join(problemas)}." if problemas else ""
     return (f"Listo para poner en la cola de Camila a: {resumen}. Camila llamara en cuanto le toque, dentro "
-            f"del horario de llamadas.{aviso} Preguntale a la persona y llama a confirmar_accion_panel SOLO "
-            "si dice que si.")
+            f"del horario de llamadas.{aviso}"
+            + confirmacion.al_preparar("confirmar_accion_panel", "Camila va a llamar a clientes reales"))
 
 
 def confirmar(usuario_id: str) -> str:

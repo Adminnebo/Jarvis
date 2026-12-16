@@ -15,8 +15,8 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import (avisos, avisos_telefono, basedatos, evolution_wa, integraciones, parecidos, whatsapp_agenda,
-               whatsapp_medios, whatsapp_nombres, zernio)
+from . import (avisos, avisos_telefono, basedatos, confirmacion, evolution_wa, integraciones, parecidos,
+               whatsapp_agenda, whatsapp_medios, whatsapp_nombres, zernio)
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -472,7 +472,7 @@ def _guardar_borrador(usuario_id: str, borrador: Borrador) -> str:
     with _candado:
         _borradores[usuario_id] = borrador
     return (f"Respuesta lista para {borrador.destinatario} por WhatsApp:\n\n{borrador.texto}\n\n"
-            "Leesela a la persona y enviala con confirmar_respuesta_chat SOLO si dice que si.")
+            + confirmacion.al_preparar("confirmar_respuesta_chat").strip())
 
 
 def confirmar(usuario_id: str) -> str:

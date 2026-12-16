@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import apps_calendario, gmail, integraciones
+from . import apps_calendario, confirmacion, gmail, integraciones
 from .google_calendario import ErrorGoogleCalendario, _api
 
 VIGENCIA = 600
@@ -89,8 +89,8 @@ def mover(usuario_id: str, evento_id: str, inicio: str, calendario: str = "prima
     _guardar(usuario_id, Pendiente("mover", calendario, evento_id, e["titulo"], datos))
     serie = " Es un evento que se repite: solo se movería esta vez." if e["recurrente"] else ""
     return (f"Listo para mover «{e['titulo']}» de {_cuando(e['inicio'])} a {_cuando(datos['inicio'])}-"
-            f"{nuevo_fin:%H:%M}.{serie} Los invitados recibirán el aviso. Pregúntale a la persona y llama a "
-            "confirmar_cambio_evento SOLO si dice que sí.")
+            f"{nuevo_fin:%H:%M}.{serie} Los invitados recibirán el aviso."
+            + confirmacion.al_preparar("confirmar_cambio_evento"))
 
 
 def cancelar(usuario_id: str, evento_id: str, calendario: str = "primary") -> str:
@@ -100,8 +100,8 @@ def cancelar(usuario_id: str, evento_id: str, calendario: str = "primary") -> st
         raise ErrorAccion("Ese evento no lo puedes cancelar: lo organiza otra persona. Puedes rechazar la invitación.")
     _guardar(usuario_id, Pendiente("cancelar", calendario, evento_id, e["titulo"], {}))
     serie = " Es un evento que se repite: solo se cancelaría esta vez." if e["recurrente"] else ""
-    return (f"Listo para cancelar «{e['titulo']}» del {_cuando(e['inicio'])}.{serie} Los invitados recibirán el aviso. "
-            "Pregúntale a la persona y llama a confirmar_cambio_evento SOLO si dice que sí.")
+    return (f"Listo para cancelar «{e['titulo']}» del {_cuando(e['inicio'])}.{serie} Los invitados recibirán el aviso."
+            + confirmacion.al_preparar("confirmar_cambio_evento", "es borrar un evento"))
 
 
 def confirmar(usuario_id: str) -> str:

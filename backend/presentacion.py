@@ -225,7 +225,8 @@ def instruccion(usuario_id: str) -> str:
         "con accion presentar. Si te piden parar, pausar, esperar o que te calles, llamala con accion pausar.",
         "Si quien presenta dice 'mandale el plan a X por WhatsApp' o 'mandalo al correo Y', llama "
         "preparar_envio_master_plan con los nombres o numeros (whatsapp) y los correos tal cual los dijo; di a quien "
-        "va y espera su si. Solo con un si claro llama confirmar_envio_master_plan; si dice que no, no lo mandes. "
+        "va y pregunta una sola vez. Con su si llama confirmar_envio_master_plan de una, sin volver a preparar; si dice "
+        "que no, no lo mandes. "
         "Pero si dicen 'manda el master plan al equipo de JH' o 'al equipo de Nebo' (o 'a la gente de JH', 'al "
         "grupo X'), llama enviar_master_plan_a_grupo con el grupo que nombraron, tal cual, y en lo_que_dijo sus "
         "palabras literales: no pidas dictado. Nunca adivines el grupo ni cambies uno por otro: si no nombraron "

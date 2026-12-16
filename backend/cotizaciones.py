@@ -574,10 +574,11 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
         f"{len(lineas)} producto(s): {detalle}. Total RD$ {_num(totales['total'])}, "
         f"ITBIS incluido RD$ {_num(totales['itbis'])}."
         + _avisos_de_precio(lineas, refs, datos_cliente) + " "
-        "Resume cliente, cantidad de productos y total, y pregunta si la emite. "
+        "Resume cliente, cantidad de productos y total, y pregunta UNA sola vez si la emite. "
         + ("Al resumir, di sobre que precio se calculo y el total; el costo de "
            "cada producto no se lee salvo que lo pidan. " if coste else "")
-        + "Llama a emitir_cotizacion solo si dice que si; si pide cambios, vuelve a "
+        + "Con su si, o si en el mismo pedido ya dijo que la emitas, llama a emitir_cotizacion "
+        "de una, sin volver a preparar ni repetir el resumen; si pide cambios, vuelve a "
         "llamar a preparar_cotizacion."
     )
 
@@ -1653,8 +1654,8 @@ def crear_variantes(id_usuario: str, variantes, piso="") -> str:
         f"Listas {len(armadas)} variante(s) sin emitir, con los productos de "
         f"{origen or 'la cotizacion'} para {cliente.get('nombre')}: " + "; ".join(partes) + ". "
         + (f"Piso: {piso_actual:g}%. " if piso_actual is not None else "")
-        + "Di el total y el margen de cada una y pregunta si las emite (todas o cuales). "
-        "Llama a emitir_cotizacion solo si dice que si."
+        + "Di el total y el margen de cada una y pregunta UNA sola vez si las emite (todas o cuales). "
+        "Con su si, llama a emitir_cotizacion de una, sin repetir los totales."
     )
 
 
