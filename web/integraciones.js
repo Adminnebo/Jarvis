@@ -8,6 +8,7 @@ import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvi
 import { bloqueDeLentes } from "./lentes.js";
 import { bloque as bloqueDeNotificacionesWeb } from "/push.js";
 import { bloqueDelReloj } from "./reloj.js";
+import { bloqueDeLaApp } from "./app-movil.js";
 import { avisar, confirmar } from "/dialogo.js";
 
 const $$ = (id) => document.getElementById(id);
@@ -60,6 +61,22 @@ async function pintar() {
   lista.appendChild(await tarjetaAparatos());
   if (apps.some((a) => a.estado === "conectado")) lista.appendChild(await tarjetaAvisos());
   if (!enLaApp()) lista.appendChild(tarjetaDeEsteDispositivo());
+  else await agregarTarjetaDeLaApp();
+}
+
+/** «App de Jarvis» (solo en el APK): su versión y, si hay una nueva, «Actualizar la app»
+    (app-movil.js). Con una versión nueva va arriba: ahí lleva la notificación. */
+async function agregarTarjetaDeLaApp() {
+  const tarjeta = tarjetaBase({
+    nombre: "App de Jarvis",
+    descripcion: "La app de este teléfono. Las versiones nuevas se instalan desde aquí, sin bajar archivos.",
+  });
+  try {
+    const { caja, hayNueva } = await bloqueDeLaApp();
+    tarjeta.appendChild(caja);
+    if (hayNueva) lista.prepend(tarjeta);
+    else lista.appendChild(tarjeta);
+  } catch { /* sin la tarjeta: lo demás sigue */ }
 }
 
 function tarjetaBase(app) {

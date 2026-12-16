@@ -1,5 +1,8 @@
 # Compila el APK de Jarvis para Android (movil/) y lo deja en Actions → Artifacts.
 # Corre a mano, con cada push a main que toque movil/ y en los PR que lo toquen.
+# En main, si salio con la firma fija y el versionCode es mas alto que el publicado, ademas lo
+# publica en un Release de GitHub (movil/publicar_apk.py): de ahi lo toma Jarvis para que los
+# telefonos se actualicen solos desde la app (backend/movil_version.py, APK v14+).
 name: APK Android
 
 on:
@@ -17,6 +20,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+    outputs:
+      firma_fija: ${{ steps.firma.outputs.fija }}
     defaults:
       run:
         working-directory: movil
@@ -38,12 +43,14 @@ jobs:
       # La llave fija se le pasa a Gradle por la ruta (app/build.gradle, signingConfigs.debug):
       # dejarla en ~/.android/debug.keystore no basta, Gradle firmaba con otra.
       - name: Firma fija
+        id: firma
         env:
           FIRMA: ${{ secrets.JARVIS_APK_FIRMA }}
         run: |
           if [ -n "$FIRMA" ]; then
             echo "$FIRMA" | base64 -d > "$RUNNER_TEMP/jarvis-firma.keystore"
             echo "JARVIS_APK_FIRMA_ARCHIVO=$RUNNER_TEMP/jarvis-firma.keystore" >> "$GITHUB_ENV"
+            echo "fija=si" >> "$GITHUB_OUTPUT"
           fi
       - run: npm ci
       - run: npx cap sync android
@@ -66,3 +73,26 @@ jobs:
           name: jarvis-apk
           path: movil/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+  # Solo en main y con la firma fija ya comprobada (si la firma no cuadra, el paso de arriba
+  # falla y esto no corre): publicar para que los telefonos se actualicen solos. Permiso de
+  # escribir solo aqui (crear el Release); la compilacion sigue con permisos de leer.
+  publicar:
+    needs: apk
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.apk.outputs.firma_fija == 'si'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: apk-publicar
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jarvis-apk
+          path: ${{ runner.temp }}/apk
+      - name: Publicar para que los teléfonos se actualicen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 movil/publicar_apk.py "$RUNNER_TEMP/apk/app-debug.apk"
