@@ -27,3 +27,6 @@ sqlglot==27.29.0
 
 # La voz en vivo de los lentes habla con OpenAI Realtime por WebSocket (voz_lentes.py).
 websockets>=13
+
+# Notificaciones Web Push para iPhone (app de inicio) y navegadores (push_web.py).
+pywebpush==2.5.0

@@ -4,7 +4,9 @@
    pregunta. Ver docs/superpowers/specs/2026-11-23-estructura-unica-design.md. */
 
 import { alTocarUnAviso } from "/notificaciones.js";
-import { explicar as explicarAgregarAInicio, pastilla as pastillaDeInicio, sePuedeAgregar } from "/agregar-inicio.js";
+import { enElApk, explicar as explicarAgregarAInicio, ofrecer as ofrecerAgregarAInicio, sePuedeAgregar } from "/agregar-inicio.js";
+import * as push from "/push.js";
+import { elegir } from "/dialogo.js";
 import { iniciar as iniciarUbicacion } from "/ubicacion.js";
 import * as cajon from "/cajon.js";
 
@@ -294,6 +296,7 @@ function ubicarMenu(menu, boton) {
 }
 
 const ICONOS_AJUSTES = {
+  notificaciones: '<path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>',
   inicio: '<path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5zm6 3h2v3h3v2h-3v3h-2v-3H8v-2h3z"/>',
   integraciones: '<path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7s2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/>',
   consumo: '<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>',
@@ -314,8 +317,11 @@ function cuadritosDeAjustes() {
   // Integraciones es de cada persona (ahi tambien se vinculan el reloj y los lentes);
   // lo de abajo, solo del super admin.
   const items = [item("integraciones", "Integraciones")];
-  if (sePuedeAgregar()) {   // iPhone/iPad, en el navegador
+  if (sePuedeAgregar()) {   // en el navegador del telefono (o una computadora que la deja instalar)
     items.push(item("inicio", "Agregar a inicio", { abrir: () => { cerrarMenus(); explicarAgregarAInicio(); } }));
+  }
+  if (!enElApk() && push.disponible()) {   // Web Push (push.js); en el APK van las nativas, en Integraciones
+    items.push(item("notificaciones", "Notificaciones", { abrir: () => { cerrarMenus(); elegir(push.bloque(), { si: "Cerrar" }); } }));
   }
   if (admin) {
     items.push("Administración", item("consumo", "Consumo"), item("fuentes", "Fuentes"));
@@ -355,8 +361,12 @@ async function abrirAvisos(boton) {
       b.querySelector("time").textContent = new Date(a.creado).toLocaleString("es");
       b.addEventListener("click", async () => {
         cerrarMenus();
+        // La ventana se abre en el mismo toque: despues de un await, iPhone (y Firefox) la bloquean.
+        const sala = a.tipo === "sala" && /^https?:\/\//.test(a.asunto || "");
+        if (sala) window.open(a.asunto, "_blank", "noopener");
         await fetch(`/api/avisos/${a.id}/visto`, { method: "POST" });
         cargarAvisos();
+        if (sala) return;   // invitación a una sala presencial
         if (a.tipo === "reunion-lista" && a.hilo) {
           ir("reuniones");
           try { sessionStorage.setItem("jarvis-reunion-abrir", a.hilo); } catch { /* sin storage */ }
@@ -364,10 +374,6 @@ async function abrirAvisos(boton) {
           return;
         }
         if (a.app === "jarvis") { abrirDeJarvis(); return; }   // Jarvis pasivo (entrega.py)
-        if (a.tipo === "sala" && /^https?:\/\//.test(a.asunto || "")) {   // invitación a una sala presencial
-          window.open(a.asunto, "_blank", "noopener");
-          return;
-        }
         if (a.tipo !== "correo") return;
         if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
         else if (a.app === "gmail" || (a.app === "outlook" && a.hilo)) { ir("correo"); estado.marcos.get("correo")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
@@ -542,16 +548,44 @@ function dentroDeOtraEstructura() {
   }
 }
 
+/** Una direccion de Jarvis («/#recordatorios», «/?chat=<jid>#whatsapp»): la de una notificacion
+    Web Push tocada (sw.js). Abre esa vista; Al día se refresca y el chat se abre. */
+function abrirDireccion(direccion) {
+  let destino;
+  try { destino = new URL(direccion, location.origin); } catch { return; }
+  if (destino.origin !== location.origin) return;
+  const vista = destino.hash.replace("#", "");
+  const chat = destino.searchParams.get("chat");
+  if (vista === "whatsapp") abrirChatDeWhatsApp(chat);
+  else if (vista === "aldia") abrirDeJarvis();
+  else if (VISTAS.some((v) => v.id === vista)) ir(vista);
+  else ir("jarvis");
+  cargarAvisos();
+}
+
+// Abierta desde una notificacion con la app cerrada (sw.js abre «/?chat=…#whatsapp»): el chat
+// se saca de la direccion antes de crear los marcos (/asistente recibe location.search).
+let pedidoDeInicio = null;
+if (new URLSearchParams(location.search).has("chat")) {
+  pedidoDeInicio = location.pathname + location.search + location.hash;
+  history.replaceState(null, "", "/" + location.hash);
+}
+
 async function arrancar() {
   pintarRiel();
   cajon.iniciar({
     elementos: elementosDelMenu(), porDefecto: BARRA_POR_DEFECTO, ajustes: cuadritosDeAjustes,
     riel: $("riel-apps"), botonMas: $("btn-mas"), esCelular, vistaActual: () => estado.vista,
   });
-  ir(vistaDeLaDireccion(), { empujar: false });
-  pastillaDeInicio();   // solo en iPhone/iPad, en el navegador
+  if (pedidoDeInicio) abrirDireccion(pedidoDeInicio);   // vino de tocar una notificacion
+  else ir(vistaDeLaDireccion(), { empujar: false });
+  ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
   alTocarUnAviso((jid, aviso) => { if (String(aviso || "").startsWith("jv")) abrirDeJarvis(); else abrirChatDeWhatsApp(jid); cargarAvisos(); });
+  // Web Push (fuera del APK): el service worker, abrir lo tocado y ofrecerlas en la app de inicio.
+  push.registrar().then(() => push.sincronizar());
+  push.alTocar(abrirDireccion);
+  push.ofrecer();
   try {
     const datos = await (await fetch("/api/estado")).json();
     Object.assign(estado, { rol: datos.rol, esAdminOrg: Boolean(datos.es_admin_org), nombre: datos.nombre || "Jarvis" });

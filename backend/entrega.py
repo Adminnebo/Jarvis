@@ -4,7 +4,8 @@ Lo usan el resumen «Al día» (al_dia.py) y los recordatorios. Un solo camino p
 
 - campanita: una fila en `avisos` (app 'jarvis') con el mismo id de la entrega;
 - telefono: el servicio de notificaciones del APK (avisos_telefono.py) lee las entregas
-  con telefono=1 sin ver;
+  con telefono=1 sin ver, y sale un Web Push a los navegadores suscritos (push_web.py:
+  iPhone con la app de inicio, escritorio);
 - WhatsApp: solo si la persona lo encendio, y solo a SU numero (el de Avisos). Nunca a
   otra persona.
 
@@ -105,6 +106,14 @@ def entregar(usuario_id: str, tipo: str, titulo: str, texto: str, ref: str,
                 (id_entrega, usuario_id, f"{tipo}:{ref}"[:300], enlace, titulo, titulo, texto, tipo, creado))
     if con_whatsapp:
         _despachar()
+    if c["telefono"]:
+        # Web Push (push_web.py): el iPhone con la app de inicio y los navegadores que lo encendieron.
+        # En el APK esto no existe: alli lo lee el servicio nativo (para_el_telefono).
+        from . import push_web
+
+        push_web.avisar(usuario_id, {"id": id_entrega, "titulo": titulo, "texto": texto,
+                                     "url": enlace if (enlace or "").startswith("/") else "/#aldia",
+                                     "tag": id_entrega}, urgente=urgente)
     return id_entrega
 
 

@@ -470,6 +470,22 @@ _ESQUEMA = """
         actualizado TEXT NOT NULL
     );
 
+    -- Notificaciones Web Push (push_web.py): un navegador (o la app de inicio del iPhone) por
+    -- fila. Se borra sola cuando el servicio de push responde 404/410.
+    CREATE TABLE IF NOT EXISTS push_suscripciones (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        agente TEXT,
+        creado TEXT NOT NULL,
+        ultimo_uso TEXT,
+        fallos INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_push_usuario ON push_suscripciones (usuario_id);
+
     -- «Al día» (al_dia.py): cuando y con que arma cada persona su resumen, y los resumenes
     -- hechos. ref = fecha local + hora del turno (2026-12-16T08:00): un turno, un resumen.
     -- estado 'armando' reserva el turno (dos vueltas a la vez no lo arman dos veces).
