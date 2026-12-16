@@ -5,6 +5,7 @@
 
 import { alTocarUnAviso } from "/notificaciones.js";
 import { explicar as explicarAgregarAInicio, pastilla as pastillaDeInicio, sePuedeAgregar } from "/agregar-inicio.js";
+import { iniciar as iniciarUbicacion } from "/ubicacion.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -28,6 +29,9 @@ const VISTAS = [
   { id: "drive", nombre: "Drive", src: () => "/apps/drive", enMas: true, icono: '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>' },
   { id: "reuniones", nombre: "Reuniones", src: () => "/apps/reuniones",
     icono: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>' },
+  // Jarvis pasivo, fase 2 (recordatorios.py): lo que pidio que le recuerden y los automaticos.
+  { id: "recordatorios", nombre: "Recordatorios", src: () => "/apps/recordatorios", enMas: true,
+    icono: '<svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-3-3.5h-2.25V15h-1.5v-2.5H9V11h2.25V8.5h1.5V11H15v1.5z"/></svg>' },
 ];
 
 const estado = {
@@ -542,6 +546,7 @@ async function arrancar() {
   cargarResumen();
   cargarAvisos();
   cargarReunionesEnCurso();
+  iniciarUbicacion();   // solo si la persona encendio «Compartir ubicacion» (Recordatorios › Ajustes)
   setInterval(cargarResumen, 60000);
   setInterval(cargarAvisos, 60000);
   setInterval(cargarReunionesEnCurso, 30000);

@@ -24,6 +24,16 @@ a la oreja.
   sin ver y los quita cuando se leen (READ de Evolution o Jarvis). Al tocar uno, la página
   recibe el evento `abrir` y abre el chat. `ArranqueReceptor` lo vuelve a conectar al prender
   el teléfono. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
+- `UbicacionPlugin.java` + `UbicacionTrabajo.java` (puente `Ubicacion`, usado por `web/ubicacion.js`,
+  desde la fase 2 de Jarvis pasivo): la ubicación **aproximada** para los recordatorios con lugar
+  (`backend/recordatorios.py`: cuándo salir para llegar a tiempo). Se enciende en Recordatorios ›
+  Ajustes › «Compartir mi ubicación». `actual` la lee una vez; `encender` guarda el interruptor y
+  programa un trabajo de WorkManager (`androidx.work`) que cada 15 min la manda a
+  `/api/recordatorios-ubicacion` con la cookie de la app (el servidor guarda solo la última,
+  redondeada, y responde 409 si el interruptor está apagado: entonces se apaga solo). Con la app
+  cerrada Android solo la da con «Permitir siempre» (`ACCESS_BACKGROUND_LOCATION`, botón «Permitir
+  también con la app cerrada», que en Android 11+ abre los ajustes de la app). Sin el plugin (APK
+  viejo, navegador, iPhone) la página usa la ubicación del navegador mientras Jarvis está abierto.
 - `lentes/` (Kotlin, desde la v7): los lentes Ray-Ban Meta, lo que antes hacía la app aparte
   Jarvis Lentes. `LentesPlugin.kt` es el puente `Lentes` que usa `web/lentes.js`: en
   Integraciones > Reloj y lentes, «Conectar lentes» va paso a paso (permisos de micrófono y

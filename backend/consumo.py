@@ -28,7 +28,7 @@ MAXIMO_REGISTROS = 5000
 # Los modos que se registran. 'sesion' (lo que duro una sesion de voz) y
 # 'apertura' (que se abrio una) solo cuentan tiempo y sesiones: no cuestan ni se
 # cobran, y no son consultas.
-MODOS = ("texto", "voz", "transcripcion", "tts", "cotizacion", "pdf", "whatsapp", "correo", "sesion", "apertura")
+MODOS = ("texto", "voz", "transcripcion", "tts", "cotizacion", "pdf", "whatsapp", "correo", "mapas", "sesion", "apertura")
 SIN_COSTO = ("sesion", "apertura")
 # Los que un navegador o un puente pueden informar por /api/consumo/voz.
 MODOS_INFORMADOS = ("voz", "transcripcion", "tts", "apertura")
@@ -124,6 +124,11 @@ PRECIOS_POR_DEFECTO = {
     # poder contarlos ya y ponerles precio despues en data/precios.json.
     MODELO_WHATSAPP: {"credito": 0.0, "confirmado": False},
     MODELO_CORREO: {"credito": 0.0, "confirmado": False},
+    # Mapas de los recordatorios con lugar (mapas.py), por llamada y a precio de lista de
+    # Google (2025): Geocoding $5 y Routes Compute Routes Pro (con trafico) $10 el millar. La
+    # capa gratis de Google no se descuenta: el gasto se anota entero y se cobra con su margen.
+    "google-geocoding": {"credito": 0.005, "confirmado": True},
+    "google-routes-pro": {"credito": 0.01, "confirmado": True},
 }
 
 
@@ -764,6 +769,7 @@ ORIGENES = {
     PRUEBAS: "Pruebas (banco de pruebas)",
     "whatsapp-archivos": "WhatsApp: archivos leidos (audios, fotos, documentos)",
     "drive-archivos": "Drive: archivos leidos (PDF y fotos)",
+    "recordatorios": "Recordatorios (rutas, direcciones y plazos de correos)",
 }
 
 # Un puente sin vincular es ese puente: se ve junto a los demas.
@@ -779,6 +785,7 @@ UNIDADES = {
     "pdf": "PDF",
     "whatsapp": "envios",
     "correo": "correos",
+    "mapas": "consultas de mapas",
 }
 
 

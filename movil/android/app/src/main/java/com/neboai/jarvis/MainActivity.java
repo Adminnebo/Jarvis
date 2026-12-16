@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NotaVozPlugin.class);     // notas de voz por el auricular al acercar el teléfono a la oreja
         registerPlugin(AgendaPlugin.class);      // los nombres de la agenda del teléfono para los chats de WhatsApp
         registerPlugin(AvisosPlugin.class);      // notificaciones de los mensajes importantes de WhatsApp
+        registerPlugin(UbicacionPlugin.class);   // ubicación aproximada para los recordatorios con lugar
         registerPlugin(com.neboai.jarvis.lentes.LentesPlugin.class);   // conectar los lentes y hablar por ellos
         registerPlugin(com.neboai.jarvis.reloj.RelojPlugin.class);     // instalar y vincular la app del reloj por Wi-Fi
         super.onCreate(savedInstanceState);
