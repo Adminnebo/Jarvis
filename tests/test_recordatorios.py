@@ -392,3 +392,16 @@ def test_las_entregas_van_por_la_api_de_la_fase_1(monkeypatch):
     assert args[:2] == ("u1", "recordatorio") and args[4] == f"{rec['id']}#1"
     assert kwargs == {"enlace": "/#recordatorios", "urgente": True}
     assert recordatorios.obtener("u1", rec["id"])["entrega_id"] == "jvX"
+
+
+def test_la_vuelta_entrega_solo_a_quien_sigue_teniendo_acceso(monkeypatch):
+    from backend import dispositivos
+
+    yo = acceso.por_defecto().id
+    recordatorios.crear(yo, "Mio", "en 1 minutos")
+    recordatorios.crear("se-fue", "De alguien sin acceso", "en 1 minutos")
+    monkeypatch.setattr(recordatorios, "_personas_conectadas", lambda: [])
+    monkeypatch.setattr(recordatorios, "_ahora", lambda: datetime.now(timezone.utc) + timedelta(minutes=2))
+    monkeypatch.setattr(dispositivos, "usuario_para", lambda uid: acceso.por_defecto() if uid == yo else None)
+    recordatorios.una_vuelta()
+    assert len(_entregas(yo)) == 1 and _entregas("se-fue") == []

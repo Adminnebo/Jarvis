@@ -1071,8 +1071,12 @@ def una_vuelta() -> None:
             if ahora - _ultima_sync.get(usuario_id, 0) >= SYNC_CADA_S:
                 _ultima_sync[usuario_id] = ahora
                 sincronizar(usuario_id)
+        from . import dispositivos
+
         for usuario_id in _personas_con_pendientes():
             try:
+                if dispositivos.usuario_para(usuario_id) is None:
+                    continue   # ya no tiene acceso: no se le entrega nada (sus filas quedan)
                 revisar_pendientes(usuario_id)
             except Exception as error:  # noqa: BLE001
                 print(f"  AVISO: recordatorios: fallo la entrega de {usuario_id}: {type(error).__name__}: {error}")
