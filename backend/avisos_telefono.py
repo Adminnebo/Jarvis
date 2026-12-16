@@ -8,6 +8,9 @@ cuenta con un READ, o en Jarvis) o al tocar la notificacion.
 
 Mandar la lista entera (y no "lo nuevo") hace que reconectar sea solo volver a mirar.
 Decision de Ed (2026-12-08): solo los avisos importantes de WhatsApp, no cada mensaje.
+Jarvis pasivo (2026-12-16): tambien lo que Jarvis le entrega a la persona (entrega.py: el
+resumen «Al día», recordatorios) si ella dejo encendido el canal del telefono. Esos llevan
+"canal": "jarvis" y un id que empieza con «jv».
 """
 
 import asyncio
@@ -15,7 +18,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import basedatos, whatsapp_agenda
+from . import basedatos, entrega, whatsapp_agenda
 
 DIAS = 2              # lo mas viejo que se notifica
 MAXIMO = 20
@@ -44,7 +47,9 @@ def pendientes(usuario_id: str) -> list[dict]:
             nombre = re.sub(r"\s*\(\+\d+\)\s*$", "", remitente).strip() or "WhatsApp"
         salida.append({"id": f["id"], "jid": f["hilo"], "nombre": nombre,
                        "texto": str(f["resumen"] or "")[:300], "creado": f["creado"]})
-    return salida
+    salida += entrega.para_el_telefono(usuario_id, dias=DIAS, maximo=MAXIMO)
+    salida.sort(key=lambda a: a["creado"], reverse=True)
+    return salida[:MAXIMO]
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:

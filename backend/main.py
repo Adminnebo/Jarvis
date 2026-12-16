@@ -47,6 +47,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     creditos,
     cuentas,
     dispositivos,
+    entrega,
     envio_plan,
     grupos_envio,
     esquema,
@@ -2054,7 +2055,9 @@ def avisos_del_telefono(peticion: Request):
 
 @app.post("/api/avisos/{id_aviso}/visto")
 def marcar_aviso_visto(id_aviso: str, peticion: Request):
-    if not avisos.marcar_visto(peticion.state.usuario.id, id_aviso):
+    # Lo de Jarvis pasivo (entrega.py) usa el mismo id en la campanita y en el telefono.
+    de_jarvis = entrega.marcar_visto(peticion.state.usuario.id, id_aviso)
+    if not avisos.marcar_visto(peticion.state.usuario.id, id_aviso) and not de_jarvis:
         return JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
     return {"ok": True}
 
