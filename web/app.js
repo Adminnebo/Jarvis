@@ -13,6 +13,7 @@ import { prepararImagen } from "./imagen.js";
 import { abrirPanelIntegraciones } from "./integraciones.js";
 import { iniciarAvisos } from "./avisos.js";
 import { abrirPanelOrganizacion } from "./organizacion.js";
+import { abrirPanelCuentas } from "./cuentas.js";
 import { abrirPanelAsistente } from "./asistente.js";
 import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
@@ -727,6 +728,7 @@ $("btn-integraciones").addEventListener("click", abrirPanelIntegraciones);
 $("btn-cerrar-integraciones").addEventListener("click", () => { $("panel-integraciones").hidden = true; });
 $("btn-cerrar-avisos").addEventListener("click", () => { $("panel-avisos").hidden = true; });
 $("btn-organizacion").addEventListener("click", abrirPanelOrganizacion);
+$("btn-cuentas").addEventListener("click", abrirPanelCuentas);
 $("btn-asistente").addEventListener("click", abrirPanelAsistente);
 // Celular: los accesos de la barra se pliegan en un menu "⋯".
 $("btn-menu").addEventListener("click", (e) => {
@@ -1086,7 +1088,7 @@ const EMBEBIDO = window.self !== window.top;
 const contextoApps = { texto: "", corto: "" };
 const PANELES = {
   integraciones: "btn-integraciones", consumo: "btn-consumo", fuentes: "btn-fuentes",
-  organizacion: "btn-organizacion", asistente: "btn-asistente", dispositivos: "btn-dispositivos",
+  organizacion: "btn-organizacion", cuentas: "btn-cuentas", asistente: "btn-asistente", dispositivos: "btn-dispositivos",
   memoria: "btn-memoria", reiniciar: "btn-reiniciar",
 };
 
