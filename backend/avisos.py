@@ -9,10 +9,12 @@ crea whatsapp_chats.py con este mismo modulo.
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from . import basedatos, cerebro
 
@@ -35,16 +37,31 @@ def modelo() -> str:
 def crear(usuario_id: str, ref: str, hilo: str | None, remitente: str, asunto: str,
           resumen: str, con_whatsapp: bool, tipo: str = "correo", app: str = "gmail") -> bool:
     """True si es nuevo. El mismo correo o mensaje dos veces no crea un segundo aviso."""
+    id_aviso = uuid.uuid4().hex[:12]
     with basedatos.conexion() as con:
         cursor = con.execute(
             "INSERT OR IGNORE INTO avisos (id, usuario_id, app, ref, hilo, remitente, asunto, "
             "resumen, tipo, creado, whatsapp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (uuid.uuid4().hex[:12], usuario_id, app, ref, hilo, remitente[:200], asunto[:300],
+            (id_aviso, usuario_id, app, ref, hilo, remitente[:200], asunto[:300],
              # 1000 y no 300: el aviso de reunión lleva el resumen de los
              # invitados y un enlace firmado de Grabar que no se puede cortar.
              resumen[:MAX_RESUMEN], tipo, _ahora().isoformat(timespec="seconds"),
              "pendiente" if con_whatsapp else "no_aplica"))
-        return cursor.rowcount == 1
+        nuevo = cursor.rowcount == 1
+    if nuevo and app == "whatsapp":
+        # Los de WhatsApp son los que el APK pone en la barra (avisos_telefono.py); por Web Push
+        # le llegan igual al iPhone con la app de inicio y a los navegadores suscritos.
+        from . import push_web
+
+        push_web.avisar(usuario_id, {"id": id_aviso, "titulo": remitente_corto(remitente) or "WhatsApp",
+                                     "texto": resumen, "tag": f"wa:{hilo or id_aviso}",
+                                     "url": f"/?chat={quote(hilo, safe='')}#whatsapp" if hilo else "/#whatsapp"})
+    return nuevo
+
+
+def remitente_corto(remitente: str) -> str:
+    """«Ana (+18095551234)» -> «Ana»: en la notificacion no hace falta el numero."""
+    return re.sub(r"\s*\(\+\d+\)\s*$", "", str(remitente or "")).strip()
 
 
 def existe(usuario_id: str, app: str, ref: str) -> bool:

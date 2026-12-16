@@ -24,6 +24,7 @@ function crearPuerta(flujo, pista, ajustes, alMedir, alCambiar) {
   const sostenido = ajustes?.sostenido_ms ?? 220;
 
   const contexto = new (window.AudioContext || window.webkitAudioContext)();
+  contexto.resume?.().catch(() => {});   // iOS lo crea suspendido despues de un await: sin esto el nivel daba 0
   const analizador = contexto.createAnalyser();
   analizador.fftSize = 512;
   contexto.createMediaStreamSource(flujo).connect(analizador);

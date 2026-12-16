@@ -6,6 +6,7 @@
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
 import { bloqueDeLentes } from "./lentes.js";
+import { bloque as bloqueDeNotificacionesWeb } from "/push.js";
 import { bloqueDelReloj } from "./reloj.js";
 import { avisar, confirmar } from "/dialogo.js";
 
@@ -58,6 +59,7 @@ async function pintar() {
   for (const app of apps) lista.appendChild(APPS[app.app] ? tarjetaApp(app, apps) : tarjetaBase(app));
   lista.appendChild(await tarjetaAparatos());
   if (apps.some((a) => a.estado === "conectado")) lista.appendChild(await tarjetaAvisos());
+  if (!enLaApp()) lista.appendChild(tarjetaDeEsteDispositivo());
 }
 
 function tarjetaBase(app) {
@@ -383,6 +385,20 @@ async function tarjetaAvisos() {
   });
   tarjeta.appendChild(await formularioDeReglas());
   if (enLaApp()) tarjeta.appendChild(bloqueDeNotificaciones());
+  return tarjeta;
+}
+
+/** Fuera del APK: notificaciones Web Push (iPhone con la app de inicio, navegadores) y
+    «Agregar a inicio» (push.js, agregar-inicio.js). Se esconde si no hay nada que ofrecer. */
+function tarjetaDeEsteDispositivo() {
+  const tarjeta = tarjetaBase({
+    nombre: "Este dispositivo",
+    descripcion: "Notificaciones de Jarvis aquí (chats de WhatsApp importantes, «Al día» y recordatorios) y Jarvis como app en tu pantalla de inicio.",
+  });
+  const bloque = bloqueDeNotificacionesWeb();
+  tarjeta.appendChild(bloque);
+  // El bloque decide si hay algo que ofrecer (lo sabe despues de preguntar al servidor).
+  new MutationObserver(() => { tarjeta.hidden = bloque.hidden; }).observe(bloque, { attributes: true, attributeFilter: ["hidden"] });
   return tarjeta;
 }
 

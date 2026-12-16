@@ -230,6 +230,8 @@ async function pintarAjustes(d) {
     } catch { /* APK sin el plugin */ }
   } else {
     $("ubicacion-siempre").hidden = true;
+    // Fuera del APK (navegador, iPhone) no hay segundo plano: solo con Jarvis abierto.
+    if (a.compartir_ubicacion) texto += " Desde el navegador (y en iPhone) solo se manda mientras Jarvis está abierto.";
   }
   $("ubicacion-estado").textContent = texto;
   $("ubicacion-enviar").disabled = !a.compartir_ubicacion;

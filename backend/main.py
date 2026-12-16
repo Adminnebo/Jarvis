@@ -73,6 +73,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_apps_meet,
     rutas_apps_whatsapp,
     rutas_estructura,
+    rutas_push,
     rutas_recordatorios,
     recordatorios,
     rutas_reuniones,
@@ -98,6 +99,7 @@ app.include_router(rutas_apps_drive.router)      # /apps/drive (rutas_apps_drive
 app.include_router(rutas_al_dia.router)          # /apps/al-dia, Jarvis pasivo (rutas_al_dia.py)
 app.include_router(rutas_apps_meet.router)       # /apps/meet (rutas_apps_meet.py)
 app.include_router(rutas_estructura.router)      # /api/apps/resumen (rutas_estructura.py)
+app.include_router(rutas_push.router)            # /api/push, notificaciones Web Push (push_web.py)
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)
 app.include_router(rutas_recordatorios.router)   # /apps/recordatorios y su API (Jarvis pasivo, fase 2)

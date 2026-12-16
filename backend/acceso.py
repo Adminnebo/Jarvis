@@ -456,6 +456,9 @@ LIBRES = (
     "/acceso/cuenta", "/acceso/clave", "/api/dispositivos/vincular", "/privacidad", "/acerca",
     # El manifiesto y los iconos de "Agregar a inicio": iOS los pide sin sesion.
     "/manifest.webmanifest",
+    # El service worker de las notificaciones Web Push (web/sw.js): con la redireccion al
+    # login el registro falla sin avisar. No lleva datos: solo muestra lo que llega.
+    "/sw.js",
     # Vuelve de Google sin cookie garantizada; la protege el state firmado (gmail.py).
     "/integraciones/gmail/callback",
     # Lo cargan los paneles de JH desde otro dominio (sin cookie de Jarvis).

@@ -279,6 +279,18 @@ function abrirPrevia() {
     img.onload = () => { cuerpo.innerHTML = ""; cuerpo.appendChild(img); };
     img.onerror = () => { cuerpo.innerHTML = "<p>No se pudo mostrar. Ábrelo en Drive.</p>"; };
     img.src = url;
+  } else if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+    // iPhone/iPad pintan solo la primera pagina de un PDF dentro de un iframe: se abre entero.
+    cuerpo.innerHTML = "";
+    const p = document.createElement("p");
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.target = "_blank";
+    enlace.rel = "noopener";
+    enlace.textContent = "Abrir el archivo completo";
+    enlace.style.cssText = "pointer-events:auto;color:inherit;text-decoration:underline";
+    p.appendChild(enlace);
+    cuerpo.appendChild(p);
   } else {
     // El PDF lo pinta el visor del navegador; el "Cargando…" queda debajo y lo tapa el visor.
     const marco = document.createElement("iframe");

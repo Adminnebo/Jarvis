@@ -172,7 +172,7 @@ export function bloqueDeLentes(enLaApp) {
     if (!lentes) {
       pintar("se conectan desde el teléfono", enLaApp
         ? "Para conectar tus lentes Ray-Ban Meta, instala la última versión de la app de Jarvis (v7 o más nueva)."
-        : "Abre Jarvis en la app de tu teléfono Android y toca «Conectar lentes» aquí mismo, en Integraciones.");
+        : "Abre Jarvis en la app de tu teléfono Android y toca «Conectar lentes» aquí mismo, en Integraciones. En iPhone no hay app de Jarvis: los lentes se conectan desde un Android.");
       return;
     }
     pintar("revisando…", "");

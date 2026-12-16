@@ -155,6 +155,13 @@ function elegirVoz() {
 }
 elegirVoz();
 if (sintesis) sintesis.onvoiceschanged = elegirVoz;
+// iPhone/iPad: el primer speak() tiene que salir de un toque. Sin esto la respuesta (que llega
+// despues de un await) no sonaba. Un speak() mudo en el primer toque deja la voz habilitada.
+if (sintesis) {
+  const desbloquear = () => { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; sintesis.speak(u); } catch { /* nada */ } };
+  addEventListener("pointerdown", desbloquear, { once: true, capture: true });
+  addEventListener("keydown", desbloquear, { once: true, capture: true });
+}
 
 const colaDeVoz = [];
 let hablando = false;
@@ -592,7 +599,8 @@ function motivoDeVoz(error) {
   if (nombre === "NotAllowedError" || nombre === "SecurityError") {
     return "el navegador bloqueo el microfono. En Mac: Ajustes del Sistema > " +
       "Privacidad y seguridad > Microfono, activa tu navegador; y en el candado " +
-      "de la barra de direcciones permite el microfono para este sitio. Despues reintenta.";
+      "de la barra de direcciones permite el microfono para este sitio. En iPhone: Ajustes > " +
+      "Safari > Micrófono (o Ajustes > Jarvis si la abriste desde el inicio). Despues reintenta.";
   }
   if (nombre === "NotFoundError" || nombre === "DevicesNotFoundError") {
     return "no encontre ningun microfono conectado.";

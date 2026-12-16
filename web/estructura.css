@@ -24,7 +24,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 svg { fill: currentColor; }
 button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
 
-.e { display: grid; grid-template-columns: var(--riel) 1fr auto; height: 100%; }
+.e { display: grid; grid-template-columns: var(--riel) 1fr auto; height: 100%;
+  /* iPhone de lado: que el notch no tape la barra ni el contenido (viewport-fit=cover) */
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 
 /* --- barra de apps --- */
 .riel { display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 12px 0 14px;

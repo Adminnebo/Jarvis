@@ -43,6 +43,25 @@ const ESTILO = `
 .jd p.ai-sub { color: var(--texto-suave, #9a9aa3); font-size: 13px; }
 .ai ol { margin: 4px 0; padding-left: 20px; display: grid; gap: 8px; }
 .ai-icono { width: 18px; height: 18px; fill: var(--acento, #4da3ff); vertical-align: -3px; }
+/* El dibujo de donde tocar: la barra del navegador con Compartir resaltado -> la hoja */
+.ai-dibujo { display: flex; align-items: center; gap: 10px; justify-self: stretch; justify-content: center;
+  padding: 10px; border-radius: 12px; background: var(--fondo, #0a0a0b); border: 1px solid var(--borde, #2a2a30); }
+.ai-pantalla { width: 92px; height: 150px; border-radius: 16px; border: 2px solid var(--borde-fuerte, #34343b);
+  display: flex; flex-direction: column; overflow: hidden; background: #1b1b20; }
+.ai-pantalla.tablet { width: 150px; height: 110px; border-radius: 10px; }
+.ai-hoja-fondo { flex: 1; background: repeating-linear-gradient(180deg, transparent 0 14px, rgba(255,255,255,.04) 14px 20px); }
+.ai-barra { display: flex; align-items: center; justify-content: space-around; gap: 2px; height: 26px; padding: 0 4px;
+  background: #26262c; font-size: 11px; color: var(--texto-suave, #9a9aa3); }
+.ai-barra .ai-tecla { display: grid; place-items: center; min-width: 14px; }
+.ai-barra .ai-icono { width: 14px; height: 14px; vertical-align: 0; }
+.ai-direccion { flex: 1; height: 14px; border-radius: 5px; background: #33333a; font-size: 8px; line-height: 14px; padding: 0 4px; overflow: hidden; }
+.ai-ojo { border-radius: 6px; outline: 2px solid var(--acento, #4da3ff); outline-offset: 1px; animation: ai-late 1.6s ease-in-out infinite; }
+@keyframes ai-late { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .ai-ojo { animation: none; } }
+.ai-flecha { color: var(--texto-suave, #9a9aa3); font-size: 18px; }
+.ai-hoja { display: grid; gap: 4px; padding: 6px; border-radius: 10px; background: #1b1b20; font-size: 11px; min-width: 118px; }
+.ai-hoja span { padding: 4px 6px; border-radius: 6px; background: #26262c; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ai-hoja .ai-icono { width: 14px; height: 14px; vertical-align: 0; }
 `;
 
 function prepararEstilo() {
@@ -109,6 +128,11 @@ export async function avisar(texto, { boton = "Entendido" } = {}) {
 /** Un contenido armado (un nodo) con un solo boton para cerrar. */
 export async function mostrar(nodo, { boton = "Entendido" } = {}) {
   await abrir({ contenido: nodo, si: boton });
+}
+
+/** Un contenido armado con dos botones (o uno, sin «no»). true si toco «si». */
+export async function elegir(nodo, { si = "Aceptar", no = null } = {}) {
+  return (await abrir({ contenido: nodo, si, no })).boton === "si";
 }
 
 /** El texto escrito, o null si cancelo. */

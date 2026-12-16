@@ -67,7 +67,7 @@ export function bloqueDelReloj(enLaApp, alTerminar) {
     if (!reloj) {
       pintar("desde el teléfono", enLaApp
         ? "Para instalar Jarvis en tu reloj desde aquí, instala la última versión de la app de Jarvis (v8 o más nueva)."
-        : "Abre Jarvis en la app de tu teléfono Android: desde ahí se instala la app del reloj con un toque.");
+        : "Abre Jarvis en la app de tu teléfono Android: desde ahí se instala la app del reloj con un toque. En iPhone no se puede: el reloj es Wear OS.");
       return;
     }
     let e = null;
