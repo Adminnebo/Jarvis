@@ -70,6 +70,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_apps_tareas,
     rutas_apps_drive,
     rutas_al_dia,
+    rutas_apps_meet,
     rutas_apps_whatsapp,
     rutas_estructura,
     rutas_reuniones,
@@ -93,6 +94,7 @@ app.include_router(rutas_apps_calendario.router) # /apps/calendario (rutas_apps_
 app.include_router(rutas_apps_tareas.router)     # /apps/tareas (rutas_apps_tareas.py)
 app.include_router(rutas_apps_drive.router)      # /apps/drive (rutas_apps_drive.py)
 app.include_router(rutas_al_dia.router)          # /apps/al-dia, Jarvis pasivo (rutas_al_dia.py)
+app.include_router(rutas_apps_meet.router)       # /apps/meet (rutas_apps_meet.py)
 app.include_router(rutas_estructura.router)      # /api/apps/resumen (rutas_estructura.py)
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)

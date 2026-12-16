@@ -983,10 +983,31 @@ def preparar_reunion(titulo: str, inicio: str, duracion: str = "30", invitados: 
     "(una sola pregunta), o de una si el pedido ya traia todo. No vuelvas a preparar.",
     disponible=_calendario_disponible,
 )
-def confirmar_reunion(usuario: str = "") -> str:
-    from . import calendario
+def confirmar_reunion(usuario: str = "") -> ConAdjuntos:
+    from . import calendario, meet
 
-    return _cal(calendario.confirmar, usuario)
+    # Con el enlace de la videollamada, el boton para entrar va al chat.
+    return ConAdjuntos(*meet.con_boton(_cal(calendario.confirmar, usuario)))
+
+
+@herramienta(
+    "Crea una videollamada en el calendario de la persona, para ahora mismo o para una hora, y "
+    "deja en la pantalla el boton para entrar: Google Meet (su Google Calendar) o Microsoft Teams "
+    "(su Outlook). Solo para la persona (sin invitados) la crea de una, sin preguntar. Con "
+    "invitados NO la crea: la prepara para confirmarla una vez con confirmar_reunion (les llega la "
+    "invitacion por correo). Si te dan nombres sin correo, busca los correos con buscar_contacto antes.",
+    disponible=_calendario_disponible,
+    plataforma="'meet' o 'teams', segun lo que pidio. Vacio = la que tenga conectada (Meet si tiene las dos).",
+    invitados="Opcional: correos de los invitados, separados por coma.",
+    inicio="Opcional: vacio = ahora. Para luego: AAAA-MM-DD HH:MM en la hora de la persona.",
+    duracion="Opcional: minutos (por defecto 30).",
+    titulo="Opcional: titulo de la reunion.",
+)
+def crear_videollamada(plataforma: str = "", invitados: str = "", inicio: str = "", duracion: str = "30",
+                       titulo: str = "", usuario: str = "") -> ConAdjuntos:
+    from . import meet
+
+    return ConAdjuntos(*meet.para_jarvis(usuario, invitados, inicio, duracion, titulo, plataforma))
 
 
 # --------------------------------------------------------------------------

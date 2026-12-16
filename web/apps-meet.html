@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <title>Meet · Jarvis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/meet.css">
+</head>
+<body>
+  <header class="jarvis-barra">
+    <a href="/" class="jarvis-volver" aria-label="Volver a Jarvis">&larr; Jarvis</a>
+    <span class="jarvis-cuenta" id="cuenta"></span>
+  </header>
+
+  <div class="m" id="app">
+    <header class="m-arriba">
+      <h1 id="titulo">Meet</h1>
+      <button class="icono" id="btn-recargar" type="button" aria-label="Actualizar" title="Actualizar">
+        <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <span class="espacio"></span>
+      <button class="boton" id="btn-ahora" type="button" title="Una videollamada solo para ti, ya">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+        Empezar ahora
+      </button>
+      <button class="boton boton-primario" id="btn-nueva" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+        Nueva reunión
+      </button>
+    </header>
+
+    <p class="m-avisos" id="avisos" hidden></p>
+
+    <div class="m-cuerpo">
+      <!-- la reunion elegida (por defecto la que sigue): arriba en el celular, a la derecha en la computadora -->
+      <section class="m-detalle" id="detalle" aria-live="polite" hidden></section>
+      <section class="m-lista" aria-label="Próximas videollamadas">
+        <h2 class="m-lista-titulo">Próximas <span class="tenue">· 7 días</span></h2>
+        <div id="lista"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- nueva reunion -->
+  <dialog class="m-dialogo" id="nueva" aria-labelledby="nueva-titulo-txt">
+    <form method="dialog" id="nueva-form" autocomplete="off">
+      <header>
+        <h2 id="nueva-titulo-txt">Nueva reunión</h2>
+        <button class="icono" type="button" id="nueva-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      </header>
+      <fieldset class="campo" id="nueva-con" hidden>
+        <legend>Con</legend>
+        <div class="segmentos" role="radiogroup">
+          <label><input type="radio" name="con" value="meet" checked><span><i class="punto meet" aria-hidden="true"></i> Google Meet</span></label>
+          <label><input type="radio" name="con" value="teams"><span><i class="punto teams" aria-hidden="true"></i> Microsoft Teams</span></label>
+        </div>
+      </fieldset>
+      <label class="campo"><span>Título</span><input name="titulo" maxlength="200" placeholder="Reunión rápida"></label>
+      <fieldset class="campo m-cuando">
+        <legend>Cuándo</legend>
+        <div class="segmentos" role="radiogroup">
+          <label><input type="radio" name="cuando" value="ahora" checked><span>Ahora</span></label>
+          <label><input type="radio" name="cuando" value="luego"><span>Más tarde</span></label>
+        </div>
+        <div class="m-cuando-luego" id="cuando-luego" hidden>
+          <input type="datetime-local" name="inicio" aria-label="Día y hora">
+        </div>
+      </fieldset>
+      <label class="campo"><span>Duración</span>
+        <select name="minutos">
+          <option value="15">15 minutos</option>
+          <option value="30" selected>30 minutos</option>
+          <option value="45">45 minutos</option>
+          <option value="60">1 hora</option>
+          <option value="90">1 hora y media</option>
+          <option value="120">2 horas</option>
+        </select>
+      </label>
+      <label class="campo m-invitados"><span>Invitar (opcional)</span>
+        <input name="invitados" id="nueva-invitados" placeholder="Nombre o correo, separados por coma" inputmode="email">
+      </label>
+      <p class="nota" id="nueva-nota">Sin invitados, la reunión es solo para ti: compartes el enlace como quieras.</p>
+      <p class="m-error" id="nueva-error" role="alert"></p>
+      <menu>
+        <span class="espacio"></span>
+        <button class="boton" type="button" id="nueva-cancelar">Cancelar</button>
+        <button class="boton boton-primario" type="submit" id="nueva-crear">Crear y entrar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div class="conectar" id="conectar" hidden>
+    <div class="conectar-caja">
+      <h2>Tus videollamadas en Jarvis</h2>
+      <p id="conectar-texto">Conecta tu cuenta de Google (y marca la casilla del calendario) o tu Outlook en Integraciones para ver tus próximas reuniones de Meet o Teams, entrar con un toque y crear una nueva.</p>
+      <a class="boton boton-primario" id="conectar-boton" href="/integraciones/gmail/conectar" target="_top">Conectar Google</a>
+    </div>
+  </div>
+
+  <div class="aviso" id="aviso" role="status" hidden><span id="aviso-texto"></span></div>
+
+  <script type="module" src="/apps/meet.js"></script>
+</body>
+</html>

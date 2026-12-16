@@ -428,6 +428,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 }
 .adjunto-imagen:hover span,
 .adjunto-ficha:hover { color: var(--acento); border-color: var(--acento); }
+.adjunto-meet::before { content: "Video"; background: rgba(52, 168, 83, 0.18); color: #b5f0c4; }
 
 .mensaje .nota {
   display: block;
