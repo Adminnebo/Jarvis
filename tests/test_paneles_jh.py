@@ -231,3 +231,13 @@ def test_cors_y_voz_js_para_el_widget(con_panel):
     js = con_panel.get("/voz.js", headers={"Origin": PORTAL})
     assert js.status_code == 200 and "crearSesionDeVoz" in js.text
     assert js.headers.get("access-control-allow-origin") == PORTAL
+
+
+def test_lo_que_no_es_del_panel_se_busca_en_las_bases():
+    """En Cotizaciones preguntaban el costo de un producto y Jarvis decia que no estaba
+    en el panel, sin buscarlo en la base de productos."""
+    for panel in ("conversaciones", "cotizaciones", "cobranzas", "marketing", "reactivacion"):
+        texto = paneles_jh.instruccion(panel)
+        assert "buscar_en_fuente" in texto and "consultar_datos" in texto
+        assert "no intentes llegar a otro panel" in texto
+        assert "Si algo no esta en estas consultas, dilo" not in texto
