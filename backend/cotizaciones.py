@@ -219,7 +219,7 @@ def clientes_con_rnc_parecido(cifras: str) -> list[dict]:
     if not variantes:
         return []
     lista = ", ".join(f"'{v}'" for v in variantes)
-    return _consultar(
+    return _consultar_precios(
         f"SELECT TOP 4 {_COLUMNAS_CLIENTE} FROM dbo.List_ClientesIA "
         "WHERE activo = 1 AND Suspendido = 0 AND "
         f"REPLACE(RTRIM(rnc), '-', '') IN ({lista}) ORDER BY nombre"
@@ -248,7 +248,7 @@ def buscar_cliente(texto: str) -> list[dict]:
             return []
         condicion = " AND ".join(f"nombre LIKE '%{p}%'" for p in palabras)
 
-    return _consultar(
+    return _consultar_precios(
         f"SELECT TOP 6 {_COLUMNAS_CLIENTE} FROM dbo.List_ClientesIA "
         f"WHERE activo = 1 AND Suspendido = 0 AND {condicion} ORDER BY nombre"
     )

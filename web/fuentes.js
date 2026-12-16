@@ -76,6 +76,7 @@ function tarjetaDeFuente(fuente) {
          fuente.solo_lectura ? "ok" : "alerta"),
   );
   if (!fuente.activa) etiquetas.appendChild(chip("desactivada", "apagado"));
+  else if (fuente.para_jarvis === false) etiquetas.appendChild(chip("apagada para Jarvis", "apagado"));
 
   cabecera.append(titulo, etiquetas);
 
@@ -204,6 +205,7 @@ function leerFormulario() {
     notas: $$("notas-fuente").value.trim(),
     solo_lectura: $$("solo-lectura-fuente").checked,
     activa: $$("activa-fuente").checked,
+    para_jarvis: $$("para-jarvis-fuente").checked,
     config,
   };
 }
@@ -215,6 +217,7 @@ function cargarEnFormulario(fuente) {
   $$("notas-fuente").value = fuente.notas || "";
   $$("solo-lectura-fuente").checked = fuente.solo_lectura;
   $$("activa-fuente").checked = fuente.activa;
+  $$("para-jarvis-fuente").checked = fuente.para_jarvis !== false;
   dibujarCampos(fuente.tipo, fuente.config);
 
   $$("titulo-formulario").textContent = `Editando: ${fuente.nombre}`;
@@ -229,6 +232,7 @@ function limpiarFormulario() {
   $$("notas-fuente").value = "";
   $$("solo-lectura-fuente").checked = true;
   $$("activa-fuente").checked = true;
+  $$("para-jarvis-fuente").checked = true;
   dibujarCampos($$("tipo-fuente").value);
   $$("titulo-formulario").textContent = "Agregar fuente";
   $$("btn-cancelar-edicion").hidden = true;

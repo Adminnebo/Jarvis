@@ -238,6 +238,18 @@ def _fuente_al_dia(fuente: str, texto: str) -> str | None:
     return precios if TABLAS_AL_DIA.search(texto or "") else None
 
 
+def _cerrada_para_jarvis(fuente: str) -> str | None:
+    """El aviso para el modelo si esa fuente esta apagada para Jarvis (o no existe)."""
+    from . import fuentes
+
+    datos = fuentes.obtener(fuente)
+    if datos is None or fuentes.es_para_jarvis(datos):
+        return None
+    abiertas = ", ".join(f"{f['nombre']} ({f['id']})" for f in fuentes.para_jarvis()) or "ninguna"
+    return (f"Error: la fuente '{datos['nombre']}' esta apagada para Jarvis; no la uses. "
+            f"Consulta en una de estas: {abiertas}.")
+
+
 @herramienta(
     "Ejecuta SQL en una de las fuentes de datos conectadas (PostgreSQL, SQL "
     "Server u otro Supabase). Usala solo para las fuentes listadas en tus "
@@ -250,6 +262,8 @@ def consultar_fuente(fuente: str, sql: str) -> str:
 
     try:
         principal = _fuente_al_dia(fuente, sql)
+        if not principal and (cerrada := _cerrada_para_jarvis(fuente)):
+            return cerrada
         if principal:
             from . import cotizaciones, puente_camila
 
@@ -287,6 +301,9 @@ def usar_acceso_directo(nombre: str, parametros: str = "{}") -> str:
         return "Error: 'parametros' no es JSON valido."
     if not isinstance(valores, dict):
         return "Error: 'parametros' debe ser un objeto JSON."
+    acceso = accesos.obtener(nombre)
+    if acceso and (cerrada := _cerrada_para_jarvis(acceso["fuente_id"])):
+        return cerrada
     resultado = accesos.ejecutar(nombre, valores)
     if "error" in resultado:
         return resultado["error"]
@@ -310,6 +327,8 @@ def buscar_en_fuente(fuente: str, tabla: str, texto: str) -> str:
 
     try:
         principal = _fuente_al_dia(fuente, tabla)
+        if not principal and (cerrada := _cerrada_para_jarvis(fuente)):
+            return cerrada
         filas = []
         if principal:
             try:
@@ -337,6 +356,8 @@ def buscar_en_fuente(fuente: str, tabla: str, texto: str) -> str:
 def ver_esquema_fuente(fuente: str) -> str:
     from . import fuentes
 
+    if cerrada := _cerrada_para_jarvis(fuente):
+        return cerrada
     try:
         datos = fuentes.esquema_de(fuente)
     except Exception as error:  # noqa: BLE001

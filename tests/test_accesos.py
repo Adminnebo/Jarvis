@@ -125,7 +125,7 @@ def test_uno_desactivado_o_inexistente_no_se_ejecuta(motor):
 
 
 def test_catalogo_para_el_prompt(motor, monkeypatch):
-    monkeypatch.setattr(fuentes, "activas", lambda: [{"id": "erp", "nombre": "ERP"}])
+    monkeypatch.setattr(fuentes, "para_jarvis", lambda: [{"id": "erp", "nombre": "ERP"}])
     accesos.guardar("erp", VENTAS)
     texto = accesos.catalogo_para_prompt()
     assert texto.startswith("- acceso ventas_por_periodo(desde, hasta) [fuente erp]:")
@@ -151,7 +151,7 @@ def test_la_herramienta_usa_el_acceso(motor):
 def test_las_instrucciones_listan_los_accesos(motor, monkeypatch):
     from backend import acceso, cerebro
 
-    monkeypatch.setattr(fuentes, "activas", lambda: [{"id": "erp", "nombre": "ERP"}])
+    monkeypatch.setattr(fuentes, "para_jarvis", lambda: [{"id": "erp", "nombre": "ERP"}])
     monkeypatch.setattr(fuentes, "resumen_para_prompt", lambda: "- id \"erp\": ERP")
     accesos.guardar("erp", VENTAS)
     texto = cerebro.instrucciones(acceso.Usuario("u", "Ana", "usuario"))

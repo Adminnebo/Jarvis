@@ -135,6 +135,16 @@ def activas() -> list[dict]:
     return [f for f in todas() if f.get("activa", True)]
 
 
+def es_para_jarvis(fuente: dict | None) -> bool:
+    """Si el modelo (chat y voz) la puede ver y consultar. Una fuente activa pero
+    apagada para Jarvis sigue conectada para lo interno: cotizaciones, puente de Camila."""
+    return bool(fuente) and fuente.get("activa", True) and fuente.get("para_jarvis", True)
+
+
+def para_jarvis() -> list[dict]:
+    return [f for f in todas() if es_para_jarvis(f)]
+
+
 def para_interfaz() -> list[dict]:
     """Version segura: los secretos salen enmascarados, nunca completos."""
     publicas = []
@@ -189,6 +199,8 @@ def guardar(datos: dict) -> dict:
             "config": config,
             "solo_lectura": bool(datos.get("solo_lectura", True)),
             "activa": bool(datos.get("activa", True)),
+            # Si falta (sembrar desde el entorno, clientes viejos), se conserva lo que habia.
+            "para_jarvis": bool(datos.get("para_jarvis", (previa or {}).get("para_jarvis", True))),
             "notas": (datos.get("notas") or "").strip(),
             # Activacion y leyenda por tabla. Al editar la fuente se conserva lo
             # que ya habia: se administra aparte, en el panel de tablas.
@@ -1477,7 +1489,7 @@ def resumen_para_prompt() -> str:
     pregunta, que era un viaje completo al modelo y a la base. Si una fuente es
     demasiado grande solo van los nombres de tabla y el modelo pide el detalle.
     """
-    lista = activas()
+    lista = para_jarvis()
     if not lista:
         return ""
     return "\n".join(_bloque_de_fuente(fuente) for fuente in lista)
