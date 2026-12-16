@@ -44,6 +44,17 @@ def test_resumen_de_hilo():
     assert r["para"] == ["yo@gmail.com"]
 
 
+def test_resumen_fragmento_sin_restos_de_html():
+    hilo = {"id": "h1", "messages": [meta("m1", "Pedro <pedro@jh.com>",
+                                          fragmento="Bienvenido &lt;!-- logo --&gt; a la cuenta")]}
+    assert apps_correo.resumen_de_hilo(hilo, "yo@gmail.com")["fragmento"] == "Bienvenido a la cuenta"
+
+
+def test_limpiar_html_quita_script_y_comentario_mal_escrito():
+    limpio = apps_correo.limpiar_html('<p>Hola</p><-- Update the width --><script>x()</script><!-- bueno --><p>Ana</p>')
+    assert limpio == "<p>Hola</p><!-- bueno --><p>Ana</p>"   # el comentario bien escrito no se ve: se deja
+
+
 def test_resumen_sin_asunto():
     r = apps_correo.resumen_de_hilo({"id": "h", "messages": [meta("m", "a@b.com", asunto="")]}, "yo@x.com")
     assert r["asunto"] == "(sin asunto)" and r["remitentes"] == ["a"]

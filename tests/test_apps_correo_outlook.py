@@ -113,6 +113,13 @@ def test_estado_con_graph(graph):
     datos = aco.estado("u1")
     assert datos["conectado"] and datos["via"] == "graph" and datos["modificar"] is True
     assert datos["cuenta"] == "ana@contoso.com" and datos["historyId"] and datos["motivo"] == ""
+    assert datos["reconectar"] is False
+
+
+def test_fragmento_de_graph_sin_restos_de_html(graph):
+    graph["lista"] = [mensaje("m1", CONV, bodyPreview="<!-- [if mso]> x <![endif]--> Hola\u200c\u00a0 Ana")]
+    filas, _ = aco.hilos("u1", "INBOX", "", "")
+    assert filas[0]["fragmento"] == "Hola Ana"
 
 
 def test_carpetas_fijas_y_propias_con_no_leidos(graph):
@@ -232,6 +239,7 @@ def test_sin_permiso_de_ordenar(graph):
     graph["scope"] = "Mail.Read Mail.Send User.Read"
     assert aco.estado("u1")["modificar"] is False
     assert "permiso de ordenar" in aco.estado("u1")["motivo"]
+    assert aco.estado("u1")["reconectar"] is True   # con la app de Microsoft si hay a donde ir
     with pytest.raises(aco.Prohibido):
         aco.accion("u1", [corto()], "archivar")
     with pytest.raises(aco.Prohibido):
@@ -314,7 +322,7 @@ def por_zernio(monkeypatch):
 
 def test_zernio_lista_lee_y_responde(por_zernio):
     datos = aco.estado("u1")
-    assert datos["via"] == "zernio" and datos["modificar"] is False and "Microsoft" in datos["motivo"]
+    assert datos["via"] == "zernio" and datos["modificar"] is False and datos["motivo"]
     assert [c["id"] for c in aco.carpetas("u1")] == ["INBOX"]
     filas, siguiente = aco.hilos("u1", "INBOX", "pedido", "")
     assert filas[0]["id"] == "zt1" and filas[0]["remitentes"] == ["Luis"] and filas[0]["no_leido"] and siguiente is None
@@ -326,15 +334,59 @@ def test_zernio_lista_lee_y_responde(por_zernio):
     assert enviado[0] == "acc-o1" and enviado[1] == ["luis@x.com"] and "van" in enviado[3] and enviado[5] == "zm1"
 
 
-def test_zernio_no_ordena_ni_adjunta(por_zernio):
-    for hacer in (lambda: aco.accion("u1", ["zt1"], "archivar"),
-                  lambda: aco.guardar_borrador("u1", {"para": "x@y.com"}, []),
-                  lambda: aco.adjunto("u1", "zm1", "a"),
-                  lambda: aco.enviar("u1", {"para": "x@y.com", "cc": "z@y.com"}, []),
-                  lambda: aco.enviar("u1", {"para": "x@y.com"}, [("a.txt", "text/plain", b"a")])):
-        with pytest.raises(aco.Prohibido, match="Conecta Outlook de nuevo con Microsoft"):
+def _lo_que_no_se_puede_por_zernio():
+    return (lambda: aco.accion("u1", ["zt1"], "archivar"),
+            lambda: aco.guardar_borrador("u1", {"para": "x@y.com"}, []),
+            lambda: aco.adjunto("u1", "zm1", "a"),
+            lambda: aco.enviar("u1", {"para": "x@y.com", "cc": "z@y.com"}, []),
+            lambda: aco.enviar("u1", {"para": "x@y.com"}, [("a.txt", "text/plain", b"a")]))
+
+
+def test_zernio_con_app_de_microsoft_pide_reconectar(por_zernio, monkeypatch):
+    monkeypatch.setenv("MICROSOFT_JARVIS_CLIENT_ID", "cid")
+    monkeypatch.setenv("MICROSOFT_JARVIS_CLIENT_SECRET", "csec")
+    datos = aco.estado("u1")
+    assert datos["motivo"] == aco.NO_ORDENA_ZERNIO and datos["reconectar"] is True
+    for hacer in _lo_que_no_se_puede_por_zernio():
+        with pytest.raises(aco.Prohibido, match="Conecta Outlook de nuevo con Microsoft") as error:
             hacer()
+        assert error.value.reconectar is True
     assert not por_zernio["enviados"]
+
+
+def test_zernio_sin_app_de_microsoft_no_pide_reconectar(por_zernio, monkeypatch):
+    """En produccion hoy: no hay app de Microsoft, asi que no hay a donde reconectar."""
+    monkeypatch.delenv("MICROSOFT_JARVIS_CLIENT_ID", raising=False)
+    monkeypatch.delenv("MICROSOFT_JARVIS_CLIENT_SECRET", raising=False)
+    datos = aco.estado("u1")
+    assert datos["modificar"] is False and datos["reconectar"] is False
+    assert datos["motivo"] == aco.NO_DISPONIBLE_ZERNIO and "Microsoft" not in datos["motivo"]
+    for hacer in _lo_que_no_se_puede_por_zernio():
+        with pytest.raises(aco.Prohibido) as error:
+            hacer()
+        assert error.value.reconectar is False and "Microsoft" not in str(error.value)
+    assert not por_zernio["enviados"]
+
+
+def test_zernio_fragmento_sin_restos_de_html(por_zernio):
+    por_zernio["hilos"][0]["snippet"] = ("Getting started with your mail account - <-- Update the width and "
+                                         "height when the final logo is a")
+    filas, _ = aco.hilos("u1", "INBOX", "", "")
+    assert filas[0]["fragmento"] == "Getting started with your mail account"
+    por_zernio["hilos"][0]["snippet"] = "<style>p{color:red}</style>Hola <!-- oculto --> Ana &amp; <b>Luis</b>"
+    filas, _ = aco.hilos("u1", "INBOX", "", "")
+    assert filas[0]["fragmento"] == "Hola Ana & Luis"
+
+
+
+def test_zernio_lectura_sin_comentario_mal_escrito(por_zernio, monkeypatch):
+    monkeypatch.setattr(zernio, "hilo", lambda h, c: {"id": h, "subject": "Hola", "messages": [
+        {"id": "zm1", "from": {"email": "luis@x.com"}, "date": "2026-12-15T10:00:00Z",
+         "html": "<html><body><-- Update the width and height --><p>Bienvenido</p></body></html>",
+         "clean": {"text": "<-- Update the width and height --> Bienvenido"}}]})
+    leido = aco.hilo("u1", "zt1")["mensajes"][0]
+    assert "Update the width" not in leido["html"] and "Bienvenido" in leido["html"]
+    assert leido["fragmento"] == "Bienvenido"
 
 
 # --- rutas ---
@@ -419,6 +471,21 @@ def test_enviar_y_borrador_por_formulario(con_outlook, graph):
     assert "factura.pdf" in nombres
     assert con_outlook.post(f"{base}/enviar?buzon=outlook", data={"para": ""}).status_code == 400
     assert con_outlook.delete(f"{base}/borrador/nuevo1?buzon=outlook").json() == {"ok": True}
+
+
+def test_estado_por_zernio_dice_si_mostrar_la_franja(cliente, por_zernio, monkeypatch):
+    integraciones.guardar_outlook("admin", "acc-o1", "ana@contoso.com")
+    monkeypatch.delenv("MICROSOFT_JARVIS_CLIENT_ID", raising=False)
+    datos = cliente.get("/api/apps/correo/estado?buzon=outlook").json()
+    assert datos["via"] == "zernio" and datos["microsoft"] is False and datos["reconectar"] is False
+    r = cliente.post("/api/apps/correo/acciones?buzon=outlook", json={"ids": ["zt1"], "accion": "archivar"})
+    assert r.status_code == 403 and r.json()["reconectar"] is False and "Microsoft" not in r.json()["error"]
+    monkeypatch.setenv("MICROSOFT_JARVIS_CLIENT_ID", "cid")
+    monkeypatch.setenv("MICROSOFT_JARVIS_CLIENT_SECRET", "csec")
+    datos = cliente.get("/api/apps/correo/estado?buzon=outlook").json()
+    assert datos["microsoft"] is True and datos["reconectar"] is True and datos["motivo"] == aco.NO_ORDENA_ZERNIO
+    r = cliente.post("/api/apps/correo/acciones?buzon=outlook", json={"ids": ["zt1"], "accion": "archivar"})
+    assert r.status_code == 403 and r.json()["reconectar"] is True
 
 
 def test_rutas_sin_permiso_dicen_por_que(con_outlook, graph):

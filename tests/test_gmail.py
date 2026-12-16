@@ -188,3 +188,35 @@ def test_el_calendario_es_opcional_al_canjear(google):
     assert gmail.canjear_codigo("codigo")["refresh_token"] == "r"
     assert not gmail.tiene_calendario({"scope": f"openid {LEER} {ENVIAR}"})
     assert gmail.tiene_calendario({"scope": f"{LEER} {ENVIAR} {CALENDARIO}"})
+
+
+# --- vista previa: sin restos de HTML ---
+
+@pytest.mark.parametrize("entrada, esperado", [
+    ("Getting started with your mail account - <-- Update the width and height when the final logo is a",
+     "Getting started with your mail account"),                       # "<--" mal escrito y cortado
+    ("Hola <-- nota del disenador --> Ana", "Hola Ana"),                 # "<--" mal escrito, cerrado
+    ("Hola <!-- oculto --> Ana", "Hola Ana"),
+    ("Hola <!-- cortado sin cierre", "Hola"),
+    ("<style>.logo{width:120px}</style>Precio &amp; envio", "Precio & envio"),
+    ("<html><head><title>T</title><meta charset=utf-8></head><body><p>Hola</p>\n\n  <p>Ana</p></body>", "Hola Ana"),
+    ("<script>x()</script>Listo", "Listo"),
+    ("&lt;!-- escapado --&gt; listo", "listo"),
+    ("Oferta\u200c\u00a0\u200c\u00a0 de hoy", "Oferta de hoy"),
+    ("Juan <juan@x.com> escribio", "Juan <juan@x.com> escribio"),     # una direccion no es etiqueta
+    ("Mira <img src=\"https://x.com/a", "Mira"),                         # etiqueta cortada al final
+    ("", ""),
+])
+def test_vista_previa_sin_restos_de_html(entrada, esperado):
+    assert gmail.vista_previa(entrada) == esperado
+
+
+def test_sin_html_quita_comentarios_y_cabecera():
+    texto = gmail._sin_html("<html><head><title>Titulo</title><style>p{}</style></head><body>"
+                            "<!-- nota --><p>Hola</p><-- otra --><p>Ana</p></body></html>")
+    assert "Titulo" not in texto and "nota" not in texto and "otra" not in texto and "p{}" not in texto
+    assert texto.split() == ["Hola", "Ana"]
+
+
+def test_sin_html_cabecera_sin_cerrar_no_se_come_el_cuerpo():
+    assert gmail._sin_html("<head><meta charset=utf-8><body><p>Cuerpo</p></body>").strip() == "Cuerpo"

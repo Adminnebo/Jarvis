@@ -9,7 +9,8 @@ sea una sola. Dos caminos, segun como conecto la persona su Outlook (outlook.via
   borradores) piden Mail.ReadWrite; sin el, solo leer y enviar.
 - zernio (lo de antes): la bandeja de entrada, leer y responder o escribir en
   texto. Sin carpetas, sin ordenar, sin adjuntos ni CC: la pantalla lo muestra
-  deshabilitado y pide conectar de nuevo con Microsoft.
+  deshabilitado. Si la app de Microsoft esta configurada en el servidor, pide
+  conectar de nuevo con ella; si no, solo dice que con esta conexion no se puede.
 
 Los ids de conversacion son los cortos de integraciones.corto_de_hilo (los de
 Graph pasan de 100 caracteres); con "o:" delante son los que entiende correo.py.
@@ -17,7 +18,6 @@ Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md.
 """
 
 import base64
-import html
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -44,11 +44,18 @@ CAMPOS_LISTA = ("id,conversationId,subject,from,toRecipients,receivedDateTime,bo
 CAMPOS_LEER = CAMPOS_LISTA + ",ccRecipients,replyTo,sentDateTime,body,internetMessageId"
 _ID_CARPETA = re.compile(r"^[A-Za-z0-9_=+/-]{1,400}$")
 NO_ORDENA_ZERNIO = "Conecta Outlook de nuevo con Microsoft para ordenar tu bandeja."
+# Sin la app de Microsoft en el servidor no hay a donde reconectar: solo se dice que no se puede.
+NO_DISPONIBLE_ZERNIO = "Con esta conexión de Outlook solo se puede leer, responder y escribir correos."
 NO_ORDENA_GRAPH = "Agrega el permiso de ordenar en Microsoft (Integraciones > Outlook > Agregar permisos)."
 
 
 class Prohibido(Exception):
-    """La accion no se puede con esta conexion: se le dice a la persona por que."""
+    """La accion no se puede con esta conexion: se le dice a la persona por que.
+    `reconectar`: si conectar de nuevo con Microsoft lo arregla (la pantalla muestra la franja)."""
+
+    def __init__(self, mensaje: str, reconectar: bool = True):
+        super().__init__(mensaje)
+        self.reconectar = reconectar
 
 
 # --------------------------------------------------------------------------
@@ -85,7 +92,7 @@ def _corto(nombre: str, correo: str, propio: str) -> str:
 
 
 def _limpiar_html(contenido: str) -> str:
-    return re.sub(r"(?is)<script\b.*?</script\s*>", "", contenido or "")
+    return apps_correo.limpiar_html(contenido)
 
 
 def _remotas(contenido: str) -> bool:
@@ -100,11 +107,18 @@ def ordenar(usuario_id: str) -> bool:
     return outlook.via(usuario_id) == "graph" and outlook.puede_ordenar(usuario_id)
 
 
+def _no_por_zernio() -> Prohibido:
+    """Lo que no se puede por Zernio: con la app de Microsoft se arregla reconectando."""
+    if microsoft.configurado():
+        return Prohibido(NO_ORDENA_ZERNIO)
+    return Prohibido(NO_DISPONIBLE_ZERNIO, reconectar=False)
+
+
 def _exigir_ordenar(usuario_id: str) -> str:
     if outlook.via(usuario_id) != "graph":
-        raise Prohibido(NO_ORDENA_ZERNIO)
+        raise _no_por_zernio()
     if not outlook.puede_ordenar(usuario_id):
-        raise Prohibido(NO_ORDENA_GRAPH)
+        raise Prohibido(NO_ORDENA_GRAPH, reconectar=microsoft.configurado())
     return _token(usuario_id)
 
 
@@ -116,9 +130,14 @@ def estado(usuario_id: str) -> dict:
     via = outlook.via(usuario_id)
     if via is None:
         return {"conectado": False}
+    if ordenar(usuario_id):
+        motivo, reconectar = "", False
+    else:
+        falta = _no_por_zernio() if via == "zernio" else Prohibido(NO_ORDENA_GRAPH, microsoft.configurado())
+        motivo, reconectar = str(falta), falta.reconectar
+    # reconectar: si se muestra la franja de arriba (con la app de Microsoft hay a donde ir)
     return {"conectado": True, "cuenta": outlook.direccion(usuario_id), "via": via,
-            "modificar": ordenar(usuario_id), "historyId": marca(usuario_id),
-            "motivo": "" if ordenar(usuario_id) else (NO_ORDENA_ZERNIO if via == "zernio" else NO_ORDENA_GRAPH)}
+            "modificar": not motivo, "historyId": marca(usuario_id), "motivo": motivo, "reconectar": reconectar}
 
 
 def carpetas(usuario_id: str) -> list[dict]:
@@ -196,7 +215,7 @@ def _resumenes(usuario_id: str, mensajes: list[dict], propio: str) -> list[dict]
             "asunto": ultimo.get("subject") or "(sin asunto)",
             "remitentes": remitentes or ["?"],
             "para": [_dir(p)["correo"] for p in ultimo.get("toRecipients") or [] if _dir(p)["correo"]],
-            "fragmento": (ultimo.get("bodyPreview") or "").strip(),
+            "fragmento": gmail.vista_previa(ultimo.get("bodyPreview")),
             "fecha": _ms(ultimo.get("receivedDateTime")),
             "no_leido": any(not m.get("isRead", True) for m in lista),
             "destacado": any(((m.get("flag") or {}).get("flagStatus") == "flagged") for m in lista),
@@ -292,7 +311,7 @@ def _para_ver(token: str, hilo_id: str, m: dict) -> dict:
         "asunto": m.get("subject") or "", "fecha": _ms(fecha), "fecha_texto": (fecha or "")[:16].replace("T", " "),
         # Para responder en Outlook se usa el id del mensaje de Graph (createReply), no el Message-ID.
         "message_id": m.get("id"), "referencias": "",
-        "fragmento": (m.get("bodyPreview") or "").strip(), "no_leido": not m.get("isRead", True),
+        "fragmento": gmail.vista_previa(m.get("bodyPreview")), "no_leido": not m.get("isRead", True),
         "etiquetas": [], "borrador": bool(m.get("isDraft")),
         "html": contenido, "imagenes_remotas": _remotas(contenido), "adjuntos": adjuntos,
     }
@@ -314,7 +333,7 @@ def hilo(usuario_id: str, hilo_id: str) -> dict:
 
 def adjunto(usuario_id: str, mensaje_id: str, adjunto_id: str) -> bytes:
     if outlook.via(usuario_id) != "graph":
-        raise Prohibido(NO_ORDENA_ZERNIO)
+        raise _no_por_zernio()
     ruta = f"/me/messages/{quote(mensaje_id, safe='')}/attachments/{quote(adjunto_id, safe='')}/$value"
     return microsoft.crudo(ruta, _token(usuario_id), MAX_ADJUNTO)
 
@@ -440,7 +459,7 @@ def adjuntos_originales(usuario_id: str, originales: list[dict]) -> list[tuple[s
 def _armar_borrador(token: str, campos: dict, adjuntos: list) -> str:
     """Crea o actualiza el borrador con todo lo de la ventana de redactar. Devuelve su id."""
     if sum(len(d) for _, _, d in adjuntos) > MAX_ADJUNTOS_ENVIO:
-        raise Prohibido("Desde Jarvis, Outlook acepta adjuntos de hasta 3 MB en total por ahora.")
+        raise Prohibido("Desde Jarvis, Outlook acepta adjuntos de hasta 3 MB en total por ahora.", reconectar=False)
     borrador = campos.get("borrador_id")
     if not borrador:
         if campos.get("responder_message_id"):
@@ -474,7 +493,7 @@ def enviar(usuario_id: str, campos: dict, adjuntos: list) -> None:
         return None
     # Sin Mail.ReadWrite no hay borradores: se manda directo (respuesta o nuevo, sin adjuntos).
     if adjuntos:
-        raise Prohibido(NO_ORDENA_GRAPH)
+        raise Prohibido(NO_ORDENA_GRAPH, reconectar=microsoft.configurado())
     para = [d["emailAddress"]["address"] for d in _destinos(campos.get("para"))]
     texto = gmail._sin_html(campos.get("html") or "")
     if campos.get("responder_message_id"):
@@ -525,7 +544,7 @@ def _z_hilos(usuario_id: str, consulta: str) -> list[dict]:
         salida.append({
             "id": str(h.get("id")), "asunto": h.get("subject") or "(sin asunto)",
             "remitentes": [_corto(o["nombre"], o["correo"], propio) for o in otros[:3]] or ["yo"],
-            "para": [], "fragmento": h.get("snippet") or "",
+            "para": [], "fragmento": gmail.vista_previa(h.get("snippet")),
             "fecha": _ms(h.get("latestMessageReceivedAt") or h.get("earliestMessageAt")),
             "no_leido": bool(h.get("unreadCount") or h.get("isUnread")), "destacado": False,
             "adjuntos": bool(h.get("hasAttachments")), "cantidad": int(h.get("messageCount") or 1), "etiquetas": [],
@@ -547,7 +566,7 @@ def _z_hilo(usuario_id: str, hilo_id: str) -> dict:
             "asunto": m.get("subject") or datos.get("subject") or "", "fecha": _ms(m.get("date")),
             "fecha_texto": (m.get("date") or "")[:16].replace("T", " "),
             "message_id": m.get("id"), "referencias": "",
-            "fragmento": html.unescape(((m.get("clean") or {}).get("text") or m.get("text") or "")[:160]),
+            "fragmento": gmail.vista_previa((m.get("clean") or {}).get("text") or m.get("text") or "")[:160],
             "no_leido": False, "etiquetas": [], "borrador": False,
             "html": contenido, "imagenes_remotas": _remotas(contenido), "adjuntos": [],
         })
@@ -556,7 +575,9 @@ def _z_hilo(usuario_id: str, hilo_id: str) -> dict:
 
 def _z_enviar(usuario_id: str, campos: dict, adjuntos: list) -> None:
     if adjuntos or (campos.get("cc") or "").strip() or (campos.get("cco") or "").strip():
-        raise Prohibido("Con esta conexion de Outlook no se pueden mandar adjuntos ni CC/CCO. " + NO_ORDENA_ZERNIO)
+        falta = _no_por_zernio()
+        texto = "Con esta conexión de Outlook no se pueden mandar adjuntos ni CC/CCO."
+        raise Prohibido(f"{texto} {falta}" if falta.reconectar else texto, reconectar=falta.reconectar)
     para = [d["emailAddress"]["address"] for d in _destinos(campos.get("para"))]
     texto = gmail._sin_html(campos.get("html") or "")
     zernio.enviar_correo(_z_cuenta(usuario_id), para, campos.get("asunto") or "", texto, uuid.uuid4().hex,

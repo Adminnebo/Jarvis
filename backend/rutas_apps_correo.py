@@ -85,7 +85,7 @@ def _outlook(funcion):
             return error.respuesta
         usuario_id = kwargs["peticion"].state.usuario.id
         if isinstance(error, apps_correo_outlook.Prohibido):
-            return _error(403, str(error), reconectar=True)
+            return _error(403, str(error), reconectar=error.reconectar)
         if isinstance(error, microsoft.ErrorMicrosoft):
             if error.revocado:   # lo marca desconectado, como cuando lo usa el chat
                 return _error(409, str(outlook._graph_error(usuario_id, error)), conectar=True)
