@@ -81,6 +81,16 @@
   var opciones = null, raiz = null, nombre = "Jarvis", ocupado = false, ignorado = null;
 
   function token() { try { return opciones.getToken() || ""; } catch (e) { return ""; } }
+  // Si la cuenta tiene su clave propia de Jarvis, el token del panel solo no basta: va
+  // tambien el pase que se gano escribiendola (POST /api/acceso/pase). Vive en este panel.
+  var LLAVE_PASE = "jarvis_pase";
+  function pase() { try { return localStorage.getItem(LLAVE_PASE) || ""; } catch (e) { return ""; } }
+  function cabeceras(extra) {
+    var c = { "Authorization": "Bearer " + token() };
+    if (pase()) c["X-Jarvis-Pase"] = pase();
+    for (var k in (extra || {})) c[k] = extra[k];
+    return c;
+  }
   function contexto() {
     try {
       var c = opciones.getContexto ? opciones.getContexto() : null;
@@ -137,7 +147,7 @@
     try {
       await fetch(BASE + "/api/presentacion/guion", {
         method: "POST", credentials: "omit",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token(), "X-Jarvis-Panel": opciones.panel },
+        headers: cabeceras({ "Content-Type": "application/json", "X-Jarvis-Panel": opciones.panel }),
         body: JSON.stringify(guion),
       });
     } catch (e) { /* sin guion Jarvis sigue, solo sabe menos */ }
@@ -182,7 +192,7 @@
       await mandarGuion();
       var r = await fetch(BASE + "/api/chat", {
         method: "POST", credentials: "omit",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token() },
+        headers: cabeceras({ "Content-Type": "application/json" }),
         body: JSON.stringify({ mensaje: mensaje, panel: opciones.panel, contexto: c ? c.texto : "", pantalla: pantalla() }),
       });
       if (!r.ok) {
@@ -303,7 +313,7 @@
           var ext = (blob.type.indexOf("mp4") >= 0) ? "mp4" : (blob.type.indexOf("ogg") >= 0 ? "ogg" : "webm");
           datos.append("audio", blob, "dictado." + ext);
           var r = await fetch(BASE + "/api/dictado", { method: "POST", credentials: "omit",
-            headers: { "Authorization": "Bearer " + token(), "X-Jarvis-Panel": opciones.panel }, body: datos });
+            headers: cabeceras({ "X-Jarvis-Panel": opciones.panel }), body: datos });
           var d = await r.json().catch(function () { return {}; });
           if (!r.ok) throw new Error(d.error || (r.status === 401 ? "Tu sesión venció: recarga el panel." : "Error " + r.status));
           avisar(null);
@@ -518,7 +528,7 @@
         onCierre: function () { resolverEspera("cortado"); terminar(); },
       }, {
         base: BASE,
-        cabeceras: function () { return { "Authorization": "Bearer " + token(), "X-Jarvis-Panel": opciones.panel }; },
+        cabeceras: function () { return cabeceras({ "X-Jarvis-Panel": opciones.panel }); },
         consulta: function () { return { panel: opciones.panel, contexto: contextoEnviado }; },
       });
       vivo = sesion;
@@ -548,15 +558,63 @@
     window.addEventListener("pagehide", function () { if (vivo) vivo.cerrar(); });
   }
 
-  async function init(config) {
-    if (opciones) return;
-    opciones = config || {};
-    if (!opciones.panel || typeof opciones.getToken !== "function") return;
-    // Solo quien puede usar Jarvis lo ve. Se espera el token: el panel puede tardar en tenerlo.
-    for (var intento = 0; intento < 20 && !token(); intento++) await new Promise(function (r) { setTimeout(r, 500); });
-    if (!token()) return;
+  // La cuenta tiene que crear su clave de Jarvis o escribirla (claves_propias.py del servidor):
+  // el orbe sale igual, pero lo que abre es esto en vez del chat.
+  var CSS_CANDADO = ".candado{padding:18px;display:grid;gap:12px}.candado p{margin:0}" +
+    ".candado input{width:100%;height:38px;padding:0 12px;border-radius:10px;border:1px solid #34343b;background:#0a0a0b;color:#ececf0;font-size:14px;outline:none}" +
+    ".candado input:focus{border-color:#4da3ff}.candado button,.candado a{height:36px;border-radius:10px;border:0;background:#ededf0;color:#0a0a0b;font-weight:500;cursor:pointer;" +
+    "display:grid;place-items:center;text-decoration:none;font-size:14px}.candado .sec{background:none;border:1px solid #34343b;color:#ececf0}.candado .mal{color:#ff8f8f;font-size:13px}";
+  function montarCandado(codigo, mensaje) {
+    var host = document.createElement("div");
+    host.id = "jarvis-widget";
+    document.body.appendChild(host);
+    raiz = host.attachShadow({ mode: "open" });
+    var cuerpo = codigo === "falta_clave_jarvis"
+      ? '<form class="candado"><p></p><input type="password" autocomplete="current-password" placeholder="Tu clave de Jarvis" required>' +
+        '<button type="submit">Desbloquear</button><p class="mal" hidden></p></form>'
+      : '<div class="candado"><p></p><a target="_blank" rel="noopener">Abrir Jarvis para crearla</a>' +
+        '<button class="sec" type="button">Ya la creé</button></div>';
+    raiz.innerHTML = "<style>" + CSS + CSS_CANDADO + "</style>" +
+      '<button class="orbe" type="button" aria-label="Jarvis" title="Jarvis"><span></span></button>' +
+      '<section class="panel" hidden role="dialog" aria-label="Jarvis"><header><span class="mini"></span><strong>Jarvis</strong>' +
+      '<button class="icono cerrar" type="button" aria-label="Cerrar">' + SVG.cerrar + "</button></header>" + cuerpo + "</section>";
+    var volver = function () { host.remove(); raiz = null; arrancar(); };
+    $(".candado p").textContent = mensaje;
+    $(".orbe").addEventListener("click", function () { $(".panel").hidden = false; $(".orbe").hidden = true; var i = $("input"); if (i) i.focus(); });
+    $(".cerrar").addEventListener("click", function () { $(".panel").hidden = true; $(".orbe").hidden = false; });
+    if (codigo !== "falta_clave_jarvis") {
+      $(".candado a").href = BASE + "/acceso";
+      $(".candado .sec").addEventListener("click", volver);
+      return;
+    }
+    $(".candado").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var mal = $(".candado .mal");
+      mal.hidden = true;
+      try {
+        var r = await fetch(BASE + "/api/acceso/pase", { method: "POST", credentials: "omit",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token() },
+          body: JSON.stringify({ clave: $("input").value }) });
+        var d = await r.json().catch(function () { return {}; });
+        if (!r.ok || !d.pase) throw new Error(d.error || "No se pudo.");
+        try { localStorage.setItem(LLAVE_PASE, d.pase); } catch (err) { /* sin almacenamiento: vuelve a pedirla */ }
+        volver();
+      } catch (err) { mal.textContent = err.message; mal.hidden = false; }
+    });
+  }
+
+  async function arrancar() {
     try {
-      var r = await fetch(BASE + "/api/estado", { credentials: "omit", headers: { "Authorization": "Bearer " + token() } });
+      var r = await fetch(BASE + "/api/estado", { credentials: "omit", headers: cabeceras() });
+      if (r.status === 403) {
+        var motivo = await r.json().catch(function () { return {}; });
+        if (motivo.codigo === "falta_clave_jarvis" || motivo.codigo === "debe_cambiar_clave") {
+          if (motivo.codigo === "falta_clave_jarvis") { try { localStorage.removeItem(LLAVE_PASE); } catch (e) { /* nada */ } }
+          var candado = function () { montarCandado(motivo.codigo, motivo.error || "Jarvis pide tu clave."); };
+          if (document.body) candado(); else document.addEventListener("DOMContentLoaded", candado);
+        }
+        return;
+      }
       if (!r.ok) return;
       var estado = await r.json();
       nombre = estado.nombre || "Jarvis";
@@ -565,5 +623,18 @@
     if (document.body) listo(); else document.addEventListener("DOMContentLoaded", listo);
   }
 
-  window.JarvisWidget = { init: init, abrir: function () { if (raiz) abrir(true); }, presentador: presentador };
+  async function init(config) {
+    if (opciones) return;
+    opciones = config || {};
+    if (!opciones.panel || typeof opciones.getToken !== "function") return;
+    // Solo quien puede usar Jarvis lo ve. Se espera el token: el panel puede tardar en tenerlo.
+    for (var intento = 0; intento < 20 && !token(); intento++) await new Promise(function (r) { setTimeout(r, 500); });
+    if (!token()) return;
+    await arrancar();
+  }
+
+  window.JarvisWidget = { init: init, presentador: presentador, abrir: function () {
+    if (raiz && raiz.querySelector("textarea")) abrir(true);
+    else if (raiz && raiz.querySelector(".candado")) { raiz.querySelector(".panel").hidden = false; raiz.querySelector(".orbe").hidden = true; }
+  } };
 })();

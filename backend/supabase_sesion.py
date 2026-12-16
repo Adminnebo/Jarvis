@@ -198,6 +198,25 @@ def nombres_de_perfiles(uuids: list[str]) -> dict[str, str]:
     return {fila["id"]: _nombre_de_perfil(fila) for fila in respuesta.json()}
 
 
+def perfiles_de_jarvis() -> list[dict]:
+    """Todos los perfiles del directorio, para la pestana Cuentas (claves_propias.py).
+
+    Se traen todos y se filtran con usuario_de_perfil(), el mismo criterio del login,
+    en vez de repetir la regla en un filtro de la API.
+    """
+    if not configurado():
+        return []
+    llave = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    respuesta = httpx.get(
+        f"{url_proyecto()}/rest/v1/profiles",
+        params={"select": "id,email,full_name,role,permissions", "limit": "2000"},
+        headers={"apikey": llave, "Authorization": f"Bearer {llave}"},
+        timeout=10,
+    )
+    respuesta.raise_for_status()
+    return [fila for fila in respuesta.json() if UUID.match(str(fila.get("id") or ""))]
+
+
 EXCLUIDOS = "JARVIS_PANELES_EXCLUIDOS"
 
 

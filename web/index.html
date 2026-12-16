@@ -43,6 +43,7 @@
       <button id="btn-consumo" class="boton-texto" hidden data-super-admin>Consumo</button>
       <button id="btn-fuentes" class="boton-texto" hidden data-super-admin>Fuentes</button>
       <button id="btn-organizacion" class="boton-texto" hidden>Organización</button>
+      <button id="btn-cuentas" class="boton-texto" hidden>Cuentas</button>
       <button id="btn-asistente" class="boton-texto" hidden data-super-admin>Asistente</button>
       <button id="btn-dispositivos" class="boton-texto" hidden>Reloj</button>
       <button id="btn-memoria" class="boton-texto" hidden data-super-admin>Memoria</button>
@@ -285,6 +286,28 @@
       <button id="asistente-generar-todo" class="boton-texto" type="button">Generar los tres videos</button>
       <p id="asistente-aviso" class="vacio"></p>
     </div>
+  </aside>
+
+  <aside class="panel panel-ancho" id="panel-cuentas" hidden>
+    <div class="panel-barra">
+      <h2>Cuentas con acceso a Jarvis</h2>
+      <div class="panel-barra-acciones">
+        <button id="btn-refrescar-cuentas" class="boton-mini" type="button">Actualizar</button>
+        <button id="btn-cerrar-cuentas" class="boton-cerrar"
+                title="Cerrar (Esc)" aria-label="Cerrar">&times;</button>
+      </div>
+    </div>
+    <p class="ayuda-tipo">Solo para superadmins. Desde aquí nadie ve ni pone claves: se obliga a
+      crear una nueva (cada persona la crea sola, guardada cifrada sin vuelta atrás) o se quita el acceso.</p>
+    <div id="cuentas-aviso"></div>
+    <div id="cuentas-organizaciones"></div>
+    <div class="cuentas-filtro">
+      <input id="cuentas-buscar" type="search" placeholder="Buscar por nombre o correo" autocomplete="off">
+    </div>
+    <div id="cuentas-lista"></div>
+    <div id="cuentas-servidor"></div>
+    <h3>Registro de cambios</h3>
+    <div id="cuentas-auditoria"></div>
   </aside>
 
   <aside class="panel panel-ancho" id="panel-organizacion" hidden>

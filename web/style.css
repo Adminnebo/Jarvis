@@ -1500,3 +1500,29 @@ body.embebido #btn-reiniciar { display: none !important; }
 @supports (-webkit-touch-callout: none) {
   input, textarea, select { font-size: 16px !important; }
 }
+
+/* ---------- Pestaña Cuentas (cuentas.js, solo superadmin) ---------- */
+
+.cuentas-filtro { margin: 16px 0 10px; }
+.cuentas-filtro input {
+  width: 100%; box-sizing: border-box; height: 36px; padding: 0 12px;
+  border: 1px solid var(--borde-fuerte); border-radius: var(--radio-chico, 8px);
+  background: var(--fondo); color: var(--texto); font: inherit; outline: none;
+}
+.cuentas-filtro input:focus { border-color: var(--acento); }
+.cuentas-org { border-color: var(--borde-fuerte); }
+.cuentas-aparatos { margin-top: 9px; display: grid; gap: 6px; }
+.cuentas-aparato {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12.5px; color: var(--tenue);
+  padding: 6px 8px 6px 10px; border: 1px dashed var(--borde); border-radius: var(--radio-chico, 8px);
+}
+.cuentas-servidor-fila { padding: 9px 13px; }
+.cuentas-auditoria { display: grid; border-top: 1px solid var(--borde); }
+.cuentas-registro {
+  display: grid; grid-template-columns: 150px 1fr; gap: 12px;
+  padding: 8px 2px; border-bottom: 1px solid var(--borde); font-size: 12.5px;
+}
+.cuentas-registro-fecha { color: var(--tenue); font-variant-numeric: tabular-nums; }
+.cuentas-registro-detalle { display: block; color: var(--tenue); margin-top: 2px; }
+@media (max-width: 560px) { .cuentas-registro { grid-template-columns: 1fr; gap: 2px; } }

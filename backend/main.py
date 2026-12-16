@@ -29,6 +29,7 @@ load_dotenv(RAIZ / ".env", override=True)
 from . import (  # noqa: E402 - despues de load_dotenv a proposito
     asistente,
     al_dia,
+    claves_propias,
     avisos,
     avisos_telefono,
     higgsfield,
@@ -264,6 +265,27 @@ async def guardia(peticion: Request, siguiente):
             return JSONResponse(status_code=401, content={"error": "No autorizado."})
         return HTMLResponse(acceso.pagina_login(), status_code=401)
 
+    # La clave propia de Jarvis (claves_propias.py): desactivada, debe crear su clave o, en
+    # el widget de un panel, falta el pase de su clave. Sin marcas puestas no bloquea nada.
+    via = "aparato" if peticion.state.aparato else ("panel" if peticion.state.token_panel else "navegador")
+    pase = via == "panel" and claves_propias.pase_valido(
+        peticion.headers.get(claves_propias.PASE.lower(), ""), usuario.id)
+    bloqueado = claves_propias.bloqueo(usuario, via, pase)
+    if bloqueado and not (bloqueado[0] == "falta_clave_jarvis" and ruta in claves_propias.LIBRES_SIN_CLAVE):
+        codigo, mensaje = bloqueado
+        if codigo == "debe_cambiar_clave" and via == "navegador" and peticion.method in ("GET", "HEAD") \
+                and not ruta.startswith("/api/"):
+            return RedirectResponse("/acceso/nueva-clave", status_code=303)
+        if ruta.startswith("/api/") or via != "navegador":
+            return JSONResponse(status_code=403, content={"error": mensaje, "codigo": codigo})
+        return HTMLResponse(acceso.pagina_login(mensaje), status_code=403)
+
+    if acceso.exige_superadmin(ruta) and not claves_propias.es_superadmin(usuario.id):
+        return JSONResponse(status_code=403, content={
+            "error": "La pestaña Cuentas es solo para los superadmins de Jarvis.",
+            "codigo": "solo_superadmin", "tu_id": usuario.id})
+
+    claves_propias.anotar_uso(usuario)
     # La app de Android dice su version (X-Jarvis-Movil-Version): se anota y, si es vieja, se avisa.
     if dispositivo == "navegador":
         dicha = movil_version.leer_cabecera(peticion.headers)
@@ -305,7 +327,11 @@ def version_actual():
 
 
 @app.get("/acceso")
-def formulario_de_acceso():
+def formulario_de_acceso(m: str = ""):
+    # Viene del boton de un panel con una cuenta que ya tiene su clave propia.
+    if m == "clave":
+        return HTMLResponse(acceso.pagina_login(
+            "Esta cuenta usa su propia clave de Jarvis: entra con tu correo y esa clave."))
     return HTMLResponse(acceso.pagina_login())
 
 
@@ -404,6 +430,15 @@ def entrar_con_supabase(datos: dict):
             content={"error": mensaje_de_rechazo(motivo), "motivo": motivo},
         )
 
+    email = None
+    try:
+        email = (supabase_sesion.perfil_cacheado(usuario.id[len(supabase_sesion.PREFIJO):]) or {}).get("email")
+    except Exception:  # noqa: BLE001 - sin correo se anota igual
+        pass
+    rechazo = claves_propias.al_entrar(usuario, email)
+    if rechazo:
+        return JSONResponse(status_code=403, content={"error": rechazo[1], "codigo": rechazo[0]})
+
     respuesta = JSONResponse(content={"ok": True, "usuario": usuario.nombre})
     respuesta.set_cookie(
         acceso.COOKIE,
@@ -449,6 +484,16 @@ def formulario_de_entrar_con_cuenta():
 
 @app.post("/acceso/cuenta")
 async def entrar_con_cuenta(email: str = Form(""), password: str = Form("")):
+    # Primero la clave propia de Jarvis (claves_propias.py): quien ya la creo entra con ella.
+    try:
+        usuario = claves_propias.entrar_con_clave(email, password)
+    except claves_propias.Demasiados:
+        return HTMLResponse(acceso.pagina_entrar_cuenta(
+            "Demasiados intentos con este correo. Espera unos minutos."), status_code=429)
+    if usuario is not None:
+        claves_propias.registrar(usuario, email=email, acceso_ahora=True)
+        return _con_cookie(RedirectResponse("/", status_code=303), usuario)
+
     usuario = cuentas.entrar(email, password)
     if usuario is None and supabase_sesion.configurado():
         # No es una cuenta de Jarvis: se prueba con la de los paneles. Mismas
@@ -469,6 +514,10 @@ async def entrar_con_cuenta(email: str = Form(""), password: str = Form("")):
             status_code=401,
         )
 
+    rechazo = claves_propias.al_entrar(usuario, email)
+    if rechazo:
+        return HTMLResponse(acceso.pagina_entrar_cuenta(rechazo[1]), status_code=403)
+
     respuesta = RedirectResponse("/", status_code=303)
     respuesta.set_cookie(
         acceso.COOKIE,
@@ -479,6 +528,68 @@ async def entrar_con_cuenta(email: str = Form(""), password: str = Form("")):
         secure=rutas.hospedado(),
     )
     return respuesta
+
+
+def _con_cookie(respuesta, usuario):
+    respuesta.set_cookie(
+        acceso.COOKIE,
+        acceso.crear_token(usuario),
+        max_age=acceso.DURACION,
+        httponly=True,
+        samesite="lax",
+        secure=rutas.hospedado(),
+    )
+    return respuesta
+
+
+def _quien_crea_su_clave(peticion: Request):
+    """Quien abre /acceso/nueva-clave: la cookie de siempre, revalidada. None si no hay."""
+    if not acceso.protegido():
+        return None
+    usuario = acceso.usuario_de_token(peticion.cookies.get(acceso.COOKIE))
+    return supabase_sesion.revalidar(usuario) if usuario else None
+
+
+@app.get("/acceso/nueva-clave")
+def formulario_de_nueva_clave(peticion: Request):
+    usuario = _quien_crea_su_clave(peticion)
+    if usuario is None:
+        return RedirectResponse("/acceso", status_code=303)
+    f = claves_propias.fila(usuario.id)
+    if not f or not f["debe_cambiar"] or f["desactivada"] or not claves_propias.encendido():
+        return RedirectResponse("/", status_code=303)
+    return HTMLResponse(acceso.pagina_nueva_clave(usuario.nombre, minimo=claves_propias.LARGO_MINIMO))
+
+
+@app.post("/acceso/nueva-clave")
+async def guardar_nueva_clave(peticion: Request, clave: str = Form(""), confirmacion: str = Form("")):
+    """La persona crea SU clave. Solo la suya: el id sale de su propia cookie."""
+    usuario = _quien_crea_su_clave(peticion)
+    if usuario is None:
+        return RedirectResponse("/acceso", status_code=303)
+    f = claves_propias.fila(usuario.id)
+    if not f or not f["debe_cambiar"] or f["desactivada"] or not claves_propias.encendido():
+        return RedirectResponse("/", status_code=303)
+    try:
+        await run_in_threadpool(claves_propias.crear_clave, usuario, clave, confirmacion)
+    except claves_propias.ErrorDeClave as error:
+        return HTMLResponse(acceso.pagina_nueva_clave(
+            usuario.nombre, str(error), minimo=claves_propias.LARGO_MINIMO), status_code=400)
+    # Crearla cierra las demas sesiones (cambia el sello): esta recibe una cookie nueva.
+    return _con_cookie(RedirectResponse("/", status_code=303), usuario)
+
+
+@app.post("/api/acceso/pase")
+def pase_del_widget(peticion: Request, datos: dict):
+    """Jarvis dentro de un panel (jarvis-widget.js) con una cuenta que tiene clave propia:
+    con el token del panel y la clave, un pase para mandar en X-Jarvis-Pase."""
+    if not peticion.state.token_panel:
+        return JSONResponse(status_code=400, content={"error": "Esto es solo para Jarvis dentro de un panel."})
+    try:
+        pase = claves_propias.pedir_pase(peticion.state.usuario, str(datos.get("clave") or ""))
+    except claves_propias.ErrorDeClave as error:
+        return JSONResponse(status_code=403, content={"error": str(error)})
+    return {"pase": pase}
 
 
 class TurnoDeSala(BaseModel):
@@ -542,6 +653,8 @@ def estado(peticion: Request):
         "rol": usuario.rol,
         "organizacion": cuentas.nombre_organizacion(usuario.organizacion_id),
         "es_admin_org": cuentas.es_admin_org(usuario.id),
+        # La pestana Cuentas (JARVIS_SUPERADMINS): el servidor igual la niega a los demas.
+        "es_superadmin": claves_propias.es_superadmin(usuario.id),
         # Hay sesion que cerrar si se entro con la cookie (no en local sin clave ni con token).
         "puede_salir": acceso.protegido() and peticion.state.dispositivo == "navegador",
         "modelo": os.getenv("OPENAI_MODEL", "gpt-5.6-terra"),
@@ -1697,6 +1810,85 @@ def listar_organizaciones():
 # --------------------------------------------------------------------------
 # Asistente de cada organizacion (nombre, foto, videos del avatar)
 # --------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------
+# Pestana Cuentas: solo superadmins (acceso.exige_superadmin, en la guardia).
+# Nada aqui recibe ni devuelve una clave: se fuerza el cambio, se quita el acceso,
+# se cierran sesiones o se quitan aparatos. Todo queda en la auditoria.
+# --------------------------------------------------------------------------
+
+@app.get("/api/cuentas")
+def listar_cuentas(peticion: Request):
+    datos = claves_propias.listado()
+    datos["yo"] = peticion.state.usuario.id
+    return datos
+
+
+def _accion_de_cuenta(funcion, *argumentos):
+    try:
+        funcion(*argumentos)
+    except claves_propias.ErrorDeAccion as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    return {"ok": True}
+
+
+@app.post("/api/cuentas/{id_usuario}/forzar-cambio")
+def forzar_cambio_de_clave(id_usuario: str, peticion: Request):
+    return _accion_de_cuenta(claves_propias.forzar_cambio, peticion.state.usuario, id_usuario)
+
+
+@app.post("/api/cuentas/{id_usuario}/quitar-obligacion")
+def quitar_obligacion_de_clave(id_usuario: str, peticion: Request):
+    return _accion_de_cuenta(claves_propias.quitar_obligacion, peticion.state.usuario, id_usuario)
+
+
+@app.post("/api/cuentas/{id_usuario}/desactivar")
+def desactivar_cuenta(id_usuario: str, peticion: Request):
+    return _accion_de_cuenta(claves_propias.cambiar_activa, peticion.state.usuario, id_usuario, False)
+
+
+@app.post("/api/cuentas/{id_usuario}/activar")
+def activar_cuenta(id_usuario: str, peticion: Request):
+    return _accion_de_cuenta(claves_propias.cambiar_activa, peticion.state.usuario, id_usuario, True)
+
+
+@app.post("/api/cuentas/{id_usuario}/cerrar-sesiones")
+def cerrar_sesiones_de_cuenta(id_usuario: str, peticion: Request):
+    return _accion_de_cuenta(claves_propias.cerrar_sesiones, peticion.state.usuario, id_usuario)
+
+
+@app.delete("/api/cuentas/{id_usuario}/dispositivos/{id_dispositivo}")
+def quitar_dispositivo_de_cuenta(id_usuario: str, id_dispositivo: str, peticion: Request):
+    if not claves_propias.quitar_dispositivo(peticion.state.usuario, id_usuario, id_dispositivo):
+        return JSONResponse(status_code=404, content={"error": "Ese aparato no existe."})
+    return {"ok": True}
+
+
+def _organizacion_para_claves(organizacion_id: str):
+    nombre = cuentas.nombre_organizacion(organizacion_id)
+    if not nombre:
+        return None, JSONResponse(status_code=404, content={"error": "Esa organización no existe."})
+    return nombre, None
+
+
+@app.post("/api/cuentas/organizacion/{organizacion_id}/forzar-cambio")
+def forzar_cambio_a_organizacion(organizacion_id: str, peticion: Request):
+    nombre, error = _organizacion_para_claves(organizacion_id)
+    if error:
+        return error
+    # Antes de marcar: que entren en la lista quienes tienen permiso y aun no entraron.
+    claves_propias.sincronizar(forzar=True)
+    return {"ok": True, "marcadas": claves_propias.forzar_organizacion(peticion.state.usuario, organizacion_id, nombre)}
+
+
+@app.post("/api/cuentas/organizacion/{organizacion_id}/quitar-regla")
+def quitar_regla_a_organizacion(organizacion_id: str, peticion: Request):
+    nombre, error = _organizacion_para_claves(organizacion_id)
+    if error:
+        return error
+    return {"ok": True, "liberadas": claves_propias.quitar_regla_organizacion(
+        peticion.state.usuario, organizacion_id, nombre)}
+
 
 def _organizacion_o_404(organizacion_id: str):
     if not cuentas.nombre_organizacion(organizacion_id):

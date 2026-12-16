@@ -546,6 +546,45 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_tickets_usuario ON tickets_enviados (usuario_id, creado);
 
+    -- La clave propia de Jarvis de cada persona y lo que de ella maneja el superadmin
+    -- (claves_propias.py). clave_hash es scrypt: no se puede revertir y ninguna API lo
+    -- devuelve. sello: entra en la firma de la cookie; cambiarlo cierra sus sesiones.
+    CREATE TABLE IF NOT EXISTS cuentas_jarvis (
+        usuario_id TEXT PRIMARY KEY,
+        nombre TEXT,
+        email TEXT,
+        organizacion_id TEXT,
+        rol TEXT,
+        primer_acceso TEXT,
+        ultimo_acceso TEXT,
+        clave_hash TEXT,
+        clave_cambiada TEXT,
+        debe_cambiar INTEGER NOT NULL DEFAULT 0,
+        desactivada INTEGER NOT NULL DEFAULT 0,
+        sello TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cuentas_jarvis_email ON cuentas_jarvis (email);
+
+    -- Organizaciones a las que un superadmin les exigio clave propia: quien entra por
+    -- primera vez despues tambien la tiene que crear.
+    CREATE TABLE IF NOT EXISTS claves_organizacion (
+        organizacion_id TEXT PRIMARY KEY,
+        desde TEXT NOT NULL,
+        por TEXT NOT NULL
+    );
+
+    -- Quien hizo que en la pestana Cuentas (y cuando cada persona creo su clave).
+    CREATE TABLE IF NOT EXISTS auditoria_cuentas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cuando TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        actor_nombre TEXT,
+        accion TEXT NOT NULL,
+        objetivo_id TEXT,
+        objetivo_nombre TEXT,
+        detalle TEXT
+    );
     -- La version de la app de Android de cada persona (movil_version.py): la que dijo la
     -- ultima vez (0 = un APK de antes de la v14, que no la sabe decir).
     CREATE TABLE IF NOT EXISTS movil_versiones (

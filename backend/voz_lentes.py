@@ -36,7 +36,7 @@ from urllib.parse import urlsplit
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import acceso, cerebro, consumo, continuidad, dispositivos, herramientas, memoria, supabase_sesion, voz_registro
+from . import acceso, cerebro, claves_propias, consumo, continuidad, dispositivos, herramientas, memoria, supabase_sesion, voz_registro
 
 URL_REALTIME = "wss://api.openai.com/v1/realtime"
 
@@ -347,6 +347,8 @@ def quien_entra(ws: WebSocket):
         if not hallado:
             return None
         usuario, aparato = hallado
+        if claves_propias.bloqueo(usuario, "aparato"):
+            return None   # cuenta desactivada en la pestana Cuentas
         return usuario, aparato["tipo"]
     if not mismo_origen(ws):
         return None
@@ -357,7 +359,9 @@ def quien_entra(ws: WebSocket):
     if usuario is None:
         return None
     usuario = supabase_sesion.revalidar(usuario)
-    return (usuario, "lentes") if usuario else None
+    if usuario is None or claves_propias.bloqueo(usuario, "navegador"):
+        return None
+    return usuario, "lentes"
 
 
 # --- La sesion ---

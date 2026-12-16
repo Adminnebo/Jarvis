@@ -48,7 +48,7 @@ const ICONO_AJUSTES = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-
 
 const estado = {
   vista: null, marcos: new Map(), contextos: new Map(), ultimaApp: null, chatPedido: null,
-  contextoQuitado: false, rol: "usuario", esAdminOrg: false, nombre: "Jarvis",
+  contextoQuitado: false, rol: "usuario", esAdminOrg: false, esSuperadmin: false, nombre: "Jarvis",
 };
 
 // ---------------------------------------------------------------- barra y vistas
@@ -320,6 +320,7 @@ const ICONOS_AJUSTES = {
   consumo: '<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>',
   fuentes: '<path d="M12 3C7.58 3 4 4.79 4 7v10c0 2.21 3.59 4 8 4s8-1.79 8-4V7c0-2.21-3.58-4-8-4zm0 2c3.87 0 6 1.5 6 2s-2.13 2-6 2-6-1.5-6-2 2.13-2 6-2zm6 12c0 .5-2.13 2-6 2s-6-1.5-6-2v-2.23c1.61.78 3.72 1.23 6 1.23s4.39-.45 6-1.23V17zm0-4.55c-1.3.95-3.58 1.55-6 1.55s-4.7-.6-6-1.55V9.64c1.47.83 3.61 1.36 6 1.36s4.53-.53 6-1.36v2.81z"/>',
   organizacion: '<path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/>',
+  cuentas: '<path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 6a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 13.2c-2.2-.7-4.05-2.25-5.1-4.2.03-1.7 3.4-2.6 5.1-2.6s5.07.9 5.1 2.6c-1.05 1.95-2.9 3.5-5.1 4.2z"/>',
   asistente: '<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>',
   dispositivos: '<path d="M20 12c0-2.54-1.19-4.81-3.04-6.27L16 0H8l-.95 5.73C5.19 7.19 4 9.45 4 12s1.19 4.81 3.05 6.27L8 24h8l.96-5.73C18.81 16.81 20 14.54 20 12zM6 12c0-3.31 2.69-6 6-6s6 2.69 6 6-2.69 6-6 6-6-2.69-6-6z"/>',
   memoria: '<path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"/>',
@@ -341,8 +342,11 @@ function cuadritosDeAjustes() {
   if (!enElApk() && push.disponible()) {   // Web Push (push.js); en el APK van las nativas, en Integraciones
     items.push(item("notificaciones", "Notificaciones", { abrir: () => { cerrarMenus(); elegir(push.bloque(), { si: "Cerrar" }); } }));
   }
+  // Cuentas: solo los superadmins de JARVIS_SUPERADMINS (el servidor igual da 403 a los demas).
+  if (admin || estado.esSuperadmin) items.push("Administración");
+  if (estado.esSuperadmin) items.push(item("cuentas", "Cuentas"));
   if (admin) {
-    items.push("Administración", item("consumo", "Consumo"), item("fuentes", "Fuentes"));
+    items.push(item("consumo", "Consumo"), item("fuentes", "Fuentes"));
     if (estado.esAdminOrg) items.push(item("organizacion", "Organización"));
     items.push(item("asistente", "Asistente"), item("memoria", "Memoria"), item("reiniciar", "Reiniciar conversación", { peligro: true }));
   }
@@ -608,7 +612,8 @@ async function arrancar() {
   push.ofrecer();
   try {
     const datos = await (await fetch("/api/estado")).json();
-    Object.assign(estado, { rol: datos.rol, esAdminOrg: Boolean(datos.es_admin_org), nombre: datos.nombre || "Jarvis" });
+    Object.assign(estado, { rol: datos.rol, esAdminOrg: Boolean(datos.es_admin_org),
+                            esSuperadmin: Boolean(datos.es_superadmin), nombre: datos.nombre || "Jarvis" });
     $("rapido-nombre").textContent = estado.nombre;
     document.querySelector('.riel-boton[data-vista="jarvis"] .riel-texto').textContent = estado.nombre;
     if (estado.vista === "jarvis") document.title = estado.nombre;

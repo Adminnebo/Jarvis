@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import acceso, salas
+from . import acceso, claves_propias, salas
 from . import reuniones_datos as rd
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -23,7 +23,11 @@ def _con_sesion(peticion: Request):
     """Quien entra a una ruta libre, si trae sesión de Jarvis (si no, None)."""
     if not acceso.protegido():
         return acceso.por_defecto()
-    return acceso.usuario_de_token(peticion.cookies.get(acceso.COOKIE))
+    usuario = acceso.usuario_de_token(peticion.cookies.get(acceso.COOKIE))
+    # Quien debe crear su clave propia (o quedo desactivado) entra como invitado, sin cuenta.
+    if usuario is not None and claves_propias.bloqueo(usuario, "navegador"):
+        return None
+    return usuario
 
 
 # --- quien organiza (con sesión) ----------------------------------------------
