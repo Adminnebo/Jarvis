@@ -653,14 +653,28 @@ def posponer(usuario_id: str, id_rec: str, minutos=None, cuando: str = "") -> di
     return {**rec, "resumen": f"Pospuesto: te lo recuerdo {legible(nueva, ahora)}. [id {rec['id']}]"}
 
 
+def _quitar_aviso(usuario_id: str, rec: dict) -> None:
+    """Lo resuelto deja de estar en la campanita y en la barra del telefono."""
+    if rec.get("entrega_id"):
+        try:
+            from . import entrega
+            entrega.marcar_visto(usuario_id, rec["entrega_id"])
+        except Exception as error:  # noqa: BLE001 - el recordatorio ya quedo resuelto
+            print(f"  recordatorios: no se marco visto el aviso ({type(error).__name__})")
+
+
 def listo(usuario_id: str, id_rec: str) -> dict:
     _exigir(usuario_id, id_rec)
-    return _actualizar(usuario_id, id_rec, estado="listo")
+    rec = _actualizar(usuario_id, id_rec, estado="listo")
+    _quitar_aviso(usuario_id, rec)
+    return rec
 
 
 def cancelar(usuario_id: str, id_rec: str) -> dict:
     _exigir(usuario_id, id_rec)
-    return _actualizar(usuario_id, id_rec, estado="cancelado")
+    rec = _actualizar(usuario_id, id_rec, estado="cancelado")
+    _quitar_aviso(usuario_id, rec)
+    return rec
 
 
 def borrar(usuario_id: str, id_rec: str) -> bool:

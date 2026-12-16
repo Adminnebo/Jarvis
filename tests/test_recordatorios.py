@@ -118,6 +118,16 @@ def test_listo_y_cancelado_no_se_entregan():
     assert _entregas("u1") == []
 
 
+def test_listo_o_cancelar_quita_el_aviso_de_la_campanita_y_el_telefono():
+    a = recordatorios.crear("u1", "A", "en 5 minutos")
+    b = recordatorios.crear("u1", "B", "en 5 minutos")
+    assert recordatorios.revisar_pendientes("u1", _ahora() + timedelta(minutes=6)) == 2
+    assert [e["visto"] for e in _entregas("u1")] == [0, 0]
+    recordatorios.listo("u1", a["id"])
+    recordatorios.cancelar("u1", b["id"])
+    assert [e["visto"] for e in _entregas("u1")] == [1, 1]
+
+
 def test_los_manuales_van_primero_y_los_automaticos_tienen_tope():
     recordatorios.guardar_ajustes("u1", {"max_auto_dia": 1})
     hoy = datetime.now(recordatorios.zona_de("u1"))
