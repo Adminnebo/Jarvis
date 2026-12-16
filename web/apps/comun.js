@@ -2,6 +2,7 @@
    - solas (fuera de la estructura) redirigen a ella, a su pestaña;
    - dentro, esconden su barra propia (la de la estructura ya esta);
    - cuentan que tienen abierto (contexto para Jarvis), y atienden "refrescar" y "abrir";
+   - avisan cuando cambian sus contadores ("contadores"), para el globo de su pestaña;
    - Ctrl+J abre Jarvis aunque el foco este dentro de la app. */
 
 export const EMBEBIDO = window.self !== window.top;
@@ -9,7 +10,7 @@ export const EMBEBIDO = window.self !== window.top;
 export function enEstructura(app, { refrescar = () => {}, abrir = () => {} } = {}) {
   if (!EMBEBIDO) {
     location.replace(`/#${app}`);
-    return { contexto: () => {} };
+    return { contexto: () => {}, contadores: () => {} };
   }
   document.body.classList.add("embebido");
   window.addEventListener("message", (e) => {
@@ -27,6 +28,10 @@ export function enEstructura(app, { refrescar = () => {}, abrir = () => {} } = {
     /** Lo que la persona tiene abierto: `texto` para Jarvis (con ids), `corto` para el chip. Null = nada. */
     contexto(texto, corto) {
       parent.postMessage({ tipo: "contexto", texto: texto || "", corto: corto || "" }, location.origin);
+    },
+    /** Algo cambio sus contadores (p. ej. se leyo un correo): que la estructura los pida ya. */
+    contadores() {
+      parent.postMessage({ tipo: "contadores" }, location.origin);
     },
   };
 }

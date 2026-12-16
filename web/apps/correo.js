@@ -1,6 +1,8 @@
 /* Bandeja de correo dentro de Jarvis (/apps/correo): Gmail u Outlook, la misma pantalla.
    Todo pasa por /api/apps/correo (Jarvis habla con Gmail o con Outlook con el token de la
    persona); con Outlook cada pedido lleva ?buzon=outlook. Lo nuevo se pide cada 25 s.
+   Leído / no leído: lo guarda Jarvis por persona (backend/correos_leidos.py); abrir un
+   correo lo marca leído, y funciona aunque la conexión no tenga permiso de ordenar.
    Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md. */
 
 import { enEstructura } from "./comun.js";
@@ -76,6 +78,7 @@ const estado = {
   etiquetas: [], carpeta: "INBOX", categoria: "primary", busqueda: "",
   hilos: [], paginas: [""], indice: 0, siguiente: null,
   elegidos: new Set(), abierto: null, deshacer: null,
+  soloNoLeidos: false, marcas: "", noLeidos: {},   // filtro «No leídos», version de las marcas, contadores
 };
 
 // ---------------------------------------------------------------- utilidades
@@ -126,7 +129,7 @@ function pintarFranja() {
     enlace.textContent = esZernio() ? "Conectar con Microsoft" : "Agregar permisos";
     enlace.hidden = !estado.microsoft;
   } else {
-    $("franja-texto").textContent = "Reconecta tu Gmail para archivar, eliminar y marcar correos.";
+    $("franja-texto").textContent = "Reconecta tu Gmail para archivar, eliminar y mover correos.";
     enlace.href = "/integraciones/gmail/conectar";
     enlace.textContent = "Reconectar";
     enlace.hidden = false;
@@ -166,7 +169,9 @@ function pintarMenu() {
   $("carpetas").innerHTML = "";
   for (const c of carpetasFijas()) {
     const dato = noLeidos[c.id];
-    const cuenta = c.id === "DRAFT" ? dato?.total : ["INBOX", "SPAM"].includes(c.id) ? dato?.no_leidos : 0;
+    const propio = estado.noLeidos[estado.buzon];   // el de Jarvis (con lo marcado aqui)
+    const cuenta = c.id === "DRAFT" ? dato?.total : c.id === "INBOX" && propio != null ? propio
+      : ["INBOX", "SPAM"].includes(c.id) ? dato?.no_leidos : 0;
     $("carpetas").appendChild(itemMenu(c.id, c.nombre, `<svg viewBox="0 0 24 24">${c.icono}</svg>`, cuenta));
   }
   const propias = estado.etiquetas.filter((e) => e.propia).sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -193,7 +198,9 @@ function pintarBuzones() {
     boton.setAttribute("aria-selected", String(b.id === estado.buzon));
     boton.className = b.id === estado.buzon ? "activa" : "";
     boton.title = b.cuenta || b.nombre;
-    boton.textContent = b.nombre;
+    const n = estado.noLeidos[b.id];
+    boton.innerHTML = `${esc(b.nombre)}<span class="n">${n ? (n > 99 ? "99+" : n) : ""}</span>`;
+    if (n) boton.setAttribute("aria-label", `${b.nombre}, ${n} sin leer`);
     boton.addEventListener("click", () => { document.body.classList.remove("menu-abierto"); cambiarBuzon(b.id); });
     caja.appendChild(boton);
   }
@@ -210,11 +217,24 @@ function itemMenu(id, nombre, icono, cuenta) {
 }
 
 async function cargarEtiquetas() {
+  cargarNoLeidos();
   try {
     const { etiquetas } = await pedir("/etiquetas");
     estado.etiquetas = etiquetas;
     pintarMenu();
   } catch { /* el menu queda como estaba */ }
+}
+
+/** Cuantas conversaciones sin leer hay en Recibidos de cada buzon, con lo marcado en Jarvis.
+    Tambien le avisa a la estructura, para que el globo de la pestaña Correo cambie ya. */
+async function cargarNoLeidos() {
+  try {
+    const r = await fetch(`${API}/no-leidos`);
+    if (!r.ok) return;
+    estado.noLeidos = (await r.json()).buzones || {};
+    pintarMenu();
+    estructura.contadores?.();
+  } catch { /* sin red: en la proxima vuelta */ }
 }
 
 function irA(carpeta) {
@@ -227,6 +247,40 @@ function irA(carpeta) {
   cargarLista(true);
   pintarMenu();
 }
+
+// ---------------------------------------------------------------- no leidos
+
+function pintarFiltro() {
+  document.querySelectorAll('[data-filtro="no-leidos"]').forEach((b) => b.setAttribute("aria-pressed", String(estado.soloNoLeidos)));
+}
+document.querySelectorAll('[data-filtro="no-leidos"]').forEach((b) => b.addEventListener("click", () => {
+  estado.soloNoLeidos = !estado.soloNoLeidos;
+  pintarFiltro();
+  cerrarHilo(false);
+  cargarLista(true);
+}));
+
+async function leerTodo() {
+  const visibles = estado.hilos.filter((h) => h.no_leido).map((h) => h.id);
+  const antes = estado.hilos.map((h) => ({ ...h }));
+  estado.hilos.forEach((h) => { h.no_leido = false; });   // en pantalla, ya
+  pintarLista();
+  try {
+    const r = await pedir("/leer-todo", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ etiqueta: estado.busqueda ? "" : estado.carpeta, q: consulta(), visibles }) });
+    cargarEtiquetas();
+    if (estado.soloNoLeidos) cargarLista(false, true);
+    const hilos = r.hilos || [];
+    if (!r.cuantos) { avisar("No había nada sin leer aquí."); return; }
+    avisar(r.cuantos === 1 ? "1 conversación marcada como leída." : `${r.cuantos.toLocaleString("es")} conversaciones marcadas como leídas.`,
+      hilos.length && hilos.length === r.cuantos ? () => hacer("no_leido", hilos, null, "", true) : null);
+  } catch (error) {
+    estado.hilos = antes;
+    pintarLista();
+    avisar(`No se pudo: ${error.message}`);
+  }
+}
+document.querySelectorAll("[data-leer-todo]").forEach((b) => b.addEventListener("click", leerTodo));
 
 // ---------------------------------------------------------------- lista
 
@@ -245,8 +299,9 @@ async function cargarLista(desdeElPrincipio = false, silencioso = false) {
   $("pestanas").hidden = Boolean(estado.carpeta !== "INBOX" || estado.busqueda || esOutlook());
   $("titulo-movil").textContent = estado.busqueda ? `Resultados de «${estado.busqueda}»` : nombreCarpeta(estado.carpeta);
   if (!silencioso) { $("filas").innerHTML = '<li class="cargando">Cargando…</li>'; $("vacio").hidden = true; }
+  const filtro = estado.soloNoLeidos ? "&no_leidos=1" : "";
   try {
-    const datos = await pedir(`/hilos?etiqueta=${encodeURIComponent(etiqueta)}&q=${encodeURIComponent(consulta())}&pagina=${encodeURIComponent(pagina)}`);
+    const datos = await pedir(`/hilos?etiqueta=${encodeURIComponent(etiqueta)}&q=${encodeURIComponent(consulta())}&pagina=${encodeURIComponent(pagina)}${filtro}`);
     estado.hilos = datos.hilos;
     estado.siguiente = datos.siguiente;
     pintarLista();
@@ -260,7 +315,9 @@ function pintarLista() {
   filas.innerHTML = "";
   $("vacio").hidden = estado.hilos.length > 0;
   if (!estado.hilos.length) {
-    $("vacio").textContent = estado.busqueda ? "No hay mensajes que coincidan con tu búsqueda." : `No hay conversaciones en ${nombreCarpeta(estado.carpeta)}.`;
+    $("vacio").textContent = estado.soloNoLeidos
+      ? (estado.busqueda ? "No hay mensajes sin leer que coincidan con tu búsqueda." : `No tienes nada sin leer en ${nombreCarpeta(estado.carpeta)}.`)
+      : estado.busqueda ? "No hay mensajes que coincidan con tu búsqueda." : `No hay conversaciones en ${nombreCarpeta(estado.carpeta)}.`;
   }
   for (const h of estado.hilos) filas.appendChild(filaDe(h));
   const desde = estado.indice * 50 + 1;
@@ -289,8 +346,10 @@ function filaDe(h) {
   const li = document.createElement("li");
   li.className = "fila" + (h.no_leido ? "" : " leida") + (estado.elegidos.has(h.id) ? " elegida" : "");
   li.dataset.id = h.id;
+  if (h.no_leido) li.setAttribute("aria-label", `Sin leer: ${h.remitentes?.[0] || ""}, ${h.asunto}`);
   const estrella = `<button type="button" class="estrella${h.destacado ? " si" : ""}" aria-label="${h.destacado ? "Quitar estrella" : "Destacar"}">${svg(h.destacado ? "estrella_llena" : "estrella")}</button>`;
   li.innerHTML = `
+    <span class="punto-nl" title="Sin leer"></span>
     <label class="casilla" aria-label="Seleccionar"><input type="checkbox"${estado.elegidos.has(h.id) ? " checked" : ""}></label>
     ${estrella}
     ${avatar(h.remitentes[0] || h.para?.[0] || "?")}
@@ -320,7 +379,7 @@ function filaDe(h) {
     abrirHilo(h);
   });
   li.querySelector(".casilla input")?.addEventListener("change", (e) => elegir(h.id, e.target.checked));
-  if (!puedeOrdenar()) li.querySelectorAll(".estrella, [data-accion]").forEach((b) => bloquear(b));
+  if (!puedeOrdenar()) li.querySelectorAll(".estrella, [data-accion]").forEach((b) => { if (!SIEMPRE.has(b.dataset.accion)) bloquear(b); });
   let presion = null;   // mantener presionado en celular = elegir
   li.addEventListener("touchstart", () => { presion = setTimeout(() => { presion = null; elegir(h.id, true); }, 500); }, { passive: true });
   ["touchend", "touchmove"].forEach((ev) => li.addEventListener(ev, () => clearTimeout(presion), { passive: true }));
@@ -364,6 +423,9 @@ function accionesPara(ids) {
   return lista;
 }
 
+// Leido / no leido se guarda en Jarvis: funciona aunque la conexion no tenga permiso de ordenar.
+const SIEMPRE = new Set(["leido", "no_leido"]);
+
 function botonesDeAccion(contenedor, ids, alHacer) {
   contenedor.innerHTML = "";
   for (const accion of accionesPara(ids)) {
@@ -374,7 +436,7 @@ function botonesDeAccion(contenedor, ids, alHacer) {
     b.innerHTML = accion === "a_recibidos" ? `<svg viewBox="0 0 24 24">${deGmail("INBOX").icono}</svg>`
       : svg(accion === "no_spam" ? "restaurar" : accion);
     b.addEventListener("click", () => (accion === "mover" ? elegirEtiqueta(ids, alHacer) : hacer(accion, ids, alHacer)));
-    if (!puedeOrdenar()) bloquear(b);
+    if (!puedeOrdenar() && !SIEMPRE.has(accion)) bloquear(b);
     contenedor.appendChild(b);
   }
 }
@@ -427,6 +489,7 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
   }
   cargarEtiquetas();
   if (esDeshacer) { cargarLista(false, true); return; }
+  if (estado.soloNoLeidos && accion === "leido") cargarLista(false, true);
   const uno = ids.length === 1;
   const hecho = (singular) => (uno ? singular : singular.replace(/^(\w+)a\b/, "$1as"));
   const textos = { archivar: "archivada", eliminar: "movida a la papelera", spam: "marcada como spam", no_spam: "movida a Recibidos",
@@ -483,8 +546,9 @@ async function abrirHilo(resumen) {
   document.body.classList.add("leyendo");
   if (esCelular()) history.pushState({ hilo: resumen.id }, "");
   $("hilo").innerHTML = `<div class="hilo-asunto"><h2>${esc(resumen.asunto)}</h2></div><div class="cargando">Cargando…</div>`;
-  botonesDeAccion($("acciones-hilo"), [resumen.id], (accion) => { if (accion !== "leido" && accion !== "no_leido") cerrarHilo(); });
-  if (resumen.no_leido) { resumen.no_leido = false; }
+  if (resumen.no_leido) { resumen.no_leido = false; }   // abrirlo lo marca leido (lo guarda el servidor)
+  // «Marcar como no leído» desde el correo abierto vuelve a la lista, como en Gmail
+  botonesDeAccion($("acciones-hilo"), [resumen.id], (accion) => { if (accion !== "leido") cerrarHilo(); });
   try {
     const datos = await pedir(`/hilos/${encodeURIComponent(resumen.id)}`);
     if (estado.abierto !== resumen.id) return;
@@ -945,8 +1009,9 @@ document.addEventListener("keydown", (e) => {
 async function revisarCambios() {
   if (!estado.historyId || document.visibilityState !== "visible") return;
   try {
-    const { historyId, hay } = await pedir(`/cambios?desde=${encodeURIComponent(estado.historyId)}`);
+    const { historyId, hay, marcas } = await pedir(`/cambios?desde=${encodeURIComponent(estado.historyId)}&marcas=${encodeURIComponent(estado.marcas)}`);
     estado.historyId = historyId;
+    if (marcas) estado.marcas = marcas;
     if (!hay) return;
     cargarEtiquetas();
     if (!estado.abierto && estado.indice === 0 && !estado.elegidos.size) cargarLista(false, true);
@@ -977,7 +1042,9 @@ async function entrar(buzon) {
   if (!datos.conectado) { mostrarConectar(datos); return false; }
   $("conectar").hidden = true;
   Object.assign(estado, { cuenta: datos.cuenta, modificar: Boolean(datos.modificar), historyId: datos.historyId,
-    etiquetas: [], carpeta: "INBOX", categoria: "primary", busqueda: "", hilos: [], elegidos: new Set() });
+    marcas: datos.marcas || "", etiquetas: [], carpeta: "INBOX", categoria: "primary", busqueda: "", hilos: [],
+    elegidos: new Set(), soloNoLeidos: false });
+  pintarFiltro();
   $("buscar").value = "";
   $("buscar-limpiar").hidden = true;
   $("buscar").placeholder = esOutlook() ? "Buscar en Outlook" : "Buscar correo";

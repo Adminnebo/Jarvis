@@ -195,6 +195,9 @@ window.addEventListener("message", (e) => {
     pintarChip();
   } else if (e.data.tipo === "herramientas-usadas") {
     refrescarApps();
+  } else if (e.data.tipo === "contadores") {   // p. ej. se leyo un correo: el globo cambia ya
+    clearTimeout(estado.relojContadores);
+    estado.relojContadores = setTimeout(cargarResumen, 300);
   } else if (e.data.tipo === "ir") {
     ir(String(e.data.vista));
     // Con id (p. ej. la campanita abre una reunión): si la vista ya estaba cargada le

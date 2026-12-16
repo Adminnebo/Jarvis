@@ -212,6 +212,23 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, ref)
     );
 
+    -- Leido / no leido de cada correo, por persona, dentro de Jarvis (correos_leidos.py).
+    -- Solo lo que la persona marco (o abrio) en Jarvis; lo demas sale del proveedor.
+    -- `mensaje` es el id del correo; en Outlook por Zernio (sin ids de correo en la
+    -- lista) es el del hilo. `marcado` en milisegundos. Se borra lo de mas de 120 dias.
+    CREATE TABLE IF NOT EXISTS correos_leidos (
+        usuario_id TEXT NOT NULL,
+        buzon TEXT NOT NULL,
+        mensaje TEXT NOT NULL,
+        hilo TEXT NOT NULL,
+        leido INTEGER NOT NULL,
+        marcado INTEGER NOT NULL,
+        PRIMARY KEY (usuario_id, buzon, mensaje)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_correos_leidos_hilo ON correos_leidos (usuario_id, buzon, hilo);
+    CREATE INDEX IF NOT EXISTS idx_correos_leidos_marcado ON correos_leidos (marcado);
+
     -- WhatsApp por Zernio (ver whatsapp_chats.py). El perfil de Zernio de cada
     -- persona (uno por numero, lo exige Zernio) y la cuenta conectada en el.
     CREATE TABLE IF NOT EXISTS zernio_cuentas (

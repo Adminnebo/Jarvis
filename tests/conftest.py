@@ -30,4 +30,7 @@ def entorno_limpio(tmp_path, monkeypatch):
     claves_propias.olvidar_cache()
     claves_propias.limpiar_intentos()
     claves_propias.olvidar_sincronizacion()
+    # Los contadores de correos sin leer guardados unos segundos (correos_sin_leer.py).
+    from backend import correos_sin_leer
+    correos_sin_leer._contadores.clear()
     return tmp_path

@@ -434,6 +434,27 @@ def hilos(token: str, etiqueta: str, consulta: str, pagina: str | None, cuantos:
     return [h["id"] for h in datos.get("threads", [])], datos.get("nextPageToken")
 
 
+def mensajes_ids(token: str, etiquetas: list[str], consulta: str = "", tope: int = 500) -> list[tuple[str, str]]:
+    """(id, hilo) de los correos con todas esas etiquetas y esa busqueda, los mas nuevos
+    primero. Solo ids: es un pedido barato (lo usan los no leidos de Jarvis)."""
+    salida: list[tuple[str, str]] = []
+    pagina = None
+    while len(salida) < tope:
+        parametros: dict = {"maxResults": min(500, tope - len(salida))}
+        if etiquetas:
+            parametros["labelIds"] = list(etiquetas)
+        if consulta:
+            parametros["q"] = consulta
+        if pagina:
+            parametros["pageToken"] = pagina
+        datos = _api("GET", "/messages", token, params=parametros)
+        salida += [(m["id"], m.get("threadId") or m["id"]) for m in datos.get("messages", [])]
+        pagina = datos.get("nextPageToken")
+        if not pagina:
+            break
+    return salida
+
+
 def hilo_completo(token: str, identificador: str, solo_cabeceras: bool = False) -> dict:
     if solo_cabeceras:
         return _api("GET", f"/threads/{identificador}", token, params={
