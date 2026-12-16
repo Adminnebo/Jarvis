@@ -46,6 +46,6 @@ export function alTocarUnAviso(abrirChat) {
   if (!avisos || window.top !== window) return;
   avisos.addListener("abrir", ({ aviso, jid }) => {
     if (aviso) fetch(`/api/avisos/${encodeURIComponent(aviso)}/visto`, { method: "POST" }).catch(() => {});
-    abrirChat(jid || null);
+    abrirChat(jid || null, aviso || null);   // aviso «jv…»: lo de Jarvis (entrega.py), no un chat
   });
 }

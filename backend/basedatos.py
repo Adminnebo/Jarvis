@@ -472,6 +472,7 @@ _ESQUEMA = """
 
     -- «Al día» (al_dia.py): cuando y con que arma cada persona su resumen, y los resumenes
     -- hechos. ref = fecha local + hora del turno (2026-12-16T08:00): un turno, un resumen.
+    -- estado 'armando' reserva el turno (dos vueltas a la vez no lo arman dos veces).
     CREATE TABLE IF NOT EXISTS al_dia_ajustes (
         usuario_id TEXT PRIMARY KEY,
         activo INTEGER NOT NULL DEFAULT 1,
@@ -487,6 +488,7 @@ _ESQUEMA = """
         usuario_id TEXT NOT NULL,
         ref TEXT NOT NULL,
         origen TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'listo',
         creado TEXT NOT NULL,
         titulo TEXT NOT NULL,
         texto TEXT NOT NULL,
