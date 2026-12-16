@@ -14,14 +14,12 @@ Ver docs/superpowers/specs/2026-11-18-integraciones-outlook-calendario-design.md
 """
 
 import hashlib
-import html
 import os
-import re
 import threading
 import time
 from datetime import datetime, timezone
 
-from . import avisos, integraciones, microsoft, zernio
+from . import avisos, gmail, integraciones, microsoft, zernio
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/outlook/callback"
 BARRIDO = 1800         # respaldo del webhook, por persona (Zernio)
@@ -199,7 +197,7 @@ def _g_buscar(usuario_id: str, consulta: str, cuantos: int) -> list[dict]:
             continue
         vistos.add(ident)
         salida.append({"id": ident, "fecha": _fecha(m.get("receivedDateTime")), "de": _g_persona(m.get("from")),
-                       "asunto": m.get("subject") or "", "fragmento": (m.get("bodyPreview") or "").strip()})
+                       "asunto": m.get("subject") or "", "fragmento": gmail.vista_previa(m.get("bodyPreview"))})
     return salida
 
 
@@ -262,8 +260,7 @@ def _texto(m: dict) -> str:
         return limpio.strip()
     if m.get("text"):
         return m["text"].strip()
-    sin_etiquetas = re.sub(r"<[^>]+>", " ", m.get("html") or "")
-    return re.sub(r"\s+", " ", html.unescape(sin_etiquetas)).strip()
+    return " ".join(gmail._sin_html(m.get("html") or "").split())
 
 
 def _de_otro(m: dict, propia: str) -> bool:
@@ -285,7 +282,7 @@ def buscar(usuario_id: str, consulta: str, cuantos: int) -> list[dict]:
         salida.append({"id": f"o:{h.get('id')}",
                        "fecha": _fecha(h.get("latestMessageReceivedAt") or h.get("earliestMessageAt")),
                        "de": _persona(otros[0]) if otros else propia,
-                       "asunto": h.get("subject") or "", "fragmento": h.get("snippet") or ""})
+                       "asunto": h.get("subject") or "", "fragmento": gmail.vista_previa(h.get("snippet"))})
     return salida
 
 

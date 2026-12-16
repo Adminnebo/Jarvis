@@ -121,7 +121,7 @@ function mostrarFranja() { $("franja").hidden = false; document.body.classList.a
 function pintarFranja() {
   const enlace = $("franja-enlace");
   if (esOutlook()) {
-    $("franja-texto").textContent = estado.motivo || "Conecta Outlook de nuevo con Microsoft para ordenar tu bandeja.";
+    $("franja-texto").textContent = estado.motivo || "No disponible con esta conexión de Outlook.";
     enlace.href = "/integraciones/outlook/conectar";
     enlace.textContent = esZernio() ? "Conectar con Microsoft" : "Agregar permisos";
     enlace.hidden = !estado.microsoft;
@@ -135,7 +135,7 @@ function pintarFranja() {
 /** Lo que no se puede con esta conexion de Outlook queda gris, con el porque al pasar el mouse. */
 function bloquear(boton, motivo = estado.motivo) {
   boton.disabled = true;
-  boton.title = motivo || "Conecta Outlook de nuevo con Microsoft para ordenar tu bandeja.";
+  boton.title = motivo || "No disponible con esta conexión de Outlook.";
 }
 const puedeOrdenar = () => !esOutlook() || estado.modificar;
 
@@ -295,7 +295,7 @@ function filaDe(h) {
     ${estrella}
     ${avatar(h.remitentes[0] || h.para?.[0] || "?")}
     <span class="quien">${quienes(h)}</span>
-    <span class="centro"><span class="asunto">${esc(h.asunto)}</span> - ${esc(h.fragmento)}</span>
+    <span class="centro"><span class="asunto">${esc(h.asunto)}</span>${h.fragmento ? ` - ${esc(h.fragmento)}` : ""}</span>
     ${h.adjuntos ? `<span class="clip">${svg("clip")}</span>` : ""}
     <span class="fecha">${esc(fechaCorta(h.fecha))}</span>
     <span class="rapidas">${rapidas(h).map((a) =>
@@ -987,7 +987,9 @@ async function entrar(buzon) {
   pintarFranja();
   $("franja").hidden = true;
   document.body.classList.remove("con-franja");
-  if (!datos.modificar) mostrarFranja();
+  // La franja pide reconectar: solo si hay a donde (en Outlook por Zernio sin la app de Microsoft,
+  // no; lo que no se puede queda gris con el porque al pasar el mouse).
+  if (!datos.modificar && datos.reconectar !== false) mostrarFranja();
   document.body.dataset.buzon = estado.buzon;
   pintarMenu();
   await Promise.all([cargarEtiquetas(), cargarLista(true)]);

@@ -53,7 +53,7 @@ def resumen_de_hilo(hilo: dict, propio: str) -> dict:
         "asunto": primero.get("subject") or "(sin asunto)",
         "remitentes": remitentes,
         "para": [c for _, c in getaddresses([ultimo.get("to", "")]) if c],
-        "fragmento": html.unescape(ultimo_m.get("snippet", "")),
+        "fragmento": gmail.vista_previa(ultimo_m.get("snippet", "")),
         "fecha": int(ultimo_m.get("internalDate") or 0),
         "no_leido": any("UNREAD" in (m.get("labelIds") or []) for m in mensajes),
         "destacado": "STARRED" in etiquetas,
@@ -85,6 +85,16 @@ def hilos_para_lista(token: str, ids: list[str], propio: str) -> list[dict]:
 _ENLACE = re.compile(r"(https?://[^\s<>\"']+)")
 
 
+# Un comentario mal escrito ("<-- ... -->", sin el "!") el navegador lo muestra como texto.
+_COMENTARIO_MAL_ESCRITO = re.compile(r"(?s)<--.{0,2000}?-->")
+
+
+def limpiar_html(contenido: str) -> str:
+    """El HTML de un correo para la vista: sin <script> ni comentarios mal escritos."""
+    contenido = re.sub(r"(?is)<script\b.*?</script\s*>", "", contenido or "")
+    return _COMENTARIO_MAL_ESCRITO.sub("", contenido)
+
+
 def _texto_a_html(texto: str) -> str:
     seguro = html.escape(texto)
     seguro = _ENLACE.sub(r'<a href="\1">\1</a>', seguro)
@@ -101,7 +111,8 @@ def mensaje_para_ver(token: str, mensaje: dict) -> dict:
     """Un mensaje del hilo listo para la vista: cabeceras, HTML y adjuntos.
 
     El HTML se muestra en un iframe aislado (sin scripts ni acceso a Jarvis); aqui
-    solo se quitan los <script> por las dudas y se resuelven las imagenes cid:."""
+    solo se quitan los <script> por las dudas (y los comentarios mal escritos, que se
+    verian como texto) y se resuelven las imagenes cid:."""
     carga = mensaje.get("payload") or {}
     cab = _cabeceras(carga)
     htmls, textos, incrustadas, adjuntos = [], [], {}, []
@@ -123,7 +134,7 @@ def mensaje_para_ver(token: str, mensaje: dict) -> dict:
                              "tamano": int(cuerpo.get("size") or 0)})
 
     cuerpo_html = "\n".join(htmls) if htmls else _texto_a_html("\n".join(textos))
-    cuerpo_html = re.sub(r"(?is)<script\b.*?</script\s*>", "", cuerpo_html)
+    cuerpo_html = limpiar_html(cuerpo_html)
     for cid, datos in incrustadas.items():
         cuerpo_html = cuerpo_html.replace(f"cid:{cid}", datos)
     nombre, correo = parseaddr(cab.get("from", ""))
@@ -134,7 +145,7 @@ def mensaje_para_ver(token: str, mensaje: dict) -> dict:
         "para": cab.get("to", ""), "cc": cab.get("cc", ""), "asunto": cab.get("subject", ""),
         "fecha": int(mensaje.get("internalDate") or 0), "fecha_texto": cab.get("date", ""),
         "message_id": cab.get("message-id", ""), "referencias": cab.get("references", ""),
-        "fragmento": html.unescape(mensaje.get("snippet", "")),
+        "fragmento": gmail.vista_previa(mensaje.get("snippet", "")),
         "no_leido": "UNREAD" in etiquetas, "etiquetas": etiquetas,
         "html": cuerpo_html,
         "imagenes_remotas": bool(re.search(r"""(?i)(src|background)\s*=\s*["']?\s*https?:""", cuerpo_html)),

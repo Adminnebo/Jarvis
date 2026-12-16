@@ -52,6 +52,8 @@ def test_leer_usa_el_texto_limpio(conectado):
 
 def test_texto_sale_del_html_si_no_hay_otro():
     assert outlook._texto({"html": "<p>Hola&nbsp;<b>Ana</b></p>"}) == "Hola Ana"
+    con_basura = "<head><style>.a{}</style></head><body><!-- x --><p>Hola</p><-- y --></body>"
+    assert outlook._texto({"html": con_basura}) == "Hola"
 
 
 def test_responder_va_al_ultimo_mensaje_ajeno(conectado):

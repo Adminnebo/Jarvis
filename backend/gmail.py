@@ -283,8 +283,37 @@ def mensaje(token: str, identificador: str) -> dict:
     return _api("GET", f"/messages/{identificador}", token, params={"format": "full"})
 
 
+# Lo que no se ve de un HTML: comentarios (tambien el mal escrito "<-- ... -->"), la
+# cabecera, estilos, scripts y el XML de Office. Sin cierre (un fragmento cortado) se
+# quita hasta el final; la cabecera, hasta el <body> si no la cerraron.
+_OCULTO = re.compile(
+    r"(?is)<!--.*?(?:-->|$)"
+    r"|<--.{0,2000}?-->"
+    r"|<head\b.*?(?:</head\s*>|(?=<body\b)|$)"
+    r"|<(style|script|title|xml|template)\b.*?(?:</\1\s*>|$)"
+    r"|<![^>]*>")
+# En un fragmento cortado, un "<--" sin cierre tambien es un comentario.
+_COMENTARIO_CORTADO = re.compile(r"(?s)<--.*$")
+_ETIQUETA = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^<>]*)?/?>")
+_ETIQUETA_CORTADA = re.compile(r"</?[A-Za-z][^<>]*$")
+_INVISIBLES = re.compile(r"[\u00ad\u034f\u200b-\u200f\u2060\ufeff]")
+
+
+def _quitar_oculto(texto: str) -> str:
+    return _OCULTO.sub(" ", texto or "")
+
+
+def vista_previa(texto: str) -> str:
+    """Una linea legible para la lista de correos, venga en texto o con restos de HTML
+    (comentarios, estilos, etiquetas): sin lo que no se ve y con los espacios juntos."""
+    texto = _COMENTARIO_CORTADO.sub(" ", _quitar_oculto(html.unescape(texto or "")))
+    texto = _ETIQUETA_CORTADA.sub(" ", _ETIQUETA.sub(" ", texto))
+    texto = _INVISIBLES.sub("", texto)
+    return " ".join(texto.split()).rstrip(" -|·")
+
+
 def _sin_html(texto: str) -> str:
-    texto = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", texto)
+    texto = _quitar_oculto(texto)
     texto = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>", "\n", texto)
     texto = html.unescape(re.sub(r"<[^>]+>", " ", texto))
     texto = re.sub(r"[ \t\r\f\v]+", " ", texto)
@@ -320,7 +349,7 @@ def resumen_de(m: dict) -> dict:
         "de": cabeceras.get("from", ""), "para": cabeceras.get("to", ""),
         "asunto": cabeceras.get("subject", ""), "fecha": cabeceras.get("date", ""),
         "message_id": cabeceras.get("message-id", ""), "referencias": cabeceras.get("references", ""),
-        "etiquetas": m.get("labelIds", []), "fragmento": html.unescape(m.get("snippet", "")),
+        "etiquetas": m.get("labelIds", []), "fragmento": vista_previa(m.get("snippet", "")),
         "texto": texto_plano(m.get("payload") or {}),
     }
 
