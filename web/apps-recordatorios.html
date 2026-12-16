@@ -71,10 +71,56 @@
         <label class="r-interruptor"><input type="checkbox" name="auto_tareas"><span>Tareas de Google que vencen hoy</span></label>
         <label class="r-interruptor"><input type="checkbox" name="auto_correos"><span>Correos importantes con un plazo («antes del viernes», «vence el 20»)</span></label>
         <div class="r-rejilla">
-          <label class="campo"><span>Hora de la mañana</span><input type="time" name="hora_manana"></label>
           <label class="campo"><span>Máximo de automáticos al día</span><input type="number" name="max_auto_dia" min="0" max="50"></label>
-          <label class="campo"><span>Posponer (min)</span><input type="number" name="posponer_min" min="1" max="1440"></label>
         </div>
+
+        <h2>Cuándo te aviso</h2>
+        <p class="r-nota">La hora de cada tipo de aviso. También se lo puedes pedir a Jarvis: «avísame las tareas a las 7».</p>
+        <div class="r-cuando">
+          <div class="r-cuando-fila">
+            <span>Tareas que vencen hoy</span>
+            <label class="r-cuando-campo">a las <input type="time" name="hora_tareas" aria-label="Hora de las tareas"></label>
+          </div>
+          <div class="r-cuando-fila">
+            <span>Correos con plazo</span>
+            <label class="r-cuando-campo">
+              <select name="correo_dias_antes" aria-label="Qué día avisar de un correo con plazo">
+                <option value="0">el mismo día</option>
+                <option value="1">1 día antes</option>
+                <option value="2">2 días antes</option>
+                <option value="3">3 días antes</option>
+                <option value="5">5 días antes</option>
+                <option value="7">una semana antes</option>
+              </select>
+              a las <input type="time" name="hora_correos" aria-label="Hora de los correos con plazo"></label>
+          </div>
+          <div class="r-cuando-fila">
+            <span>Lo que pides sin hora <small>(«recuérdame mañana…»)</small></span>
+            <label class="r-cuando-campo">a las <input type="time" name="hora_manana" aria-label="Hora de los recordatorios sin hora"></label>
+          </div>
+          <div class="r-cuando-fila">
+            <span>Reuniones (Meet, Teams…)</span>
+            <label class="r-cuando-campo">
+              <select name="aviso_reunion_min" aria-label="Minutos antes de una reunión">
+                <option value="5">5 min antes</option>
+                <option value="10">10 min antes</option>
+                <option value="15">15 min antes</option>
+                <option value="30">30 min antes</option>
+                <option value="45">45 min antes</option>
+                <option value="60">1 hora antes</option>
+                <option value="120">2 horas antes</option>
+              </select></label>
+          </div>
+          <div class="r-cuando-fila">
+            <span>Reuniones con un lugar</span>
+            <span class="r-cuando-campo r-nota-chica">cuando toque salir (viaje + margen de arriba)</span>
+          </div>
+          <div class="r-cuando-fila">
+            <span>«Posponer» avisa otra vez en</span>
+            <label class="r-cuando-campo"><input type="number" name="posponer_min" min="1" max="1440" aria-label="Minutos de posponer"> min</label>
+          </div>
+        </div>
+        <p class="r-nota">El resumen diario tiene su propia hora en la pestaña Al día.</p>
         <p class="editor-error" id="ajustes-error" role="alert"></p>
       </form>
 

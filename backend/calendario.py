@@ -352,6 +352,16 @@ def minutos_aviso() -> int:
         return 15
 
 
+def minutos_persona(usuario_id: str) -> int:
+    """Los minutos antes que eligio la persona en Recordatorios («Cuándo te aviso»)."""
+    try:
+        from . import recordatorios
+
+        return recordatorios.minutos_aviso_reunion(usuario_id)
+    except Exception:  # noqa: BLE001 - sin sus ajustes, el del servidor
+        return minutos_aviso()
+
+
 def cada() -> int:
     try:
         return max(60, int(os.getenv("JARVIS_CALENDARIO_CADA", "300")))
@@ -397,7 +407,7 @@ def _avisar(usuario, usuario_id: str, proveedor: str, e: dict, ahora: datetime, 
     if yo and yo.get("status") == "declined":
         return
     faltan = (_hora(e["start"], zona) - ahora).total_seconds() / 60
-    if faltan < 0 or faltan > minutos_aviso():
+    if faltan < 0 or faltan > minutos_persona(usuario_id):
         return
     ref = f"reunion:{e['id']}@{e['start']}" if proveedor == "outlook" else f"reunion:g:{e['id']}@{e['start']}"
     app = APP_AVISO[proveedor]
@@ -440,7 +450,8 @@ def revisar(usuario_id: str) -> None:
     regla = integraciones.reglas(usuario_id)
     for proveedor in proveedores:
         try:
-            eventos = _eventos(usuario_id, proveedor, ahora, ahora + timedelta(minutes=30), zona)
+            eventos = _eventos(usuario_id, proveedor, ahora,
+                               ahora + timedelta(minutes=max(30, minutos_persona(usuario_id) + 10)), zona)
         except ErrorCalendario:
             continue   # desconectado o caido: ya quedo marcado; el otro calendario sigue
         for e in eventos:

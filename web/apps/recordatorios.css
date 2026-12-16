@@ -152,3 +152,15 @@ body.embebido { --barra: 0px; }
 @supports (-webkit-touch-callout: none) {
   input, textarea, select { font-size: 16px !important; }
 }
+
+/* Cuándo te aviso: una fila por tipo, el qué a la izquierda y la hora a la derecha */
+.r-cuando { display: grid; border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; margin: 8px 0 10px; }
+.r-cuando-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; min-height: 48px; }
+.r-cuando-fila + .r-cuando-fila { border-top: 1px solid var(--borde); }
+.r-cuando-fila > span:first-child { font-size: 14px; }
+.r-cuando-fila small { color: var(--tenue); font-size: 12px; }
+.r-cuando-campo { display: flex; align-items: center; justify-content: flex-end; margin-left: auto; gap: 8px; color: var(--tenue); font-size: 13px; flex-wrap: wrap; }
+.r-ajustes .r-cuando-campo :is(input, select) { width: auto; height: 36px; color-scheme: dark; }
+.r-ajustes .r-cuando-campo input[type="number"] { width: 76px; }
+.r-nota-chica { font-size: 12px; }

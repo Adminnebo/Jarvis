@@ -415,3 +415,79 @@ def test_la_vuelta_entrega_solo_a_quien_sigue_teniendo_acceso(monkeypatch):
     monkeypatch.setattr(dispositivos, "usuario_para", lambda uid: acceso.por_defecto() if uid == yo else None)
     recordatorios.una_vuelta()
     assert len(_entregas(yo)) == 1 and _entregas("se-fue") == []
+
+
+# --------------------------------------------------------------------------
+# Cuándo te aviso: la hora de cada tipo
+# --------------------------------------------------------------------------
+
+def test_cada_tipo_tiene_su_hora_y_se_valida():
+    aj = recordatorios.ajustes("u1")
+    assert (aj["hora_tareas"], aj["hora_correos"], aj["hora_manana"], aj["correo_dias_antes"]) == ("08:00", "08:00", "08:00", 0)
+    aj = recordatorios.guardar_ajustes("u1", {"hora_tareas": "06:30", "hora_correos": "10:15", "correo_dias_antes": "2",
+                                             "aviso_reunion_min": "30"})
+    assert (aj["hora_tareas"], aj["hora_correos"], aj["correo_dias_antes"], aj["aviso_reunion_min"]) == ("06:30", "10:15", 2, 30)
+    for malo in ({"hora_tareas": "25:00"}, {"hora_correos": "8"}, {"correo_dias_antes": 9}, {"aviso_reunion_min": 0}):
+        with pytest.raises(recordatorios.ErrorRecordatorio):
+            recordatorios.guardar_ajustes("u1", malo)
+    assert recordatorios.ajustes("u2")["hora_tareas"] == "08:00"   # cada persona la suya
+
+
+def test_el_aviso_de_reunion_por_persona_y_sin_guardar_el_del_servidor(monkeypatch):
+    from backend import calendario
+
+    monkeypatch.setenv("JARVIS_AVISO_REUNION_MIN", "20")
+    assert calendario.minutos_persona("u1") == 20
+    recordatorios.guardar_ajustes("u1", {"aviso_reunion_min": 45})
+    assert calendario.minutos_persona("u1") == 45 and calendario.minutos_persona("u2") == 20
+
+
+def test_las_tareas_avisan_a_su_hora_y_al_cambiarla_se_mueven():
+    zona = recordatorios.zona_de("u1")
+    ahora = datetime.now(zona)
+    if (ahora.hour, ahora.minute) >= (23, 30):
+        pytest.skip("muy cerca de la medianoche para probar horas de hoy")
+    recordatorios.guardar_ajustes("u1", {"hora_tareas": "23:50"})
+    tareas = [{"id": "t1", "titulo": "Tarea", "vence": ahora.date().isoformat()}]
+    recordatorios.sincronizar_tareas("u1", tareas, ahora, recordatorios.ajustes("u1"))
+    (r,) = recordatorios.listar("u1")
+    assert (_de(r["avisar"]).astimezone(zona).hour, _de(r["avisar"]).astimezone(zona).minute) == (23, 50)
+    recordatorios.guardar_ajustes("u1", {"hora_tareas": "23:40"})
+    (r,) = recordatorios.listar("u1")
+    assert (_de(r["avisar"]).astimezone(zona).hour, _de(r["avisar"]).astimezone(zona).minute) == (23, 40)
+    # A una hora que ya paso: avisa en el minuto (la tarea sigue siendo de hoy).
+    recordatorios.guardar_ajustes("u1", {"hora_tareas": "00:00"})
+    (r,) = recordatorios.listar("u1")
+    assert _de(r["avisar"]) - datetime.now(timezone.utc) < timedelta(minutes=2)
+
+
+def test_los_correos_avisan_los_dias_antes_elegidos_y_se_mueven_al_cambiar():
+    zona = recordatorios.zona_de("u1")
+    plazo = (datetime.now(zona) + timedelta(days=5)).date()
+    recordatorios.guardar_ajustes("u1", {"hora_correos": "09:30", "correo_dias_antes": 1})
+    aviso = {"app": "gmail", "ref": "m9", "asunto": "Factura", "resumen": ""}
+    rec = recordatorios.plazo_de_correo("u1", aviso, recordatorios.ajustes("u1"),
+                                        lambda *a: {"plazo": plazo.isoformat(), "que": "Pagar factura"})
+    local = _de(rec["avisar"]).astimezone(zona)
+    assert local.date() == plazo - timedelta(days=1) and (local.hour, local.minute) == (9, 30)
+    recordatorios.guardar_ajustes("u1", {"correo_dias_antes": 3, "hora_correos": "07:00"})
+    (r,) = recordatorios.listar("u1")
+    local = _de(r["avisar"]).astimezone(zona)
+    assert local.date() == plazo - timedelta(days=3) and (local.hour, local.minute) == (7, 0)
+    # Con hora y «el mismo dia», 2 horas antes; nunca despues del plazo.
+    recordatorios.guardar_ajustes("u1", {"correo_dias_antes": 0})
+    aviso2 = {"app": "gmail", "ref": "m10", "asunto": "Reunion", "resumen": ""}
+    rec = recordatorios.plazo_de_correo("u1", aviso2, recordatorios.ajustes("u1"),
+                                        lambda *a: {"plazo": f"{plazo.isoformat()} 15:00", "que": "Enviar propuesta"})
+    assert _de(rec["avisar"]).astimezone(zona).hour == 13
+
+
+def test_ajustar_recordatorios_por_chat():
+    texto = _herramienta("ajustar_recordatorios", hora_tareas="7", correo_dias_antes="1", hora_correos="9 de la mañana",
+                         aviso_reunion_min="30")
+    assert texto.startswith("Listo.") and "a las 07:00" in texto and "1 dia antes del plazo a las 09:00" in texto
+    assert "30 min antes" in texto
+    assert "a las 19:00" in _herramienta("ajustar_recordatorios", hora_sin_hora="7 pm")
+    assert _herramienta("ajustar_recordatorios").startswith("Asi esta:")
+    assert "va como 08:00" in _herramienta("ajustar_recordatorios", hora_tareas="temprano")
+    assert recordatorios.ajustes("u1")["hora_manana"] == "19:00"
