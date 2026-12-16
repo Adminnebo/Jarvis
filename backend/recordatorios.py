@@ -7,7 +7,8 @@ Tres de donde salen, en este orden de prioridad:
 2. **Automaticos**, de sus propios datos y solo lo importante (cada uno se apaga en Ajustes):
    - reuniones del calendario con un lugar fisico -> aviso de salida (los de Meet/Teams ya
      los avisa calendario.py 15 minutos antes, no se repiten aqui);
-   - tareas de Google Tasks que vencen hoy -> un aviso a su hora (hora_tareas);
+   - tareas de Google Tasks que vencen hoy -> un aviso a su hora (hora_tareas); se miran otra
+     vez cada media hora, asi una tarea nueva para hoy tambien avisa (y una ya hecha no);
    - correos importantes (los que ya marco avisos.py) con un plazo («antes del viernes»,
      «la factura vence el 20») -> un aviso el dia del plazo, o los dias antes que la persona
      elija, a su hora (hora_correos). Un modelo barato lee el correo una sola vez y su gasto
@@ -973,20 +974,30 @@ def _sync_calendario(usuario_id: str) -> None:
 
 
 def sincronizar_tareas(usuario_id: str, tareas: list[dict], ahora_local: datetime, aj: dict) -> int:
-    """Las tareas que vencen hoy -> un recordatorio a la hora de las tareas (o ya, si paso)."""
+    """Las tareas que vencen hoy -> un recordatorio a la hora de las tareas (o ya, si paso).
+    Las de hoy que ya no estan en la lista (hechas o borradas) y aun no avisaron se cancelan."""
     hoy = ahora_local.date().isoformat()
     aviso = max(_avisar_tarea(ahora_local, aj), ahora_local + timedelta(minutes=1))
     fin_del_dia = datetime.combine(ahora_local.date(), datetime.max.time(), tzinfo=ahora_local.tzinfo).replace(microsecond=0)
-    creados = 0
+    creados, vistos = 0, set()
     for t in tareas:
         if t.get("vence") != hoy or t.get("hecha"):
             continue
+        ref = f"{t.get('id')}@{hoy}"
+        vistos.add(ref)
         try:
             rec = crear(usuario_id, t.get("titulo") or "Tarea", fin_del_dia, origen="tareas",
-                        fuente_ref=f"{t.get('id')}@{hoy}", avisar=aviso)
+                        fuente_ref=ref, avisar=aviso)
             creados += rec.get("resumen") != "Ya estaba."
         except ErrorRecordatorio:
             continue
+    with _con() as con:
+        filas = con.execute(
+            "SELECT id, fuente_ref FROM recordatorios WHERE usuario_id = ? AND origen = 'tareas' "
+            "AND estado = 'pendiente' AND avisos = 0 AND fuente_ref LIKE ?", (usuario_id, f"%@{hoy}")).fetchall()
+    for f in filas:
+        if f["fuente_ref"] not in vistos:
+            _actualizar(usuario_id, f["id"], estado="cancelado")
     return creados
 
 
@@ -997,7 +1008,8 @@ def _sync_tareas(usuario_id: str, aj: dict) -> None:
     h, m = _hora_de(aj, "hora_tareas")
     if (ahora_local.hour, ahora_local.minute) < (h, m):
         return
-    clave = f"tareas@{ahora_local.date().isoformat()}"
+    # Desde su hora, cada media hora: una tarea nueva para hoy avisa en esa vuelta.
+    clave = f"tareas@{ahora_local.date().isoformat()}@{ahora_local.hour:02d}:{30 if ahora_local.minute >= 30 else 0:02d}"
     if _revisado(usuario_id, "dia", clave):
         return
     try:
