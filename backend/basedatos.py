@@ -502,6 +502,16 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_al_dia_usuario ON al_dia_resumenes (usuario_id, creado);
 
+    -- La barra de abajo del celular y el menu «Más» de cada persona (barra.py): que va en
+    -- los espacios del medio de la barra y en que orden van los cuadritos del menu. Listas
+    -- JSON de ids; lo que ya no existe o no le toca se ignora al leer.
+    CREATE TABLE IF NOT EXISTS estructura_barra (
+        usuario_id TEXT PRIMARY KEY,
+        barra TEXT NOT NULL,
+        orden TEXT NOT NULL,
+        actualizado TEXT NOT NULL
+    );
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (

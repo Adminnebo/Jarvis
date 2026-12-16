@@ -62,6 +62,11 @@ a la oreja.
   `_adb-tls-connect._tcp`); si no lo ve, se escriben la IP y los puertos a mano. Kadb va en la
   2.1.1 (desde la 2.1.2 pide compileSdk 37) y viene compilada con Kotlin 2.3: por eso
   `-Xskip-metadata-version-check`. Su dependencia spake2-java sale de JitPack.
+- `MainActivity.java` (desde la v9): el botón (o gesto) atrás primero le pregunta a la página
+  (`window.jarvisAtras` en `web/estructura.js`) si hay algo que cerrar —el menú «Más» de
+  cuadritos, su página de Ajustes, el modo de editar la barra, el menú de avisos— y lo cierra por
+  capas. Si no había nada abierto, hace lo de siempre (Jarvis pasa a segundo plano). Con un APK
+  más viejo la página funciona igual, solo que atrás sale de la app como antes.
 - `android/app/src/main/java/com/neboai/jarvis/GrabadoraServicio.java`: servicio
   en primer plano (tipo `microphone`, notificación «Jarvis está grabando» con
   «Terminar»). Graba OGG/Opus mono 16 kHz en pedazos de 5 min y los sube él mismo

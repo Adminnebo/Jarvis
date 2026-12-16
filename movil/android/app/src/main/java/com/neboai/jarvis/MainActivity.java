@@ -6,6 +6,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -32,6 +33,29 @@ public class MainActivity extends BridgeActivity {
         // NotaVoz arranca después de esperar al reproductor nativo).
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         ajustarABarrasDelSistema(web);
+        atrasPasaPorLaPagina(web);
+    }
+
+    /**
+     * El boton (o gesto) atras primero le pregunta a la pagina si tiene algo que cerrar: el
+     * menu «Más» de cuadritos, su pagina de Ajustes, el modo de editar la barra, el menu de
+     * avisos (window.jarvisAtras en web/estructura.js). Si no habia nada abierto, o la pagina
+     * es vieja y no lo sabe, hace lo de siempre (Jarvis pasa a segundo plano).
+     */
+    private void atrasPasaPorLaPagina(WebView web) {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                web.evaluateJavascript(
+                        "(function(){try{return !!(window.jarvisAtras&&window.jarvisAtras());}catch(e){return false;}})()",
+                        valor -> {
+                            if ("true".equals(valor)) return;
+                            setEnabled(false);
+                            getOnBackPressedDispatcher().onBackPressed();
+                            setEnabled(true);
+                        });
+            }
+        });
     }
 
     /**
