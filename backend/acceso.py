@@ -466,6 +466,8 @@ LIBRES = (
     "/integraciones/whatsapp/evolution",
     # Vuelve de Zernio/Microsoft (state firmado). Ver outlook.py.
     "/integraciones/outlook/callback",
+    # Vuelve de la app propia de Microsoft (state firmado). Ver outlook.py y microsoft.py.
+    "/integraciones/microsoft/callback",
     # Entra con su propia clave, no con una sesion: la revisa la ruta (costos.py).
     "/api/costos/resumen",
     # El panel de Reactivacion de JH, con su propia clave (puente_reactivacion.py).

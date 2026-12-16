@@ -60,6 +60,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     herramientas,
     integraciones,
     memoria,
+    microsoft,
     outlook,
     rutas,
     rutas_apps_calendario,
@@ -1928,9 +1929,11 @@ class HorarioLaboral(BaseModel):
 
 @app.get("/integraciones/outlook/conectar")
 def conectar_outlook(peticion: Request):
-    if not zernio.configurado():
-        return _pagina_simple("Outlook no disponible", "Falta configurar Zernio.", 503)
     usuario = peticion.state.usuario
+    if microsoft.configurado():   # la app propia de Jarvis en Microsoft, como Google
+        return RedirectResponse(microsoft.url_de_autorizacion(gmail.crear_estado(usuario.id)), status_code=302)
+    if not zernio.configurado():
+        return _pagina_simple("Outlook no disponible", "Falta configurar la app de Microsoft.", 503)
     try:
         zernio.asegurar_webhook(whatsapp_chats.url_webhook())
         perfil = integraciones.perfil_zernio(usuario.id, usuario.nombre)
@@ -1958,8 +1961,27 @@ def vuelta_de_outlook(peticion: Request, estado: str = "", connected: str = "", 
     return _conectado_y_volver(peticion, usuario_id, "outlook", "Outlook")
 
 
+@app.get("/integraciones/microsoft/callback")
+def vuelta_de_microsoft(peticion: Request, state: str = "", code: str = "", error: str = ""):
+    """Libre (acceso.LIBRES): quien conecta sale del state firmado, no de la cookie."""
+    usuario_id = gmail.leer_estado(state)
+    if usuario_id is None:
+        return _pagina_simple("Enlace vencido", "Vuelve a tocar Conectar en Integraciones.", 400)
+    if error or not code:
+        return _pagina_simple("Outlook no se conecto",
+                              "No se dieron los permisos en Microsoft. Si tu empresa usa Microsoft 365, puede "
+                              "que su administrador tenga que aprobar Jarvis primero. Puedes intentarlo de nuevo.",
+                              400)
+    try:
+        outlook.conectar_microsoft(usuario_id, code)
+    except microsoft.ErrorMicrosoft as fallo:
+        return _pagina_simple("Outlook no se conecto", str(fallo), 400)
+    return _conectado_y_volver(peticion, usuario_id, "outlook", "Outlook")
+
+
 @app.delete("/api/integraciones/outlook")
 def desconectar_outlook(peticion: Request):
+    outlook.olvidar(peticion.state.usuario.id)
     cuenta_id = integraciones.desconectar_outlook(peticion.state.usuario.id)
     if cuenta_id:
         try:
