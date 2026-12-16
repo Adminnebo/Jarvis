@@ -32,3 +32,20 @@ def test_buscar_memoria_solo_ve_lo_propio():
 def test_una_herramienta_sin_usuario_sigue_funcionando():
     resultado = herramientas.ejecutar("hora_actual", "{}", "jorge")
     assert "de" in resultado
+
+
+def test_hora_actual_en_la_zona_de_la_persona_no_en_utc(monkeypatch):
+    """El servidor corre en UTC: la hora tiene que salir en la zona de quien habla."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from backend import integraciones
+
+    monkeypatch.setattr(integraciones, "horario", lambda u: {"zona": "America/Santo_Domingo"})
+    texto = herramientas.ejecutar("hora_actual", "{}", "carlos")
+    local = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Santo_Domingo"))
+    assert f"({local:%H:%M})" in texto or f"({(local.replace(second=0)):%H:%M})" in texto
+    assert "hora de Santo Domingo" in texto
+    monkeypatch.setattr(integraciones, "horario", lambda u: {"zona": "Europe/Madrid"})
+    madrid = datetime.now(ZoneInfo("Europe/Madrid"))
+    assert f"({madrid:%H:%M})" in herramientas.ejecutar("hora_actual", "{}", "carlos")

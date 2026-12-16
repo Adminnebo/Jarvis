@@ -1704,19 +1704,38 @@ def ajustar_recordatorios(hora_tareas: str = "", hora_correos: str = "", correo_
 # --------------------------------------------------------------------------
 
 @herramienta(
-    "Devuelve la fecha y hora actuales. Usala siempre que necesites saber "
-    "que dia u hora es en lugar de suponerlo."
+    "Devuelve la fecha y hora actuales de quien habla, en su zona horaria. Usala siempre que "
+    "necesites saber que dia u hora es en lugar de suponerlo, y di la hora tal cual la devuelve."
 )
-def hora_actual() -> str:
+def hora_actual(usuario: str = "") -> str:
+    """En la zona de la persona (su horario laboral; por defecto Santo Domingo). El servidor corre
+    en UTC: con datetime.now() a secas Jarvis daba la hora 4 horas adelantada."""
+    from zoneinfo import ZoneInfo
+
     dias = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
     meses = [
         "enero", "febrero", "marzo", "abril", "mayo", "junio",
         "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
     ]
-    ahora = datetime.now()
+    nombre_zona = "America/Santo_Domingo"
+    if usuario:
+        try:
+            from . import integraciones
+
+            nombre_zona = integraciones.horario(usuario).get("zona") or nombre_zona
+        except Exception:  # noqa: BLE001 - sin su horario, la de Santo Domingo
+            pass
+    try:
+        zona = ZoneInfo(nombre_zona)
+    except Exception:  # noqa: BLE001
+        nombre_zona, zona = "America/Santo_Domingo", ZoneInfo("America/Santo_Domingo")
+    ahora = datetime.now(zona)
+    h12 = ahora.hour % 12 or 12
+    momento = "de la manana" if ahora.hour < 12 else "de la tarde" if ahora.hour < 19 else "de la noche"
+    lugar = nombre_zona.split("/")[-1].replace("_", " ")
     return (
-        f"{dias[ahora.weekday()]} {ahora.day} de {meses[ahora.month - 1]} "
-        f"de {ahora.year}, {ahora:%H:%M}"
+        f"{dias[ahora.weekday()]} {ahora.day} de {meses[ahora.month - 1]} de {ahora.year}, "
+        f"{h12}:{ahora.minute:02d} {momento} ({ahora:%H:%M}), hora de {lugar}"
     )
 
 
