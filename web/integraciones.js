@@ -279,9 +279,17 @@ async function tarjetaAparatos() {
       + "tu WhatsApp, tu calendario y tu memoria. Lo que gasten se anota a tu nombre.",
   });
   let aparatos = [];
-  try {
-    aparatos = (await (await fetch("/api/dispositivos")).json()).dispositivos || [];
-  } catch { /* sin red: la tarjeta sale igual, sin la lista */ }
+  let publicada = null;   // la última versión de la app del reloj que publica Jarvis
+  await Promise.all([
+    fetch("/api/dispositivos").then((r) => r.json()).then((d) => { aparatos = d.dispositivos || []; })
+      .catch(() => { /* sin red: la tarjeta sale igual, sin la lista */ }),
+    fetch("/api/reloj/version").then((r) => (r.ok ? r.json() : null)).then((v) => { publicada = v; })
+      .catch(() => {}),
+  ]);
+  // Relojes con una versión más vieja que la publicada (los de antes de la 2.3 no dicen cuál).
+  const viejos = publicada
+    ? aparatos.filter((a) => a.tipo === "reloj" && !(a.version_code >= publicada.versionCode))
+    : [];
 
   const estado = document.createElement("p");
   estado.className = "integracion-estado" + (aparatos.length ? " ok" : "");
@@ -296,7 +304,12 @@ async function tarjetaAparatos() {
     const texto = document.createElement("span");
     texto.className = "fuente-destino";
     const uso = a.ultimo_uso ? `último uso ${new Date(a.ultimo_uso).toLocaleString("es")}` : "todavía sin usar";
-    texto.textContent = `${a.nombre} (${APARATOS[a.tipo] || a.tipo}) · ${uso}`;
+    let version = "";
+    if (a.tipo === "reloj") {
+      version = a.version_nombre ? ` · Jarvis ${a.version_nombre}` : " · versión anterior a la 2.3";
+      if (viejos.includes(a)) version += ` (hay la ${publicada.versionName})`;
+    }
+    texto.textContent = `${a.nombre} (${APARATOS[a.tipo] || a.tipo}) · ${uso}${version}`;
     const quitar = document.createElement("button");
     quitar.className = "boton-mini peligro";
     quitar.textContent = "Desvincular";
@@ -322,8 +335,9 @@ async function tarjetaAparatos() {
     acciones.appendChild(vincular);
   }
   tarjeta.appendChild(acciones);
-  // El reloj se instala desde aquí (en la app v8+): por Wi-Fi y ya vinculado.
-  tarjeta.appendChild(bloqueDelReloj(enLaApp(), () => pintar()));
+  // El reloj se instala desde aquí (en la app v8+): por Wi-Fi y ya vinculado. Y se actualiza
+  // (app v13+) con la versión que publica Jarvis, sin un APK nuevo del teléfono.
+  tarjeta.appendChild(bloqueDelReloj(enLaApp(), () => pintar(), { publicada, viejos }));
   // Los lentes, paso por paso desde aquí (en la app); sin códigos.
   tarjeta.appendChild(bloqueDeLentes(enLaApp()));
   return tarjeta;

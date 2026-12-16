@@ -21,7 +21,11 @@ import kotlinx.coroutines.launch
  * Integraciones, sin Play Store ni computadora ([InstaladorReloj]).
  *
  * Metodos: `estado`, `buscar` ({segundos}), `instalar` ({codigo, emparejar, conectar, vinculo,
- * apagarDepuracion}). Evento: `progreso` ({paso, texto}).
+ * apagarDepuracion, base, actualizar}). Evento: `progreso` ({paso, texto}).
+ *
+ * Desde el APK v13 (`puedeActualizar` en `estado`): con `base` (location.origin) baja de
+ * Jarvis la version mas nueva de la app del reloj; con `actualizar` no toca el vinculo y no
+ * reinstala si el reloj ya tiene esa version.
  */
 @CapacitorPlugin(name = "Reloj")
 class RelojPlugin : Plugin() {
@@ -41,6 +45,7 @@ class RelojPlugin : Plugin() {
                     .put("soportado", InstaladorReloj.soportado)
                     .put("wifi", enWifi())
                     .put("version", runCatching { instalador().versionIncluida() }.getOrNull())
+                    .put("puedeActualizar", true)
                     .put("ocupado", trabajo?.isActive == true)
             )
         }
@@ -73,10 +78,13 @@ class RelojPlugin : Plugin() {
                     conectarEn = call.getString("conectar"),
                     vinculo = call.getString("vinculo"),
                     apagarDepuracion = call.getBoolean("apagarDepuracion", true) ?: true,
+                    base = call.getString("base"),
+                    actualizar = call.getBoolean("actualizar", false) ?: false,
                 )
                 call.resolve(
                     JSObject().put("ok", true).put("version", r.version).put("modelo", r.modelo)
-                        .put("vinculado", r.vinculado)
+                        .put("vinculado", r.vinculado).put("yaEstaba", r.yaEstaba)
+                        .put("reinstalada", r.reinstalada)
                 )
             } catch (e: InstaladorReloj.Falla) {
                 call.reject(e.message)
