@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass, field
 from email.utils import getaddresses
 
-from . import avisos, gmail, integraciones, outlook
+from . import avisos, confirmacion, gmail, integraciones, outlook
 
 VIGENCIA = 600
 MAX_LECTURA = 6000
@@ -180,8 +180,8 @@ def preparar(usuario_id: str, para: str, asunto: str, cuerpo: str, responder_a: 
     with _candado:
         _borradores[usuario_id] = borrador
     return (f"Borrador listo, desde {_origen(usuario_id, proveedor)} para {borrador.para}, asunto "
-            f"«{borrador.asunto}»:\n\n{borrador.cuerpo}\n\nLeeselo a la persona y envialo con "
-            "confirmar_correo SOLO si dice que si.")
+            f"«{borrador.asunto}»:\n\n{borrador.cuerpo}\n\n"
+            + confirmacion.al_preparar("confirmar_correo").strip())
 
 
 def confirmar(usuario_id: str) -> str:
