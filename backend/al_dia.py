@@ -365,6 +365,9 @@ def _entrada(nombre: str, saludo: str, fecha: str, datos: dict, preferencias: li
     for w in datos.get("whatsapp") or []:
         partes.append(f"WHATSAPP de {w['de']}: {w['resumen'][:160]}")
     partes.append(">>>")
+    # La API exige la palabra JSON en el mensaje (no basta en las instrucciones) para json_object:
+    # sin esto, cada resumen fallaba con 400 y salia la version sin modelo.
+    partes.append("Responde solo con el objeto JSON.")
     return "\n".join(partes)
 
 
