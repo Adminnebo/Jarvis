@@ -162,6 +162,35 @@ def _revisar(r: httpx.Response) -> None:
         raise ErrorMicrosoft(f"Outlook respondio {r.status_code}: {detalle}", status=r.status_code)
 
 
+LOTE = 20   # el maximo de pedidos que acepta un $batch de Graph
+
+
+def leidos_en_lote(token: str, ids: list[str], leido: bool) -> list[str]:
+    """Marca isRead en muchos correos con $batch (de a LOTE, cuatro lotes a la vez).
+    Devuelve los ids que no se pudieron cambiar (un lote caido cuenta entero)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import quote
+
+    ids = list(ids)
+    trozos = [ids[i:i + LOTE] for i in range(0, len(ids), LOTE)]
+
+    def uno(trozo: list[str]) -> list[str]:
+        pedidos = [{"id": str(n), "method": "PATCH", "url": f"/me/messages/{quote(m, safe='')}",
+                    "headers": {"Content-Type": "application/json"}, "body": {"isRead": leido}}
+                   for n, m in enumerate(trozo)]
+        try:
+            datos = _api("POST", "/$batch", token, json={"requests": pedidos})
+        except ErrorMicrosoft as error:
+            if error.revocado:
+                raise
+            return list(trozo)
+        estados = {str(r.get("id")): int(r.get("status") or 0) for r in datos.get("responses") or []}
+        return [m for n, m in enumerate(trozo) if not 200 <= estados.get(str(n), 0) < 300]
+
+    with ThreadPoolExecutor(max_workers=4) as grupo:
+        return [m for fallidos in grupo.map(uno, trozos) for m in fallidos]
+
+
 def yo(token: str) -> str:
     """La direccion de la cuenta (mail; en algunas cuentas solo viene el userPrincipalName)."""
     datos = _api("GET", "/me", token, params={"$select": "mail,userPrincipalName"})

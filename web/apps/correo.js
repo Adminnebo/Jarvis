@@ -270,15 +270,29 @@ async function leerTodo() {
       body: JSON.stringify({ etiqueta: estado.busqueda ? "" : estado.carpeta, q: consulta(), visibles }) });
     cargarEtiquetas();
     if (estado.soloNoLeidos) cargarLista(false, true);
-    const hilos = r.hilos || [];
     if (!r.cuantos) { avisar("No había nada sin leer aquí."); return; }
-    avisar(r.cuantos === 1 ? "1 conversación marcada como leída." : `${r.cuantos.toLocaleString("es")} conversaciones marcadas como leídas.`,
-      hilos.length && hilos.length === r.cuantos ? () => hacer("no_leido", hilos, null, "", true) : null);
+    let texto = r.cuantos === 1 ? "1 conversación marcada como leída." : `${r.cuantos.toLocaleString("es")} conversaciones marcadas como leídas.`;
+    const p = r.proveedor || {};
+    const nombre = esOutlook() ? "Outlook" : "Gmail";
+    if (p.fallidos) texto += ` En ${nombre} no se pudieron cambiar ${p.fallidos.toLocaleString("es")} (en Jarvis sí).`;
+    if (r.quedan || p.quedan) texto += " Quedan más: toca otra vez para seguir.";
+    avisar(texto, r.clave ? () => deshacerLeerTodo(r.clave) : null);
   } catch (error) {
     estado.hilos = antes;
     pintarLista();
     avisar(`No se pudo: ${error.message}`);
   }
+}
+async function deshacerLeerTodo(clave) {
+  try {
+    await pedir("/leer-todo/deshacer", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clave }) });
+  } catch (error) {
+    avisar(`No se pudo deshacer: ${error.message}`);
+    return;
+  }
+  cargarEtiquetas();
+  cargarLista(false, true);
 }
 document.querySelectorAll("[data-leer-todo]").forEach((b) => b.addEventListener("click", leerTodo));
 
@@ -478,9 +492,10 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
   ids.forEach((id) => estado.elegidos.delete(id));
   pintarLista();
   if (alHacer) alHacer(accion);
+  let r = {};
   try {
-    await pedir("/acciones", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ids, accion, etiqueta }) });
+    r = (await pedir("/acciones", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids, accion, etiqueta }) })) || {};
   } catch (error) {
     estado.hilos = antes;
     pintarLista();
@@ -501,7 +516,8 @@ async function hacer(accion, ids, alHacer = null, etiqueta = "", esDeshacer = fa
       : accion === "mover"
       ? () => { hacer("quitar_etiqueta", ids, null, etiqueta, true); hacer("a_recibidos", ids, null, "", true); }
       : CONTRARIA[accion] ? () => hacer(CONTRARIA[accion], ids, null, "", true) : null;
-    avisar(`${uno ? "Conversación" : `${ids.length} conversaciones`} ${hecho(textos[accion])}.`, deshacer);
+    const fallo = r.no_sincronizados ? ` En ${esOutlook() ? "Outlook" : "Gmail"} no se pudo cambiar (en Jarvis sí).` : "";
+    avisar(`${uno ? "Conversación" : `${ids.length} conversaciones`} ${hecho(textos[accion])}.${fallo}`, deshacer);
   }
 }
 

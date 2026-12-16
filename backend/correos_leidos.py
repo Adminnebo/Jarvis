@@ -91,6 +91,40 @@ def leer_marcados(usuario_id: str, buzon: str, hilos: Iterable[str]) -> int:
     return cambiados
 
 
+def restaurar(usuario_id: str, buzon: str, antes: Iterable[tuple[str, str, bool | None]]) -> int:
+    """Deja las marcas como estaban (Deshacer de «Marcar todo»): (hilo, mensaje, leido de
+    antes); None = no tenia marca y se borra."""
+    _buzon(buzon)
+    antes = list(antes)
+    ahora = ahora_ms()
+    with basedatos.conexion() as con:
+        for hilo, mensaje, leido in antes:
+            if leido is None:
+                con.execute("DELETE FROM correos_leidos WHERE usuario_id = ? AND buzon = ? AND mensaje = ?",
+                            (usuario_id, buzon, mensaje))
+            else:
+                con.execute(
+                    "INSERT INTO correos_leidos (usuario_id, buzon, mensaje, hilo, leido, marcado) "
+                    "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (usuario_id, buzon, mensaje) DO UPDATE SET "
+                    "hilo = excluded.hilo, leido = excluded.leido, marcado = excluded.marcado",
+                    (usuario_id, buzon, mensaje, hilo, 1 if leido else 0, ahora))
+    return len(antes)
+
+
+def filas_sin_leer(usuario_id: str, buzon: str, hilos: Iterable[str]) -> list[tuple[str, str]]:
+    """(hilo, mensaje) de lo que la persona dejo sin leer en Jarvis en esos hilos."""
+    _buzon(buzon)
+    lista = [str(h) for h in hilos if h]
+    salida = []
+    with basedatos.conexion() as con:
+        for i in range(0, len(lista), _TROZO):
+            trozo = lista[i:i + _TROZO]
+            salida += [(f["hilo"], f["mensaje"]) for f in con.execute(
+                f"SELECT hilo, mensaje FROM correos_leidos WHERE usuario_id = ? AND buzon = ? AND leido = 0 "
+                f"AND hilo IN ({','.join('?' * len(trozo))})", (usuario_id, buzon, *trozo))]
+    return salida
+
+
 def olvidar_sin_leer(usuario_id: str, buzon: str, hilos: Iterable[str]) -> None:
     """Quita las marcas de «no leido» de esos hilos (se archivaron o borraron desde Jarvis):
     asi el contador de Recibidos no sigue contandolos."""

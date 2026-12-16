@@ -495,6 +495,15 @@ def modificar_hilos(token: str, ids: list[str], agregar: list[str] = (), quitar:
              json={"addLabelIds": list(agregar), "removeLabelIds": list(quitar)})
 
 
+def modificar_mensajes(token: str, ids: list[str], agregar: list[str] = (), quitar: list[str] = ()) -> None:
+    """Cambia las etiquetas de muchos correos (no hilos) de una vez: batchModify, hasta 1000
+    por pedido. Lo usa «Marcar todo como leido» y su Deshacer."""
+    ids = list(ids)
+    for i in range(0, len(ids), 1000):
+        _api("POST", "/messages/batchModify", token,
+             json={"ids": ids[i:i + 1000], "addLabelIds": list(agregar), "removeLabelIds": list(quitar)})
+
+
 def papelera(token: str, ids: list[str]) -> None:
     for identificador in ids:
         _api("POST", f"/threads/{identificador}/trash", token)

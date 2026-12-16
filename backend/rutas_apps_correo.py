@@ -4,7 +4,8 @@ con ?buzon=outlook, su Outlook (apps_correo_outlook.py), con las mismas respuest
 
 Leido / no leido: lo que la persona marca en Jarvis (correos_leidos.py) gana sobre lo
 que diga el proveedor y funciona con cualquier permiso; si ademas hay permiso de
-ordenar, abrir o marcar un hilo lo cambia tambien en Gmail/Outlook, como antes."""
+ordenar, abrir, marcar un hilo o «Marcar todo» lo cambia tambien en Gmail/Outlook
+(correos_proveedor.py). Si el proveedor falla, la marca de Jarvis queda igual."""
 
 import json
 from pathlib import Path
@@ -15,8 +16,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
-from . import (apps_correo, apps_correo_outlook, correos_leidos, correos_sin_leer, gmail, integraciones,
-               microsoft, outlook, zernio)
+from . import (apps_correo, apps_correo_outlook, correos_leidos, correos_proveedor, correos_sin_leer, gmail,
+               integraciones, microsoft, outlook, zernio)
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ADJUNTOS = 25 * 1024 * 1024   # el limite de Gmail para un correo
@@ -316,23 +317,18 @@ SACAN_DE_RECIBIDOS = ("archivar", "eliminar", "spam", "mover")
 
 def _marcar(peticion: Request, datos: Accion, buzon: str) -> dict:
     """Leido / no leido: siempre en Jarvis (con cualquier permiso). Con permiso de ordenar,
-    tambien en Gmail/Outlook, como antes. `solo_jarvis`: si quedo solo en Jarvis."""
+    tambien en Gmail/Outlook. `solo_jarvis`: si quedo solo en Jarvis; `no_sincronizados`:
+    los hilos que Gmail/Outlook no aceptaron (en Jarvis quedaron igual)."""
     usuario_id = peticion.state.usuario.id
     leido = datos.accion == "leido"
     ids = datos.ids[:200]
     if _es_outlook(buzon):
         correos_sin_leer.marcar_hilos(usuario_id, "outlook", ids, leido)
-        ordena = apps_correo_outlook.ordenar(usuario_id)
-        if ordena:
-            apps_correo_outlook.accion(usuario_id, ids, datos.accion)
-        return {"ok": True, "solo_jarvis": not ordena}
-    token, conexion = _gmail(peticion)
-    correos_sin_leer.marcar_hilos(usuario_id, "gmail", ids, leido, token=token)
-    ordena = gmail.puede_modificar(conexion["token"])
-    if ordena:
-        agregar, quitar = apps_correo.etiquetas_de_accion(datos.accion)
-        gmail.modificar_hilos(token, ids, agregar=agregar, quitar=quitar)
-    return {"ok": True, "solo_jarvis": not ordena}
+    else:
+        token, _ = _gmail(peticion)
+        correos_sin_leer.marcar_hilos(usuario_id, "gmail", ids, leido, token=token)
+    proveedor = correos_proveedor.hilos(usuario_id, "outlook" if _es_outlook(buzon) else "gmail", ids, leido)
+    return {"ok": True, "solo_jarvis": proveedor["sin_permiso"], "no_sincronizados": proveedor["fallidos"]}
 
 
 class LeerTodo(BaseModel):
@@ -345,14 +341,30 @@ class LeerTodo(BaseModel):
 @_outlook
 @_con_gmail
 def leer_todo(peticion: Request, datos: LeerTodo, buzon: str = ""):
-    """«Marcar todo como leido» de la carpeta (o pestaña) que se ve. Solo en Jarvis."""
+    """«Marcar todo como leido» de la carpeta (o pestaña) que se ve: en Jarvis y, con permiso
+    de ordenar, en Gmail/Outlook. `clave` sirve para Deshacer."""
     usuario_id = peticion.state.usuario.id
     if _es_outlook(buzon):
-        hilos_ = correos_sin_leer.leer_todo(usuario_id, "outlook", datos.etiqueta, datos.q, datos.visibles)
+        hecho = correos_sin_leer.leer_todo(usuario_id, "outlook", datos.etiqueta, datos.q, datos.visibles)
     else:
         token, _ = _gmail(peticion)
-        hilos_ = correos_sin_leer.leer_todo(usuario_id, "gmail", datos.etiqueta, datos.q, datos.visibles, token=token)
-    return {"ok": True, "cuantos": len(hilos_), "hilos": hilos_[:200]}
+        hecho = correos_sin_leer.leer_todo(usuario_id, "gmail", datos.etiqueta, datos.q, datos.visibles, token=token)
+    return {"ok": True, "cuantos": len(hecho["hilos"]), "hilos": hecho["hilos"][:200], "clave": hecho["clave"],
+            "proveedor": hecho["proveedor"], "quedan": hecho["quedan"]}
+
+
+class Deshacer(BaseModel):
+    clave: str
+
+
+@router.post("/api/apps/correo/leer-todo/deshacer")
+def deshacer_leer_todo(peticion: Request, datos: Deshacer):
+    """Deshace «Marcar todo como leido»: en Jarvis y en Gmail/Outlook. Solo quien lo hizo."""
+    try:
+        hecho = correos_sin_leer.deshacer_leer_todo(peticion.state.usuario.id, datos.clave)
+    except LookupError as error:
+        return _error(410, str(error))
+    return {"ok": True, **hecho}
 
 
 @router.get("/api/apps/correo/no-leidos")
