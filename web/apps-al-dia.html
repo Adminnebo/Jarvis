@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <title>Al día · Jarvis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/al-dia.css">
+</head>
+<body>
+  <header class="jarvis-barra">
+    <a href="/" class="jarvis-volver" aria-label="Volver a Jarvis">&larr; Jarvis</a>
+  </header>
+
+  <main class="d" id="app">
+    <header class="d-arriba">
+      <div class="d-encabezado">
+        <h1>Al día</h1>
+        <p class="d-cuando" id="cuando"></p>
+      </div>
+      <button class="boton" type="button" id="btn-ajustes" aria-expanded="false" aria-controls="ajustes">Ajustes</button>
+      <button class="boton boton-primario" type="button" id="btn-generar">Generar ahora</button>
+    </header>
+
+    <!-- ajustes: cuando, que incluir, por donde llega -->
+    <form class="d-ajustes" id="ajustes" hidden autocomplete="off">
+      <label class="d-interruptor">
+        <input type="checkbox" id="aj-activo">
+        <span>Mandarme el resumen solo, a su hora</span>
+      </label>
+
+      <fieldset>
+        <legend>A qué hora</legend>
+        <div class="d-horas" id="aj-horas"></div>
+        <button class="boton boton-chico" type="button" id="aj-mas-hora">Agregar otra hora</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Qué días</legend>
+        <div class="d-dias" id="aj-dias"></div>
+      </fieldset>
+
+      <label class="campo">
+        <span>Zona horaria</span>
+        <select id="aj-zona"></select>
+      </label>
+
+      <fieldset>
+        <legend>Qué mira</legend>
+        <div class="d-casillas" id="aj-incluir"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Por dónde te llega</legend>
+        <div class="d-casillas">
+          <label><input type="checkbox" id="aj-app"> La campanita de Jarvis</label>
+          <label><input type="checkbox" id="aj-telefono"> Notificación en el teléfono <small>(app de Android con los avisos encendidos)</small></label>
+          <label><input type="checkbox" id="aj-whatsapp"> WhatsApp a mi número <small id="aj-numero"></small></label>
+        </div>
+      </fieldset>
+
+      <p class="d-error" id="aj-error" role="alert"></p>
+      <menu>
+        <button class="boton" type="button" id="aj-probar" title="Manda un aviso de prueba por los canales guardados (no gasta)">Probar el aviso</button>
+        <span class="espacio"></span>
+        <button class="boton" type="button" id="aj-cancelar">Cancelar</button>
+        <button class="boton boton-primario" type="submit" id="aj-guardar">Guardar</button>
+      </menu>
+    </form>
+
+    <section class="d-hoy" id="resumen" aria-live="polite"></section>
+
+    <section class="d-antes" id="antes-caja" hidden>
+      <h2>Resúmenes anteriores</h2>
+      <ul class="d-lista" id="antes"></ul>
+    </section>
+  </main>
+
+  <div class="aviso" id="aviso" role="status" hidden><span id="aviso-texto"></span></div>
+
+  <script type="module" src="/apps/al-dia.js"></script>
+</body>
+</html>

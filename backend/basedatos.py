@@ -436,6 +436,72 @@ _ESQUEMA = """
         actualizado_por TEXT
     );
 
+    -- Jarvis pasivo (entrega.py): lo que Jarvis le manda a cada persona por su cuenta
+    -- (el resumen «Al día», recordatorios...). Una fila por (persona, tipo, ref): lo repetido
+    -- no se entrega dos veces. El id es el mismo del aviso de la campanita (si lo hay).
+    CREATE TABLE IF NOT EXISTS entregas (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        enlace TEXT,
+        urgente INTEGER NOT NULL DEFAULT 0,
+        creado TEXT NOT NULL,
+        visto INTEGER NOT NULL DEFAULT 0,
+        app INTEGER NOT NULL DEFAULT 1,
+        telefono INTEGER NOT NULL DEFAULT 1,
+        whatsapp TEXT NOT NULL DEFAULT 'no_aplica',
+        enviado TEXT,
+        intentos INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (usuario_id, tipo, ref)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_entregas_usuario ON entregas (usuario_id, visto, creado);
+
+    -- Por donde le llega a cada persona lo de entrega.py. Sin fila: campanita y telefono si,
+    -- WhatsApp no (es opt-in y solo a su propio numero, el de Avisos).
+    CREATE TABLE IF NOT EXISTS entrega_canales (
+        usuario_id TEXT PRIMARY KEY,
+        app INTEGER NOT NULL DEFAULT 1,
+        telefono INTEGER NOT NULL DEFAULT 1,
+        whatsapp INTEGER NOT NULL DEFAULT 0,
+        actualizado TEXT NOT NULL
+    );
+
+    -- «Al día» (al_dia.py): cuando y con que arma cada persona su resumen, y los resumenes
+    -- hechos. ref = fecha local + hora del turno (2026-12-16T08:00): un turno, un resumen.
+    -- estado 'armando' reserva el turno (dos vueltas a la vez no lo arman dos veces).
+    CREATE TABLE IF NOT EXISTS al_dia_ajustes (
+        usuario_id TEXT PRIMARY KEY,
+        activo INTEGER NOT NULL DEFAULT 1,
+        horas TEXT NOT NULL,
+        dias TEXT NOT NULL,
+        zona TEXT NOT NULL,
+        incluir TEXT NOT NULL,
+        actualizado TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS al_dia_resumenes (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        origen TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'listo',
+        creado TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        detalle TEXT NOT NULL,
+        faltan TEXT NOT NULL DEFAULT '[]',
+        voto INTEGER,
+        comentario TEXT,
+        entrega_id TEXT,
+        UNIQUE (usuario_id, ref)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_al_dia_usuario ON al_dia_resumenes (usuario_id, creado);
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (

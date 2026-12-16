@@ -28,6 +28,7 @@ load_dotenv(RAIZ / ".env", override=True)
 
 from . import (  # noqa: E402 - despues de load_dotenv a proposito
     asistente,
+    al_dia,
     avisos,
     avisos_telefono,
     higgsfield,
@@ -47,6 +48,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     creditos,
     cuentas,
     dispositivos,
+    entrega,
     envio_plan,
     grupos_envio,
     esquema,
@@ -67,6 +69,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_apps_correo,
     rutas_apps_tareas,
     rutas_apps_drive,
+    rutas_al_dia,
     rutas_apps_whatsapp,
     rutas_estructura,
     rutas_reuniones,
@@ -89,6 +92,7 @@ app.include_router(rutas_apps_correo.router)     # /apps/correo (rutas_apps_corr
 app.include_router(rutas_apps_calendario.router) # /apps/calendario (rutas_apps_calendario.py)
 app.include_router(rutas_apps_tareas.router)     # /apps/tareas (rutas_apps_tareas.py)
 app.include_router(rutas_apps_drive.router)      # /apps/drive (rutas_apps_drive.py)
+app.include_router(rutas_al_dia.router)          # /apps/al-dia, Jarvis pasivo (rutas_al_dia.py)
 app.include_router(rutas_estructura.router)      # /api/apps/resumen (rutas_estructura.py)
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)
@@ -123,6 +127,8 @@ def al_arrancar():
     calendario.arrancar()
     # Transcribe y cierra las reuniones que graba el bot de Meet (si está configurado).
     reuniones_trabajo.arrancar()
+    # Jarvis pasivo: el resumen «Al día» de cada persona a su hora (JARVIS_AL_DIA=0 lo apaga).
+    al_dia.arrancar()
 
     if not supabase_sesion.configurado():
         print(
@@ -2054,7 +2060,9 @@ def avisos_del_telefono(peticion: Request):
 
 @app.post("/api/avisos/{id_aviso}/visto")
 def marcar_aviso_visto(id_aviso: str, peticion: Request):
-    if not avisos.marcar_visto(peticion.state.usuario.id, id_aviso):
+    # Lo de Jarvis pasivo (entrega.py) usa el mismo id en la campanita y en el telefono.
+    de_jarvis = entrega.marcar_visto(peticion.state.usuario.id, id_aviso)
+    if not avisos.marcar_visto(peticion.state.usuario.id, id_aviso) and not de_jarvis:
         return JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
     return {"ok": True}
 

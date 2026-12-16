@@ -42,6 +42,9 @@ public class AvisosServicio extends Service {
     static final String BASE = "https://asistente.neboaiconsulting.com";
     private static final String CANAL_FIJO = "avisos-conexion";
     private static final String CANAL_AVISOS = "avisos-whatsapp";
+    // Lo que Jarvis entrega por su cuenta (backend/entrega.py: el resumen «Al día»…): llega por el
+    // mismo flujo con "canal": "jarvis". Un APK sin este canal igual lo muestra, en el de WhatsApp.
+    private static final String CANAL_JARVIS = "avisos-jarvis";
     private static final int FIJA = 7001;
     private static final int AVISO = 7002;   // cada aviso va con su id como etiqueta
 
@@ -88,6 +91,10 @@ public class AvisosServicio extends Service {
                 NotificationManager.IMPORTANCE_HIGH);
         avisos.setDescription("Los chats que Jarvis marca como importantes según tus reglas de Avisos.");
         nm.createNotificationChannel(avisos);
+        NotificationChannel jarvis = new NotificationChannel(CANAL_JARVIS, "Resúmenes y recordatorios de Jarvis",
+                NotificationManager.IMPORTANCE_HIGH);
+        jarvis.setDescription("El resumen «Al día» y lo que Jarvis te recuerda.");
+        nm.createNotificationChannel(jarvis);
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(FIJA, fija("Conectando…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -232,12 +239,13 @@ public class AvisosServicio extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent alTocar = PendingIntent.getActivity(this, id.hashCode(), abrir,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Builder(this, CANAL_AVISOS)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+        boolean deJarvis = "jarvis".equals(a.optString("canal"));
+        return new NotificationCompat.Builder(this, deJarvis ? CANAL_JARVIS : CANAL_AVISOS)
+                .setSmallIcon(deJarvis ? android.R.drawable.ic_dialog_info : android.R.drawable.stat_notify_chat)
                 .setContentTitle(a.optString("nombre", "WhatsApp"))
                 .setContentText(texto)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(texto))
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setCategory(deJarvis ? NotificationCompat.CATEGORY_REMINDER : NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(alTocar)
                 .setAutoCancel(true)
