@@ -169,6 +169,18 @@ def test_margen_y_modo_salen_de_los_ajustes():
     assert _de(rec["cuando"]) - _de(rec["salida"]) == timedelta(minutes=viaje + 30)
 
 
+def test_guardar_casa_despues_recalcula_la_salida():
+    rec = recordatorios.crear("u1", "Banco", "en 5 horas", lugar=f"{BANCO[0]}, {BANCO[1]}")
+    assert rec["viaje_fuente"] == "desconocido"   # sabe donde queda el banco, no desde donde sale
+    recordatorios.guardar_lugar("u1", "casa", "", *CASA)
+    rec = recordatorios.obtener("u1", rec["id"])
+    assert (rec["viaje_fuente"], rec["viaje_desde"]) == ("estimado", "casa")
+    recordatorios.guardar_ajustes("u1", {"margen_min": 40})
+    rec = recordatorios.obtener("u1", rec["id"])
+    assert _de(rec["cuando"]) - _de(rec["salida"]) == timedelta(minutes=rec["minutos_viaje"] + 40)
+    assert rec["avisar"] == rec["salida"]
+
+
 def test_sin_saber_donde_queda_cuenta_el_viaje_de_ajustes():
     rec = recordatorios.crear("u1", "Notaria", "en 4 horas", lugar="la notaria del centro")
     assert rec["lat"] is None and rec["viaje_fuente"] == "desconocido"

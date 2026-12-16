@@ -163,7 +163,8 @@ Recordatorios:
   hora que quedo, en una frase. No uses `recordar` para esto: `recordar` es la memoria.
 - Si tiene que IR a un sitio («tengo que estar en el banco a las 12»), pasa el sitio en `lugar`:
   Jarvis le avisa cuando le toque salir. Si no dijo hora, preguntala.
-- Para ver, posponer o cancelar: `ver_recordatorios`, `posponer_recordatorio`, `cancelar_recordatorio`.
+- Para ver o posponer: `ver_recordatorios`, `posponer_recordatorio` (sin preguntar). Para cancelar,
+  `cancelar_recordatorio` despues de preguntar una sola vez cual.
   Jarvis no le escribe a nadie mas por un recordatorio: solo le avisa a {nombre_usuario}."""
 
 
@@ -292,6 +293,7 @@ def guardar_ajustes(usuario_id: str, datos: dict) -> dict:
             (usuario_id, json.dumps(actual, ensure_ascii=False), _iso(_ahora())))
     if not actual["compartir_ubicacion"]:
         borrar_ubicacion(usuario_id, solo_ultima=True)
+    replanear(usuario_id)
     return actual
 
 
@@ -384,13 +386,17 @@ def guardar_lugar(usuario_id: str, nombre: str, direccion: str = "", lat=None, l
              _iso(_ahora())))
         fila = con.execute("SELECT id, nombre, direccion, lat, lon, creado FROM recordatorio_lugares "
                            "WHERE usuario_id = ? AND nombre = ?", (usuario_id, nombre)).fetchone()
+    replanear(usuario_id)
     return dict(fila)
 
 
 def borrar_lugar(usuario_id: str, id_lugar: str) -> bool:
     with _con() as con:
-        return con.execute("DELETE FROM recordatorio_lugares WHERE id = ? AND usuario_id = ?",
-                           (id_lugar, usuario_id)).rowcount == 1
+        borrado = con.execute("DELETE FROM recordatorio_lugares WHERE id = ? AND usuario_id = ?",
+                              (id_lugar, usuario_id)).rowcount == 1
+    if borrado:
+        replanear(usuario_id)
+    return borrado
 
 
 def _lugar_guardado(usuario_id: str, texto: str) -> dict | None:
@@ -704,6 +710,21 @@ def _toca_recalcular(rec: dict, ahora: datetime) -> bool:
         return False
     ultima = _de_iso(rec["viaje_calculado"]) if rec["viaje_calculado"] else None
     return rec["viaje_fuente"] != "google" or ultima is None or ahora - ultima >= timedelta(minutes=RECALCULAR_MIN)
+
+
+def replanear(usuario_id: str) -> None:
+    """Recalcula gratis la salida de los pendientes con lugar (cambio un lugar, el margen o el
+    modo). Los que ya tienen la ruta con trafico se recalculan solos al acercarse."""
+    aj = ajustes(usuario_id)
+    with _con() as con:
+        filas = [dict(f) for f in con.execute(
+            "SELECT * FROM recordatorios WHERE usuario_id = ? AND estado = 'pendiente' AND lugar IS NOT NULL "
+            "AND avisos = 0", (usuario_id,))]
+    for rec in filas:
+        try:
+            _planear(rec, aj, pagar=False)
+        except Exception:  # noqa: BLE001 - un recordatorio raro no frena los demas
+            continue
 
 
 # --------------------------------------------------------------------------

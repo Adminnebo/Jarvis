@@ -1531,8 +1531,8 @@ def posponer_recordatorio(id: str, minutos: str = "", cuando: str = "", usuario:
 
 
 @herramienta(
-    "Cancela un recordatorio de quien habla (ya no hace falta, o lo pidio quitar). No pide confirmacion. "
-    "El id sale de ver_recordatorios.",
+    "Cancela un recordatorio de quien habla. Antes pregunta UNA sola vez cual es (su texto y su hora); "
+    "con el si, cancelalo. El id sale de ver_recordatorios.",
     id="El id del recordatorio.",
 )
 def cancelar_recordatorio(id: str, usuario: str = "") -> str:  # noqa: A002
