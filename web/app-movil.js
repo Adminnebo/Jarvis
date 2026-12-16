@@ -6,7 +6,8 @@
    instalador de Android: la persona solo toca «Actualizar» (eso Android no deja saltarlo).
 
    Un APK de antes de la v14 no trae el plugin: ahí se ofrece bajar la nueva UNA vez con
-   Chrome (el enlace público del Release de GitHub); desde esa, ya se actualiza sola.
+   Chrome (el enlace público de este servidor, /descargar/jarvis.apk); desde esa, ya se
+   actualiza sola.
 
    La app le dice a Jarvis qué versión tiene (cabecera X-Jarvis-Movil-Version; 0 = antes de la
    v14) al abrirse, y así a quien tenga una vieja le llega «Hay una versión nueva de Jarvis». */
@@ -117,8 +118,13 @@ export async function bloqueDeLaApp() {
     const bajar = document.createElement("a");
     bajar.className = "boton-mini primario";
     bajar.textContent = "Bajar la app nueva";
-    bajar.href = nueva.descarga;
-    bajar.target = "_top";   // en el APK, Capacitor abre en Chrome lo que no es de Jarvis
+    // En el APK, Capacitor abre DENTRO de la app los enlaces de Jarvis (mismo dominio y https),
+    // y el WebView no baja APKs. Con http:// lo manda a Chrome (Bridge.launchIntent compara
+    // dominio y esquema) y el servidor lo pasa a https: se baja de Jarvis, no de GitHub.
+    const enlace = new URL(nueva.descarga, location.href);
+    enlace.protocol = "http:";
+    bajar.href = enlace.href;
+    bajar.target = "_top";
     bajar.rel = "noopener";
     acciones(bajar);
     return { caja, hayNueva };

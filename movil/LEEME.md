@@ -91,7 +91,8 @@ a la oreja.
   «Instalar apps desconocidas», baja el APK, comprueba sha256, paquete, versión más alta y
   la MISMA firma que la instalada, y abre el instalador de Android: la persona toca
   «Actualizar» (Android siempre lo pregunta). Un APK de antes de la v14 recibe un enlace para
-  bajar la nueva una vez con Chrome (`releases/latest/download/jarvis.apk`).
+  bajar la nueva una vez con Chrome (`https://asistente.neboaiconsulting.com/descargar/jarvis.apk`,
+  servido por Jarvis; el Release de GitHub es solo de donde el servidor la copia).
   **Publicar una versión = subir `versionCode`/`versionName` en `app/build.gradle` (y las notas
   en `novedades.json`) y unir a `main`.** Sin subir el `versionCode` no se publica nada.
 - `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las

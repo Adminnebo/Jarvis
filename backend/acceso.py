@@ -495,6 +495,9 @@ LIBRES = (
     # El service worker de las notificaciones Web Push (web/sw.js): con la redireccion al
     # login el registro falla sin avisar. No lleva datos: solo muestra lo que llega.
     "/sw.js",
+    # La app de Android para bajarla con Chrome, desde este servidor (rutas_movil.py). Es la
+    # misma que se puede bajar de GitHub; sin cuenta y clave no abre nada.
+    "/descargar/jarvis.apk",
     # Vuelve de Google sin cookie garantizada; la protege el state firmado (gmail.py).
     "/integraciones/gmail/callback",
     # Lo cargan los paneles de JH desde otro dominio (sin cookie de Jarvis).
