@@ -212,6 +212,13 @@ def permisos(refresh: str) -> set[str]:
     return set(conocidos)
 
 
+def permisos_guardados(refresh: str) -> set[str] | None:
+    """Los permisos ya conocidos, sin llamar a Google; None si aun no se saben."""
+    with _candado:
+        conocidos = _permisos.get(hashlib.sha256(refresh.encode()).hexdigest())
+    return set(conocidos) if conocidos is not None else None
+
+
 def partes_concedidas(refresh: str) -> list[dict]:
     """[{clave, nombre, concedido}] por cada cosa de PARTES, segun lo que dio la persona."""
     dados = permisos(refresh)

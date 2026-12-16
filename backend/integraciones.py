@@ -210,6 +210,76 @@ DESCRIPCION_EVOLUTION = ("Vincula tu WhatsApp escaneando un codigo QR, como What
 
 
 # --------------------------------------------------------------------------
+# Las cuentas conectadas de cada persona, para que Jarvis las conozca
+# --------------------------------------------------------------------------
+
+def cuentas_conectadas(usuario_id: str) -> list[dict]:
+    """Las apps que esta persona tiene conectadas ahora, con su direccion o numero.
+
+    Solo las suyas y solo las de estado 'conectado'. Sale todo de la base local:
+    no le pregunta nada a Google ni a Microsoft, asi que se puede llamar en cada
+    turno (y siempre esta al dia: conectar o desconectar se nota en el siguiente). [{app, nombre, cuenta, partes}]; cuenta es '' si no
+    se sabe la direccion.
+    """
+    with basedatos.conexion() as con:
+        filas = {f["app"]: f for f in con.execute(
+            "SELECT app, cuenta, token FROM integraciones WHERE usuario_id = ? AND estado = 'conectado'",
+            (usuario_id,)).fetchall()}
+    salida = []
+    if "gmail" in filas:
+        partes = ["correo"]
+        if calendario_google(usuario_id):
+            partes.append("calendario")
+        refresh = secretos.descifrar(filas["gmail"]["token"]) if filas["gmail"]["token"] else ""
+        dados = gmail.permisos_guardados(refresh) if refresh else None
+        if dados:   # solo si ya se sabe (Google lo dice al renovar); si no, no se pregunta
+            partes += [nombre for permiso, nombre in ((gmail.DRIVE, "Drive"), (gmail.TAREAS, "tareas"),
+                                                      (gmail.CONTACTOS, "contactos")) if permiso in dados]
+        salida.append({"app": "gmail", "nombre": "Gmail (Google)",
+                       "cuenta": _direccion(filas["gmail"]["cuenta"]), "partes": partes})
+    if "outlook" in filas:
+        # Por Zernio da correo y calendario; con la app propia (token de Microsoft), el correo.
+        partes = ["correo", "calendario"] if cuenta_outlook(usuario_id) else ["correo"]
+        salida.append({"app": "outlook", "nombre": "Outlook (Microsoft)",
+                       "cuenta": _direccion(filas["outlook"]["cuenta"]), "partes": partes})
+    if "whatsapp" in filas:
+        numero = filas["whatsapp"]["cuenta"] or ""
+        salida.append({"app": "whatsapp", "nombre": "WhatsApp",
+                       "cuenta": numero if any(c.isdigit() for c in numero) else "", "partes": []})
+    return salida
+
+
+def cuentas_para_prompt(usuario_id: str, nombre: str) -> str:
+    """El bloque de las instrucciones (texto y voz) con las cuentas conectadas de quien habla."""
+    cuentas = cuentas_conectadas(usuario_id)
+    if not cuentas and not any(app["configurado"]() for app in _APPS):
+        return ""   # este Jarvis no tiene integraciones: no hay nada que contar
+    if not cuentas:
+        return (f"\n\nCuentas conectadas de {nombre}: ninguna (ni Gmail, ni Outlook, ni WhatsApp). "
+                "Si pide algo de eso, dile que lo conecte en Integraciones.")
+    lineas = []
+    for c in cuentas:
+        cuenta = c["cuenta"] or ("conectado, sin numero registrado" if c["app"] == "whatsapp"
+                                 else "conectado, no tengo la direccion")
+        partes = f" ({', '.join(c['partes'])})" if c["partes"] else ""
+        lineas.append(f"- {c['nombre']}: {cuenta}{partes}")
+    return (f"\n\nCuentas conectadas de {nombre} (son suyas; no le preguntes la direccion):\n"
+            + "\n".join(lineas) + "\n"
+            "- \"Mi gmail\" o \"mi Google\" es la cuenta de Gmail de arriba y \"mi outlook\" o \"mi "
+            "hotmail\" la de Outlook, aunque la direccion sea de otro dominio. Si pide mandar algo a su "
+            "gmail o a su outlook, esa direccion es el destinatario; \"desde mi outlook\" o \"desde mi "
+            "gmail\" va en `desde`. Si dice solo \"mi correo\" y tiene los dos, pregunta cual.\n"
+            "- Si pide Gmail, Outlook o WhatsApp y no esta en esta lista, no esta conectado: dile que "
+            "lo conecte en Integraciones.")
+
+
+def _direccion(cuenta: str | None) -> str:
+    """La direccion tal cual, o '' si lo guardado no es un correo (Zernio a veces da solo un id)."""
+    cuenta = (cuenta or "").strip()
+    return cuenta if "@" in cuenta else ""
+
+
+# --------------------------------------------------------------------------
 # WhatsApp (Zernio): perfil propio de cada persona y la cuenta conectada
 # --------------------------------------------------------------------------
 
