@@ -93,7 +93,7 @@ def buzon_gmail(monkeypatch):
     """h1: dos correos sin leer (segun Gmail). h2: leido. Todo en Recibidos."""
     hilos = {"h1": [_m("h1", "h1", ["INBOX", "UNREAD"], AHORA - 3000), _m("m12", "h1", ["INBOX", "UNREAD"], AHORA - 2000)],
              "h2": [_m("h2", "h2", ["INBOX"], AHORA - 1000)]}
-    estado = {"hilos": hilos, "modificados": [], "puede": False}
+    estado = {"hilos": hilos, "modificados": [], "lote": [], "puede": False, "falla": False}
     monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_ID", "id")
     monkeypatch.setenv("GOOGLE_JARVIS_CLIENT_SECRET", "secreto")
     monkeypatch.setattr(gmail, "token_de_acceso", lambda r: "tok")
@@ -107,8 +107,21 @@ def buzon_gmail(monkeypatch):
         return [(m["id"], m["threadId"]) for m in todos if set(etiquetas) <= set(m["labelIds"])][:tope]
 
     monkeypatch.setattr(gmail, "mensajes_ids", ids)
-    monkeypatch.setattr(gmail, "modificar_hilos", lambda t, i, agregar=(), quitar=():
-                        estado["modificados"].append((list(i), list(agregar), list(quitar))))
+    def modificar_hilos(t, i, agregar=(), quitar=()):
+        if estado["falla"]:
+            raise gmail.ErrorGmail("Gmail respondio 500")
+        estado["modificados"].append((list(i), list(agregar), list(quitar)))
+
+    def modificar_mensajes(t, i, agregar=(), quitar=()):
+        """batchModify de mentira: cambia de verdad las etiquetas de estos correos de prueba."""
+        if estado["falla"]:
+            raise gmail.ErrorGmail("Gmail respondio 500")
+        estado["lote"].append((sorted(i), list(agregar), list(quitar)))
+        for m in (m for lista in hilos.values() for m in lista if m["id"] in i):
+            m["labelIds"] = [e for e in m["labelIds"] if e not in quitar] + [e for e in agregar if e not in m["labelIds"]]
+
+    monkeypatch.setattr(gmail, "modificar_hilos", modificar_hilos)
+    monkeypatch.setattr(gmail, "modificar_mensajes", modificar_mensajes)
     monkeypatch.setattr(gmail, "cambios", lambda t, desde: {"historyId": desde, "hilos": []})
     monkeypatch.setattr(gmail, "perfil", lambda t: {"email": "yo@gmail.com", "historyId": "9"})
     monkeypatch.setattr(apps_correo, "mensaje_para_ver", lambda t, m: {
@@ -164,7 +177,7 @@ def test_una_respuesta_nueva_lo_vuelve_a_no_leido(cliente, buzon_gmail):
 
 def test_marcar_sin_permiso_de_ordenar_queda_en_jarvis(cliente, buzon_gmail):
     r = cliente.post(f"{API}/acciones", json={"ids": ["h2"], "accion": "no_leido"})
-    assert r.status_code == 200 and r.json() == {"ok": True, "solo_jarvis": True}
+    assert r.status_code == 200 and r.json() == {"ok": True, "solo_jarvis": True, "no_sincronizados": 0}
     assert _lista(cliente)["h2"]["no_leido"] is True
     cliente.post(f"{API}/acciones", json={"ids": ["h2"], "accion": "leido"})
     assert _lista(cliente)["h2"]["no_leido"] is False
@@ -174,7 +187,7 @@ def test_marcar_sin_permiso_de_ordenar_queda_en_jarvis(cliente, buzon_gmail):
 def test_con_permiso_tambien_cambia_gmail_como_antes(cliente, buzon_gmail):
     buzon_gmail["puede"] = True
     r = cliente.post(f"{API}/acciones", json={"ids": ["h1"], "accion": "leido"})
-    assert r.json() == {"ok": True, "solo_jarvis": False}
+    assert r.json() == {"ok": True, "solo_jarvis": False, "no_sincronizados": 0}
     assert buzon_gmail["modificados"] == [(["h1"], [], ["UNREAD"])]
     assert _lista(cliente)["h1"]["no_leido"] is False
 
@@ -334,3 +347,190 @@ def test_ruta_outlook_marcar_sin_permiso(graph, monkeypatch):
     r = c.post(f"{API}/acciones?buzon=outlook", json={"ids": [corto(usuario="admin")], "accion": "leido"})
     assert r.status_code == 200 and r.json()["solo_jarvis"] is True and not graph["hechos"]("PATCH")
     assert correos_leidos.marcas("admin", "outlook", ["m1"])["m1"][0] is True
+
+
+# --------------------------------------------------------------------------
+# Pasarlo tambien a Gmail / Outlook (correos_proveedor.py). Todo de mentira.
+# --------------------------------------------------------------------------
+
+def _sin_leer_en_gmail(buzon_gmail):
+    return sorted(m["id"] for lista in buzon_gmail["hilos"].values() for m in lista if "UNREAD" in m["labelIds"])
+
+
+def test_si_gmail_falla_la_marca_de_jarvis_queda(cliente, buzon_gmail):
+    buzon_gmail["puede"], buzon_gmail["falla"] = True, True
+    r = cliente.post(f"{API}/acciones", json={"ids": ["h1"], "accion": "leido"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "solo_jarvis": False, "no_sincronizados": 1}
+    assert _lista(cliente)["h1"]["no_leido"] is False
+
+
+def test_marcar_todo_con_permiso_pasa_a_gmail_en_lote_y_deshacer_lo_vuelve(cliente, buzon_gmail):
+    buzon_gmail["puede"] = True
+    cliente.post(f"{API}/acciones", json={"ids": ["h2"], "accion": "no_leido"})   # sin leer solo en Jarvis
+    buzon_gmail["modificados"].clear()
+    r = cliente.post(f"{API}/leer-todo", json={"etiqueta": "INBOX", "visibles": ["h1", "h2"]}).json()
+    assert r["cuantos"] == 2 and r["clave"] and r["quedan"] is False
+    assert r["proveedor"] == {"sincronizados": 2, "fallidos": 0, "sin_permiso": False, "quedan": 0}
+    assert buzon_gmail["lote"] == [(["h1", "m12"], [], ["UNREAD"])]   # un solo pedido, los dos correos
+    assert buzon_gmail["modificados"] == []                           # nada hilo por hilo
+    assert _sin_leer_en_gmail(buzon_gmail) == []
+    assert set(_lista(cliente, "&no_leidos=1")) == set()
+
+    d = cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).json()
+    assert d["ok"] and set(d["hilos"]) >= {"h1", "h2"} and d["proveedor"]["sincronizados"] == 2
+    assert buzon_gmail["lote"][1] == (["h1", "m12"], ["UNREAD"], [])
+    assert _sin_leer_en_gmail(buzon_gmail) == ["h1", "m12"]
+    assert set(_lista(cliente, "&no_leidos=1")) == {"h1", "h2"}       # h2 vuelve a su marca de Jarvis
+    assert _sin_leer_en_gmail(buzon_gmail) == ["h1", "m12"]           # h2 nunca se toco en Gmail
+
+
+def test_marcar_todo_sin_permiso_no_toca_gmail(cliente, buzon_gmail):
+    r = cliente.post(f"{API}/leer-todo", json={"etiqueta": "INBOX"}).json()
+    assert r["cuantos"] == 1 and r["proveedor"]["sin_permiso"] is True
+    assert buzon_gmail["lote"] == [] and buzon_gmail["modificados"] == []
+    assert _lista(cliente)["h1"]["no_leido"] is False
+    d = cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).json()
+    assert d["ok"] and buzon_gmail["lote"] == []
+    assert _lista(cliente)["h1"]["no_leido"] is True
+
+
+def test_marcar_todo_si_gmail_falla_queda_en_jarvis_y_lo_cuenta(cliente, buzon_gmail):
+    buzon_gmail["puede"], buzon_gmail["falla"] = True, True
+    r = cliente.post(f"{API}/leer-todo", json={"etiqueta": "INBOX"})
+    assert r.status_code == 200
+    assert r.json()["proveedor"] == {"sincronizados": 0, "fallidos": 2, "sin_permiso": False, "quedan": 0}
+    assert _lista(cliente)["h1"]["no_leido"] is False
+    buzon_gmail["falla"] = False
+    cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r.json()["clave"]})
+    assert buzon_gmail["lote"] == []   # no se pasa a Gmail lo que nunca llego alla
+
+
+def test_deshacer_solo_quien_lo_hizo_y_una_vez(cliente, buzon_gmail, monkeypatch):
+    r = cliente.post(f"{API}/leer-todo", json={"etiqueta": "INBOX"}).json()
+    integraciones.guardar_gmail("ana", "ana@gmail.com", "refresh-2", "100")
+    ana = _entrar(monkeypatch, "la-de-ana")
+    assert ana.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).status_code == 410
+    assert cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).status_code == 200
+    assert cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).status_code == 410
+    assert cliente.post(f"{API}/leer-todo/deshacer", json={"clave": "inventada"}).status_code == 410
+
+
+def test_deshacer_vence(cliente, buzon_gmail, monkeypatch):
+    r = cliente.post(f"{API}/leer-todo", json={"etiqueta": "INBOX"}).json()
+    monkeypatch.setattr(correos_sin_leer, "VIDA_DESHACER", -1)
+    assert cliente.post(f"{API}/leer-todo/deshacer", json={"clave": r["clave"]}).status_code == 410
+
+
+def test_tope_por_vez(monkeypatch):
+    from backend import correos_proveedor
+    llamadas = []
+    monkeypatch.setattr(correos_proveedor, "_token_gmail", lambda u: "tok")
+    monkeypatch.setattr(gmail, "modificar_mensajes", lambda t, ids, agregar=(), quitar=(): llamadas.append(list(ids)))
+    r = correos_proveedor.mensajes("u1", "gmail", [f"m{i}" for i in range(650)] + ["m0"], True)
+    assert len(llamadas) == 1 and len(llamadas[0]) == correos_proveedor.MAX_SINCRONIZAR
+    assert r["sincronizados"] == 500 and r["quedan"] == 150
+
+
+def test_batch_modify_de_a_mil(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr(gmail, "_api", lambda metodo, ruta, token, **kw: pedidos.append((metodo, ruta, kw["json"])))
+    gmail.modificar_mensajes("tok", [f"m{i}" for i in range(2500)], quitar=["UNREAD"])
+    assert [(m, r, len(j["ids"])) for m, r, j in pedidos] == [("POST", "/messages/batchModify", 1000)] * 2 + \
+        [("POST", "/messages/batchModify", 500)]
+    assert pedidos[0][2]["removeLabelIds"] == ["UNREAD"] and pedidos[0][2]["addLabelIds"] == []
+
+
+# --- herramientas (chat y voz) con permiso ---
+
+def test_herramientas_con_permiso_tambien_cambian_gmail(con_herramientas, buzon_gmail):
+    buzon_gmail["puede"] = True
+    con_herramientas("leer_correo", id="m12")
+    assert buzon_gmail["modificados"] == [(["h1"], [], ["UNREAD"])]
+    texto = con_herramientas("marcar_correo", id="h2", como="no_leido")
+    assert "Gmail" in texto and buzon_gmail["modificados"][-1] == (["h2"], ["UNREAD"], [])
+    texto = con_herramientas("marcar_correo", id="todos")
+    assert "Tambien quedo asi en Gmail" in texto
+    assert buzon_gmail["lote"] and buzon_gmail["lote"][-1][2] == ["UNREAD"]
+
+
+def test_herramientas_sin_permiso_solo_jarvis(con_herramientas, buzon_gmail):
+    con_herramientas("leer_correo", id="m12")
+    texto = con_herramientas("marcar_correo", id="h2", como="no_leido")
+    assert "sigue igual" in texto
+    assert buzon_gmail["modificados"] == [] and buzon_gmail["lote"] == []
+
+
+def test_leer_algo_ya_leido_no_llama_a_gmail(con_herramientas, buzon_gmail):
+    buzon_gmail["puede"] = True
+    con_herramientas("leer_correo", id="h2")   # Gmail ya lo tiene leido
+    assert buzon_gmail["modificados"] == []
+
+
+# --- Outlook ---
+
+def _con_batch(graph, monkeypatch, fallan=(), caido=False):
+    """Agrega $batch al Graph de mentira: anota cada lote y contesta por pedido."""
+    import httpx
+    from backend import microsoft
+    previo = microsoft._http()
+    graph["lotes"] = []
+
+    def responder(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/$batch"):
+            pedidos = json.loads(r.content)["requests"]
+            graph["lotes"].append(pedidos)
+            if caido:
+                return httpx.Response(503, json={"error": {"message": "caido"}})
+            return httpx.Response(200, json={"responses": [
+                {"id": p["id"], "status": 404 if p["url"].rsplit("/", 1)[1] in fallan else 200} for p in pedidos]})
+        return previo.send(r)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(responder))
+    monkeypatch.setattr(microsoft, "_http", lambda: cliente)
+
+
+def test_graph_batch_de_a_veinte(graph, monkeypatch):
+    from backend import microsoft
+    _con_batch(graph, monkeypatch, fallan={"m7", "m33"})
+    fallidos = microsoft.leidos_en_lote("at", [f"m{i}" for i in range(45)], True)
+    assert sorted(len(l) for l in graph["lotes"]) == [5, 20, 20]
+    assert all(p["method"] == "PATCH" and p["body"] == {"isRead": True} for l in graph["lotes"] for p in l)
+    assert sorted(fallidos) == ["m33", "m7"]
+
+
+def test_graph_batch_caido_cuenta_todo_el_lote(graph, monkeypatch):
+    from backend import microsoft
+    _con_batch(graph, monkeypatch, caido=True)
+    assert len(microsoft.leidos_en_lote("at", [f"m{i}" for i in range(25)], False)) == 25
+
+
+def test_outlook_graph_marcar_todo_y_deshacer(graph, monkeypatch):
+    _con_batch(graph, monkeypatch)
+    graph["lista"] = [mensaje("m1", CONV, leido=False)]
+    graph["conv"][CONV] = [mensaje("m1", CONV, leido=False)]
+    integraciones.guardar_outlook_microsoft("admin", "ana@contoso.com", "rt0")
+    c = _entrar(monkeypatch)
+    r = c.post(f"{API}/leer-todo?buzon=outlook", json={"etiqueta": "INBOX"}).json()
+    assert r["cuantos"] == 1 and r["proveedor"]["sincronizados"] == 1
+    assert [(p["url"], p["body"]) for p in graph["lotes"][0]] == [("/me/messages/m1", {"isRead": True})]
+    d = c.post(f"{API}/leer-todo/deshacer?buzon=outlook", json={"clave": r["clave"]}).json()
+    assert d["ok"] and [(p["url"], p["body"]) for p in graph["lotes"][1]] == [("/me/messages/m1", {"isRead": False})]
+
+
+def test_outlook_graph_marcar_un_hilo_con_permiso(graph, monkeypatch):
+    graph["conv"][CONV] = [mensaje("m1", CONV, leido=False)]
+    integraciones.guardar_outlook_microsoft("admin", "ana@contoso.com", "rt0")
+    c = _entrar(monkeypatch)
+    r = c.post(f"{API}/acciones?buzon=outlook", json={"ids": [corto(usuario="admin")], "accion": "leido"})
+    assert r.json() == {"ok": True, "solo_jarvis": False, "no_sincronizados": 0}
+    assert graph["hechos"]("PATCH")   # el mismo camino de antes en la pestaña
+
+
+def test_zernio_marcar_todo_queda_solo_en_jarvis(por_zernio):
+    hecho = correos_sin_leer.leer_todo("u1", "outlook", "INBOX", "", [])
+    assert hecho["hilos"] == ["zt1"] and hecho["proveedor"]["sincronizados"] == 0
+    filas, _ = aco.hilos("u1", "INBOX", "", "")
+    assert correos_leidos.aplicar("u1", "outlook", filas)[0]["no_leido"] is False
+    correos_sin_leer.deshacer_leer_todo("u1", hecho["clave"])
+    filas, _ = aco.hilos("u1", "INBOX", "", "")
+    assert correos_leidos.aplicar("u1", "outlook", filas)[0]["no_leido"] is True

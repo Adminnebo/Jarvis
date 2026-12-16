@@ -851,7 +851,7 @@ def buscar_correos(consulta: str, cuantos: str = "10", usuario: str = "") -> str
 @herramienta(
     "Lee un correo completo (con su hilo), de Gmail o de Outlook. El id sale de "
     "buscar_correos, correos_sin_leer o ver_avisos. Resume al leerlo en voz alta. Queda "
-    "marcado como leido en Jarvis.",
+    "marcado como leido en Jarvis (y en Gmail/Outlook si la cuenta dio permiso de ordenar).",
     disponible=_correo_disponible,
     id="El id del correo, tal cual (con 'o:' si es de Outlook).",
 )
@@ -875,7 +875,8 @@ def correos_sin_leer(cuantos: str = "10", usuario: str = "") -> str:
 
 
 @herramienta(
-    "Marca un correo como leido o no leido en Jarvis (no cambia Gmail ni Outlook). Usala "
+    "Marca un correo como leido o no leido en Jarvis y, si la cuenta dio permiso de ordenar, "
+    "tambien en Gmail/Outlook. Usala "
     "cuando diga 'marcalo como leido', 'dejalo sin leer' o 'marca todos como leidos' "
     "(id='todos', solo para leidos).",
     disponible=_correo_disponible,
