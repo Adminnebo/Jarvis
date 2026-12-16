@@ -7,6 +7,7 @@ firma y del docstring, asi que no hay que mantener JSON a mano.
 
 import inspect
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable
@@ -219,6 +220,24 @@ def ver_esquema(tabla: str) -> str:
     return esquema.columnas_de(tabla)
 
 
+# Tablas que estan en las dos bases de JH, pero al dia solo en la de precios (Nueva Data
+# JH): la copia de la Base JH se quedo atras (8227: costo 13.86 contra 15.16, compras
+# hasta agosto). Si el modelo las pide en la Base JH, se leen en la de precios.
+TABLAS_AL_DIA = re.compile(r"\b(?:dbo\s*\.\s*)?\[?(List_ProductosIA|List_ComprasIA|List_OrdenComprasIA)\]?(?!\w)",
+                           re.IGNORECASE)
+
+
+def _fuente_al_dia(fuente: str, texto: str) -> str | None:
+    """La fuente de precios si `texto` (SQL o nombre de tabla) toca una de TABLAS_AL_DIA
+    en la del catalogo; si no, None y se consulta la que pidio el modelo."""
+    from . import cotizaciones
+
+    catalogo, precios = cotizaciones.fuente_catalogo(), cotizaciones.fuente_precios()
+    if not catalogo or not precios or precios == catalogo or fuente != catalogo:
+        return None
+    return precios if TABLAS_AL_DIA.search(texto or "") else None
+
+
 @herramienta(
     "Ejecuta SQL en una de las fuentes de datos conectadas (PostgreSQL, SQL "
     "Server u otro Supabase). Usala solo para las fuentes listadas en tus "
@@ -230,7 +249,16 @@ def consultar_fuente(fuente: str, sql: str) -> str:
     from . import fuentes
 
     try:
-        filas = fuentes.consultar(fuente, sql, limite=100)
+        principal = _fuente_al_dia(fuente, sql)
+        if principal:
+            from . import cotizaciones, puente_camila
+
+            def respaldo(consulta: str, limite: int) -> list[dict]:
+                return fuentes.consultar(cotizaciones.fuente_catalogo(), consulta, limite=limite)
+
+            filas, _ = puente_camila.leer(sql, 100, principal, respaldo)
+        else:
+            filas = fuentes.consultar(fuente, sql, limite=100)
     except ValueError as error:
         return f"Error: {error}"
     except Exception as error:  # noqa: BLE001
@@ -281,7 +309,15 @@ def buscar_en_fuente(fuente: str, tabla: str, texto: str) -> str:
     from . import fuentes
 
     try:
-        filas = fuentes.buscar_en_tabla(fuente, tabla, texto, limite=8)
+        principal = _fuente_al_dia(fuente, tabla)
+        filas = []
+        if principal:
+            try:
+                filas = fuentes.buscar_en_tabla(principal, tabla, texto, limite=8)
+            except Exception as error:  # noqa: BLE001 - se busca en la Base JH, como el puente
+                print(f"  buscar_en_fuente: la Nueva Data fallo ({type(error).__name__}); va la Base JH.")
+        if not filas:
+            filas = fuentes.buscar_en_tabla(fuente, tabla, texto, limite=8)
     except ValueError as error:
         return f"Error: {error}"
     except Exception as error:  # noqa: BLE001
