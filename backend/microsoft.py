@@ -24,9 +24,10 @@ URL_TOKEN = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 URL_GRAPH = "https://graph.microsoft.com/v1.0"
 LEER = "mail.read"
 ENVIAR = "mail.send"
-PERMISOS = ("openid", "email", "offline_access", "User.Read", "Mail.Read", "Mail.Send")
+ORDENAR = "mail.readwrite"   # archivar, eliminar, marcar, mover y borradores (pestaña Correo)
+PERMISOS = ("openid", "email", "offline_access", "User.Read", "Mail.Read", "Mail.ReadWrite", "Mail.Send")
 # Lo que se muestra en la tarjeta: (clave, nombre, permisos que hacen falta).
-PARTES = (("correo", "Correo: leer y enviar", (LEER, ENVIAR)),)
+PARTES = (("correo", "Correo: leer, enviar y ordenar", (LEER, ENVIAR, ORDENAR)),)
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/microsoft/callback"
 CAMPOS = "id,conversationId,subject,from,toRecipients,replyTo,receivedDateTime,bodyPreview"
 # El cuerpo en texto (no HTML); uniqueBody es solo lo nuevo de cada correo, sin la cita.
@@ -118,9 +119,36 @@ def renovar(refresh: str) -> dict:
 # Graph: correo
 # --------------------------------------------------------------------------
 
-def _api(metodo: str, ruta: str, token: str, **kwargs) -> dict:
-    cabeceras = {"authorization": f"Bearer {token}", **TEXTO, **kwargs.pop("headers", {})}
-    r = _http().request(metodo, URL_GRAPH + ruta, headers=cabeceras, **kwargs)
+def _pedir(metodo: str, ruta: str, token: str, texto: bool = True, **kwargs) -> httpx.Response:
+    """`ruta` relativa a Graph, o una direccion completa de Graph (los @odata.nextLink)."""
+    url = ruta if ruta.startswith(URL_GRAPH + "/") else URL_GRAPH + ruta
+    cabeceras = {"authorization": f"Bearer {token}", **(TEXTO if texto else {}), **kwargs.pop("headers", {})}
+    r = _http().request(metodo, url, headers=cabeceras, **kwargs)
+    _revisar(r)
+    return r
+
+
+def _api(metodo: str, ruta: str, token: str, texto: bool = True, **kwargs) -> dict:
+    """La respuesta en JSON. `texto=False`: el cuerpo de los correos en HTML (la bandeja)."""
+    r = _pedir(metodo, ruta, token, texto, **kwargs)
+    return r.json() if r.content else {}
+
+
+def crudo(ruta: str, token: str, maximo: int) -> bytes:
+    """Los bytes de un adjunto ($value), sin pasar de `maximo`."""
+    with _http().stream("GET", URL_GRAPH + ruta, headers={"authorization": f"Bearer {token}"}) as r:
+        if r.status_code >= 400:
+            r.read()
+            _revisar(r)
+        datos = bytearray()
+        for trozo in r.iter_bytes():
+            datos += trozo
+            if len(datos) > maximo:
+                raise ErrorMicrosoft("El adjunto es demasiado grande para verlo aqui.", status=413)
+        return bytes(datos)
+
+
+def _revisar(r: httpx.Response) -> None:
     if r.status_code == 401:
         raise ErrorMicrosoft("Microsoft no acepto el acceso a Outlook.", revocado=True, status=401)
     if r.status_code == 429:
@@ -132,7 +160,6 @@ def _api(metodo: str, ruta: str, token: str, **kwargs) -> dict:
         except ValueError:
             detalle = r.text[:200]
         raise ErrorMicrosoft(f"Outlook respondio {r.status_code}: {detalle}", status=r.status_code)
-    return r.json() if r.content else {}
 
 
 def yo(token: str) -> str:

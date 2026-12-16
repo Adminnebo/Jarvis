@@ -104,8 +104,8 @@ def token(usuario_id: str) -> str:
     raise _graph_error(usuario_id, fallo) from fallo   # fuera del candado: olvidar() lo toma
 
 
-def partes(usuario_id: str) -> list[dict]:
-    """Lo que dio la persona en Microsoft, para la tarjeta (una linea por cosa)."""
+def permisos(usuario_id: str) -> set[str]:
+    """Los permisos que dio la persona en Microsoft (en minusculas, sin el prefijo de Graph)."""
     with _candado_token:
         conocidos = _permisos.get(usuario_id)
     if conocidos is None:
@@ -113,7 +113,24 @@ def partes(usuario_id: str) -> list[dict]:
         token(usuario_id)
         with _candado_token:
             conocidos = _permisos.get(usuario_id, set())
-    return microsoft.partes(conocidos)
+    return set(conocidos)
+
+
+def partes(usuario_id: str) -> list[dict]:
+    """Lo que dio la persona en Microsoft, para la tarjeta (una linea por cosa)."""
+    return microsoft.partes(permisos(usuario_id))
+
+
+def puede_ordenar(usuario_id: str) -> bool:
+    """Si dio Mail.ReadWrite: archivar, eliminar, marcar, mover y borradores en la pestaña Correo."""
+    return microsoft.ORDENAR in permisos(usuario_id)
+
+
+def via(usuario_id: str) -> str | None:
+    """'graph' (app propia), 'zernio' (lo de antes) o None si no tiene Outlook."""
+    if por_graph(usuario_id):
+        return "graph"
+    return "zernio" if integraciones.cuenta_outlook(usuario_id) else None
 
 
 def conectar_microsoft(usuario_id: str, codigo: str) -> str:

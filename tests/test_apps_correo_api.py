@@ -42,8 +42,10 @@ def test_sin_gmail_es_409(cliente):
 
 def test_estado(conectado, monkeypatch):
     monkeypatch.setattr(gmail, "perfil", lambda t: {"email": "yo@gmail.com", "historyId": "555"})
-    assert conectado.get("/api/apps/correo/estado").json() == {
+    datos = conectado.get("/api/apps/correo/estado").json()
+    assert {k: datos[k] for k in ("conectado", "cuenta", "modificar", "historyId")} == {
         "conectado": True, "cuenta": "yo@gmail.com", "modificar": True, "historyId": "555"}
+    assert datos["buzon"] == "gmail" and [b["id"] for b in datos["buzones"]] == ["gmail"]
 
 
 def test_estado_sin_conectar(cliente):

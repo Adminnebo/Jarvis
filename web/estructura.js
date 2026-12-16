@@ -347,7 +347,7 @@ async function abrirAvisos(boton) {
         }
         if (a.tipo !== "correo") return;
         if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
-        else if (a.app === "gmail") { ir("correo"); estado.marcos.get("correo")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
+        else if (a.app === "gmail" || (a.app === "outlook" && a.hilo)) { ir("correo"); estado.marcos.get("correo")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
         else preguntar(`Léeme el correo con id ${a.ref}`);
       });
       lista.appendChild(b);
