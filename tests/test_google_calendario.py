@@ -37,7 +37,7 @@ def test_eventos_normaliza_como_zernio(api):
                    "start": "2026-11-20T15:00:00-04:00", "end": "2026-11-20T15:30:00-04:00",
                    "participants": [{"email": "ana@gmail.com", "name": None, "self": True, "status": "accepted"},
                                     {"email": "p@x.com", "name": "Pedro", "self": False, "status": "pending"}],
-                   "conferencing": {"url": "https://meet.google.com/abc"}}
+                   "conferencing": {"url": "https://meet.google.com/abc"}, "location": ""}
     assert dos["allDay"] and dos["start"] == "2026-11-21" and dos["conferencing"] is None
     p = pedidos[0]
     assert p.headers["authorization"] == "Bearer tok"

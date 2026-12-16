@@ -65,6 +65,7 @@ def _normalizar(e: dict) -> dict:
                           **({"resource": True} if a.get("resource") else {})}
                          for a in e.get("attendees") or []],
         "conferencing": {"url": video} if video else None,
+        "location": e.get("location") or "",   # recordatorios de salida (recordatorios.py)
     }
 
 

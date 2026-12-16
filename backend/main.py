@@ -73,6 +73,8 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_apps_meet,
     rutas_apps_whatsapp,
     rutas_estructura,
+    rutas_recordatorios,
+    recordatorios,
     rutas_reuniones,
     rutas_salas,
     reuniones_trabajo,
@@ -98,6 +100,7 @@ app.include_router(rutas_apps_meet.router)       # /apps/meet (rutas_apps_meet.p
 app.include_router(rutas_estructura.router)      # /api/apps/resumen (rutas_estructura.py)
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)
+app.include_router(rutas_recordatorios.router)   # /apps/recordatorios y su API (Jarvis pasivo, fase 2)
 
 
 @app.on_event("startup")
@@ -131,6 +134,8 @@ def al_arrancar():
     reuniones_trabajo.arrancar()
     # Jarvis pasivo: el resumen «Al día» de cada persona a su hora (JARVIS_AL_DIA=0 lo apaga).
     al_dia.arrancar()
+    # Jarvis pasivo, fase 2: entrega los recordatorios y arma los automaticos (solo lectura).
+    recordatorios.arrancar()
 
     if not supabase_sesion.configurado():
         print(

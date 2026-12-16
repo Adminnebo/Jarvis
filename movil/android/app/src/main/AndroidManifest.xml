@@ -109,6 +109,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Recordatorios con lugar (UbicacionPlugin + UbicacionTrabajo): solo la ubicación aproximada,
+         y en segundo plano solo si la persona da «Permitir siempre». Se enciende en
+         Recordatorios › Ajustes. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Saber si está la app Meta AI, la que conecta los lentes con otras apps. -->

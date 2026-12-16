@@ -91,6 +91,8 @@ dependencies {
     // Reloj (reloj/): adb pair/connect/install por Wi-Fi desde el telefono, para instalar
     // la app del reloj sin Play Store ni computadora.
     implementation "com.flyfishxu:kadb:2.1.1"   // 2.1.2+ pide compileSdk 37
+    // Recordatorios con lugar (UbicacionTrabajo): mandar la ubicación aproximada cada 15 min.
+    implementation "androidx.work:work-runtime:2.10.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

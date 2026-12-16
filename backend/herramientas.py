@@ -147,7 +147,8 @@ def ejecutar(nombre: str, argumentos_json: str, usuario: str) -> str:
 @herramienta(
     "Guarda de forma permanente un dato sobre el usuario, sus preferencias, "
     "personas, proyectos o rutinas. Usala en cuanto el usuario mencione algo "
-    "que valga la pena recordar en futuras conversaciones, sin preguntarle.",
+    "que valga la pena recordar en futuras conversaciones, sin preguntarle. No es para "
+    "«recuerdame X a tal hora»: eso es crear_recordatorio.",
     contenido="El hecho a recordar, escrito en tercera persona y completo por si solo",
     categoria="Una de: personal, trabajo, preferencias, contactos, proyectos, general",
 )
@@ -1435,6 +1436,107 @@ def confirmar_respuesta_chat(usuario: str = "") -> str:
     from . import whatsapp_chats
 
     return _chat(whatsapp_chats.confirmar, usuario)
+
+
+# --------------------------------------------------------------------------
+# Recordatorios (Jarvis pasivo, fase 2: recordatorios.py)
+# --------------------------------------------------------------------------
+
+def _rec(funcion, *args) -> str:
+    from . import recordatorios
+
+    try:
+        return funcion(*args)
+    except recordatorios.ErrorRecordatorio as error:
+        return str(error)
+
+
+def _crear_recordatorio(usuario: str, texto: str, cuando: str, lugar: str, modo: str) -> str:
+    from . import recordatorios
+
+    return recordatorios.crear(usuario, texto, cuando, lugar=lugar, modo=modo)["resumen"]
+
+
+def _ver_recordatorios(usuario: str, cuales: str) -> str:
+    from . import recordatorios
+
+    cuales = "pasados" if (cuales or "").strip().lower().startswith("pasad") else "proximos"
+    lista = recordatorios.listar(usuario, cuales, limite=30)
+    if not lista:
+        return "No tienes recordatorios pendientes." if cuales == "proximos" else "No hay recordatorios pasados."
+    lineas = []
+    for r in lista:
+        extra = []
+        if r["lugar"]:
+            extra.append(f"en {r['lugar_nombre'] or r['lugar']}")
+            if r["salida_legible"] and r["estado"] == "pendiente":
+                extra.append(f"salir {r['salida_legible']}")
+        if r["origen"] != "manual":
+            extra.append({"calendario": "del calendario", "tareas": "de Google Tasks",
+                          "correo": "de un correo"}.get(r["origen"], r["origen"]))
+        if cuales == "pasados":
+            extra.append(r["estado"])
+        lineas.append(f"- {r['cuando_legible']} · {r['texto']}" + (f" ({', '.join(extra)})" if extra else "")
+                      + f" [id {r['id']}]")
+    return "\n".join(lineas)
+
+
+def _posponer_recordatorio(usuario: str, id_: str, minutos: str, cuando: str) -> str:
+    from . import recordatorios
+
+    return recordatorios.posponer(usuario, id_, minutos or None, cuando)["resumen"]
+
+
+def _cancelar_recordatorio(usuario: str, id_: str) -> str:
+    from . import recordatorios
+
+    rec = recordatorios.cancelar(usuario, id_)
+    return f"Cancelado: «{rec['texto']}»."
+
+
+@herramienta(
+    "Crea un recordatorio para quien habla: «recuerdame llamar a Carlos mañana a las 9», «en 20 minutos», "
+    "«tengo que estar en el banco a las 12». Es para ella misma: NO pidas confirmacion, crealo y di en una "
+    "frase lo que devuelve (la hora que quedo). Si dice un lugar fisico al que tiene que ir, pasalo en "
+    "`lugar`: Jarvis le avisa cuando sea hora de salir segun lo que tarda en llegar.",
+    texto="Lo que hay que recordar, corto y claro (ej. «Llamar a Carlos por la cotizacion»).",
+    cuando="Cuando, tal cual lo dijo («mañana a las 9», «en 20 minutos», «el viernes a las 3 de la tarde») "
+           "o AAAA-MM-DD HH:MM en su hora local. Con lugar, es la hora a la que tiene que ESTAR alli.",
+    lugar="Opcional: a donde tiene que ir (nombre o direccion: «Banco Popular de la 27», «casa», «la oficina»). "
+          "Vacio si no hay que ir a ningun lado.",
+    modo="Opcional: carro, moto o caminando. Vacio = el de sus ajustes.",
+)
+def crear_recordatorio(texto: str, cuando: str, lugar: str = "", modo: str = "", usuario: str = "") -> str:
+    return _rec(_crear_recordatorio, usuario, texto, cuando, lugar, modo)
+
+
+@herramienta(
+    "Lista los recordatorios de quien habla (los proximos por defecto) con su id: los que pidio y los "
+    "automaticos (reuniones con lugar, tareas que vencen hoy, correos con plazo).",
+    cuales="Opcional: «proximos» (por defecto) o «pasados».",
+)
+def ver_recordatorios(cuales: str = "", usuario: str = "") -> str:
+    return _rec(_ver_recordatorios, usuario, cuales)
+
+
+@herramienta(
+    "Pospone un recordatorio (que avise otra vez mas tarde). Sin minutos ni cuando, usa los minutos de sus "
+    "ajustes. No pide confirmacion. El id sale de ver_recordatorios.",
+    id="El id del recordatorio.",
+    minutos="Opcional: en cuantos minutos avisar otra vez (ej. 30).",
+    cuando="Opcional: a que hora avisar otra vez, como en crear_recordatorio.",
+)
+def posponer_recordatorio(id: str, minutos: str = "", cuando: str = "", usuario: str = "") -> str:  # noqa: A002
+    return _rec(_posponer_recordatorio, usuario, id, minutos, cuando)
+
+
+@herramienta(
+    "Cancela un recordatorio de quien habla. Antes pregunta UNA sola vez cual es (su texto y su hora); "
+    "con el si, cancelalo. El id sale de ver_recordatorios.",
+    id="El id del recordatorio.",
+)
+def cancelar_recordatorio(id: str, usuario: str = "") -> str:  # noqa: A002
+    return _rec(_cancelar_recordatorio, usuario, id)
 
 
 # --------------------------------------------------------------------------

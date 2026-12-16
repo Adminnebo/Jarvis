@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <title>Recordatorios · Jarvis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/recordatorios.css">
+</head>
+<body>
+  <header class="jarvis-barra">
+    <a href="/" class="jarvis-volver" aria-label="Volver a Jarvis">&larr; Jarvis</a>
+  </header>
+
+  <main class="r">
+    <header class="r-arriba">
+      <h1>Recordatorios</h1>
+      <nav class="r-pestanas" role="tablist" aria-label="Qué ver">
+        <button type="button" role="tab" class="r-pestana activa" data-pestana="proximos" aria-selected="true">Próximos</button>
+        <button type="button" role="tab" class="r-pestana" data-pestana="pasados" aria-selected="false">Pasados</button>
+        <button type="button" role="tab" class="r-pestana" data-pestana="ajustes" aria-selected="false">Ajustes</button>
+      </nav>
+    </header>
+
+    <section id="vista-lista">
+      <form class="r-nuevo" id="nuevo" autocomplete="off">
+        <input id="nuevo-texto" name="texto" maxlength="300" placeholder="¿Qué te recuerdo? (ej. Llamar a Carlos)" aria-label="Qué te recuerdo">
+        <div class="r-nuevo-fila">
+          <label class="r-mini"><span>Cuándo</span>
+            <input id="nuevo-cuando" name="cuando" maxlength="80" placeholder="mañana a las 9, en 20 minutos…"></label>
+          <label class="r-mini"><span>Lugar (si tienes que ir)</span>
+            <input id="nuevo-lugar" name="lugar" maxlength="200" placeholder="Opcional: banco, casa, una dirección…" list="lista-lugares"></label>
+          <button class="boton boton-primario" type="submit" id="nuevo-crear" disabled>Crear</button>
+        </div>
+        <p class="r-previa" id="nuevo-previa" aria-live="polite"></p>
+      </form>
+      <datalist id="lista-lugares"></datalist>
+      <div class="r-cuerpo" id="cuerpo" aria-live="polite"></div>
+    </section>
+
+    <section id="vista-ajustes" class="r-ajustes" hidden>
+      <form id="ajustes" autocomplete="off">
+        <h2>Cuándo salir</h2>
+        <p class="r-nota">Para los recordatorios con lugar: Jarvis resta el viaje y este margen a la hora de la cita.</p>
+        <div class="r-rejilla">
+          <label class="campo"><span>Margen de seguridad (min)</span><input type="number" name="margen_min" min="0" max="180"></label>
+          <label class="campo"><span>Cómo te mueves</span>
+            <select name="modo"><option value="carro">Carro</option><option value="moto">Moto</option><option value="caminando">Caminando</option></select></label>
+          <label class="campo"><span>Si no sé dónde queda, cuento (min)</span><input type="number" name="viaje_desconocido_min" min="5" max="240"></label>
+          <label class="campo"><span>Si no sé dónde estás, sales de</span><select name="salida_defecto" id="salida-defecto"></select></label>
+        </div>
+        <p class="r-nota" id="mapas-nota"></p>
+
+        <h2>Tu ubicación</h2>
+        <label class="r-interruptor"><input type="checkbox" name="compartir_ubicacion" id="compartir">
+          <span>Compartir mi ubicación aproximada con Jarvis</span></label>
+        <p class="r-nota">Solo la última, redondeada a unos 100 metros, para calcular cuánto tardas. En el teléfono (app de Android) se manda cada 15 minutos aunque la app esté cerrada si le das el permiso «Permitir siempre»; en el navegador, solo mientras Jarvis está abierto. Apagarlo la borra.</p>
+        <p class="r-estado" id="ubicacion-estado"></p>
+        <div class="r-botones">
+          <button type="button" class="boton" id="ubicacion-enviar">Mandar mi ubicación ahora</button>
+          <button type="button" class="boton" id="ubicacion-siempre" hidden>Permitir también con la app cerrada</button>
+          <button type="button" class="boton boton-peligro-texto" id="ubicacion-borrar">Borrar mi ubicación</button>
+        </div>
+
+        <h2>Automáticos</h2>
+        <p class="r-nota">Jarvis solo mira tus cuentas (no escribe a nadie) y te avisa de lo importante.</p>
+        <label class="r-interruptor"><input type="checkbox" name="auto_calendario"><span>Reuniones con un lugar: avisarme cuándo salir</span></label>
+        <label class="r-interruptor"><input type="checkbox" name="auto_tareas"><span>Tareas de Google que vencen hoy</span></label>
+        <label class="r-interruptor"><input type="checkbox" name="auto_correos"><span>Correos importantes con un plazo («antes del viernes», «vence el 20»)</span></label>
+        <div class="r-rejilla">
+          <label class="campo"><span>Hora de la mañana</span><input type="time" name="hora_manana"></label>
+          <label class="campo"><span>Máximo de automáticos al día</span><input type="number" name="max_auto_dia" min="0" max="50"></label>
+          <label class="campo"><span>Posponer (min)</span><input type="number" name="posponer_min" min="1" max="1440"></label>
+        </div>
+        <p class="editor-error" id="ajustes-error" role="alert"></p>
+      </form>
+
+      <h2>Lugares</h2>
+      <p class="r-nota">Casa, oficina… Sirven de punto de salida y de destino («tengo que estar en la oficina a las 2»). Pega una dirección, un enlace de Google Maps o coordenadas, o toca «Estoy aquí» estando en el lugar.</p>
+      <ul class="r-lugares" id="lugares"></ul>
+      <form class="r-lugar-nuevo" id="lugar-nuevo" autocomplete="off">
+        <input name="nombre" maxlength="60" placeholder="Nombre (casa, oficina…)" aria-label="Nombre del lugar" required>
+        <input name="direccion" maxlength="300" placeholder="Dirección, enlace de Maps o 18.47, -69.93" aria-label="Dirección">
+        <button type="button" class="boton" id="lugar-aqui">Estoy aquí</button>
+        <button type="submit" class="boton boton-primario">Guardar</button>
+      </form>
+      <p class="editor-error" id="lugar-error" role="alert"></p>
+    </section>
+  </main>
+
+  <dialog class="t-editor" id="editor" aria-labelledby="editor-titulo">
+    <form method="dialog" id="editor-form" autocomplete="off">
+      <header>
+        <h2 id="editor-titulo">Editar recordatorio</h2>
+        <button class="icono" type="button" id="editor-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      </header>
+      <label class="campo"><span>Qué</span><input name="texto" required maxlength="300"></label>
+      <label class="campo"><span>Cuándo</span><input name="cuando" maxlength="80" placeholder="Igual que antes si lo dejas vacío"></label>
+      <label class="campo"><span>Lugar</span><input name="lugar" maxlength="200" list="lista-lugares"></label>
+      <p class="editor-error" id="editor-error" role="alert"></p>
+      <menu>
+        <span class="espacio"></span>
+        <button class="boton" type="button" id="editor-cancelar">Cancelar</button>
+        <button class="boton boton-primario" type="submit">Guardar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div class="aviso" id="aviso" role="status" hidden><span id="aviso-texto"></span></div>
+
+  <script type="module" src="/apps/recordatorios.js"></script>
+</body>
+</html>
