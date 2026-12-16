@@ -5,7 +5,7 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 # Cada pagina con su JS. Lo que no esta aqui es de la pantalla de Jarvis (index.html).
-PAGINAS = {"estructura.js": "estructura.html"}
+PAGINAS = {"estructura.js": "estructura.html", "cajon.js": "estructura.html"}
 # Sin pagina propia: el widget de los paneles busca dentro de su shadow root, no ids.
 SIN_PAGINA = {"jarvis-widget.js"}
 

@@ -6,6 +6,7 @@
 import { alTocarUnAviso } from "/notificaciones.js";
 import { explicar as explicarAgregarAInicio, pastilla as pastillaDeInicio, sePuedeAgregar } from "/agregar-inicio.js";
 import { iniciar as iniciarUbicacion } from "/ubicacion.js";
+import * as cajon from "/cajon.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -18,21 +19,29 @@ const VISTAS = [
     icono: '<svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>' },
   { id: "calendario", nombre: "Calendario", src: () => "/apps/calendario",
     icono: '<svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h5v5H7z"/></svg>' },
-  // enMas: en el celular no va en la barra de abajo (no cabe), sino en el menu «Más».
+  // En el celular, que va en la barra de abajo y que en el menu «Más» lo elige cada persona
+  // (cajon.js, backend/barra.py). En la computadora la barra de la izquierda las lleva todas.
   // Al día: el resumen que Jarvis arma solo cada mañana (Jarvis pasivo, al_dia.py).
-  { id: "aldia", nombre: "Al día", src: () => "/apps/al-dia", enMas: true,
+  { id: "aldia", nombre: "Al día", src: () => "/apps/al-dia",
     icono: '<svg viewBox="0 0 24 24"><path d="M6.76 4.84 4.96 3.05 3.55 4.46l1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7 1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91 1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"/></svg>' },
-  { id: "meet", nombre: "Meet", src: () => "/apps/meet", enMas: true,
+  { id: "meet", nombre: "Meet", src: () => "/apps/meet",
     icono: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4zM14 13h-3v3H9v-3H6v-2h3V8h2v3h3v2z"/></svg>' },
-  { id: "tareas", nombre: "Tareas", src: () => "/apps/tareas", enMas: true,
+  { id: "tareas", nombre: "Tareas", src: () => "/apps/tareas",
     icono: '<svg viewBox="0 0 24 24"><path d="M22 5.18 10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM19.79 10.22A8 8 0 1 1 13.5 4.15l1.56-1.56A10 10 0 1 0 21.4 8.6l-1.61 1.62z"/></svg>' },
-  { id: "drive", nombre: "Drive", src: () => "/apps/drive", enMas: true, icono: '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>' },
+  { id: "drive", nombre: "Drive", src: () => "/apps/drive", icono: '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>' },
   { id: "reuniones", nombre: "Reuniones", src: () => "/apps/reuniones",
     icono: '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>' },
   // Jarvis pasivo, fase 2 (recordatorios.py): lo que pidio que le recuerden y los automaticos.
-  { id: "recordatorios", nombre: "Recordatorios", src: () => "/apps/recordatorios", enMas: true,
+  { id: "recordatorios", nombre: "Recordatorios", src: () => "/apps/recordatorios",
     icono: '<svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-3-3.5h-2.25V15h-1.5v-2.5H9V11h2.25V8.5h1.5V11H15v1.5z"/></svg>' },
 ];
+
+// Lo que puede ir en la barra de abajo del celular o en el menu «Más», en el orden por defecto
+// (el mismo de ELEMENTOS en backend/barra.py). Jarvis y «Más» son fijos.
+const ORDEN_ELEMENTOS = ["whatsapp", "correo", "calendario", "reuniones", "aldia", "recordatorios", "tareas", "meet", "drive", "avisos", "ajustes"];
+const BARRA_POR_DEFECTO = ["whatsapp", "correo", "calendario"];
+const ICONO_AVISOS = '<svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>';
+const ICONO_AJUSTES = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
 const estado = {
   vista: null, marcos: new Map(), contextos: new Map(), ultimaApp: null, chatPedido: null,
@@ -44,15 +53,42 @@ const estado = {
 function pintarRiel() {
   const caja = $("riel-apps");
   for (const v of VISTAS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "riel-boton" + (v.enMas ? " en-mas" : "");
+    const b = botonDelRiel(v.id, v.nombre, v.icono);
     b.dataset.vista = v.id;
-    b.setAttribute("aria-label", v.nombre);
-    b.innerHTML = `<span class="riel-icono">${v.icono}<span class="globo" hidden></span></span><span class="riel-texto">${v.nombre}</span>${v.id === "calendario" ? '<span class="proximo" hidden></span>' : ""}`;
-    b.addEventListener("click", () => { cerrarPanelesDeJarvis(); ir(v.id); });
+    if (v.id === "calendario") b.insertAdjacentHTML("beforeend", '<span class="proximo" hidden></span>');
+    b.addEventListener("click", () => {
+      if (cajon.clicBloqueado()) return;
+      cerrarPanelesDeJarvis();
+      ir(v.id);
+    });
     caja.appendChild(b);
   }
+  // Solo en el celular, si la persona los pone en la barra (en la computadora estan abajo a la izquierda).
+  const avisos = botonDelRiel("avisos", "Avisos", ICONO_AVISOS);
+  avisos.addEventListener("click", () => { if (!cajon.clicBloqueado()) abrirAvisos(avisos); });
+  const ajustes = botonDelRiel("ajustes", "Ajustes", ICONO_AJUSTES);
+  ajustes.addEventListener("click", () => { if (!cajon.clicBloqueado()) cajon.abrir({ pagina: "ajustes", soloAjustes: true, boton: ajustes }); });
+  for (const b of [avisos, ajustes]) { b.classList.add("solo-celular"); caja.appendChild(b); }
+}
+
+function botonDelRiel(id, nombre, icono) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "riel-boton";
+  b.dataset.elemento = id;
+  b.setAttribute("aria-label", nombre);
+  b.innerHTML = `<span class="riel-icono">${icono}<span class="globo" hidden></span></span><span class="riel-texto">${nombre}</span>`;
+  return b;
+}
+
+/** Lo que va en el menu «Más» (cajon.js): las vistas, Avisos y Ajustes. */
+function elementosDelMenu() {
+  return ORDEN_ELEMENTOS.map((id) => {
+    if (id === "avisos") return { id, nombre: "Avisos", icono: ICONO_AVISOS, abrir: () => { cajon.cerrar(); abrirAvisos($("btn-mas")); } };
+    if (id === "ajustes") return { id, nombre: "Ajustes", icono: ICONO_AJUSTES, abrir: () => cajon.irAAjustes() };
+    const v = VISTAS.find((x) => x.id === id);
+    return { id, nombre: v.nombre, icono: v.icono, abrir: () => { if (estado.vista === id) cajon.cerrar(); else ir(id); } };
+  });
 }
 
 /** Tocar la barra saca de los paneles de la vista de Jarvis (Integraciones, Avisos...):
@@ -68,7 +104,7 @@ function vistaDeLaDireccion() {
 
 function ir(id, { empujar = true } = {}) {
   const vista = VISTAS.find((v) => v.id === id) || VISTAS[0];
-  if (estado.vista === vista.id) return;
+  if (estado.vista === vista.id) { if (empujar) cerrarMenus(); return; }
   estado.vista = vista.id;
   if (!estado.marcos.has(vista.id)) {
     const marco = document.createElement("iframe");
@@ -88,11 +124,14 @@ function ir(id, { empujar = true } = {}) {
     if (activa) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
-  $("btn-mas").classList.toggle("activa", !!vista.enMas);   // en el celular, la vista esta dentro de «Más»
+  cajon.refrescarActivo();   // en el celular, «Más» se resalta si la vista esta dentro del menu
   document.title = vista.id === "jarvis" ? estado.nombre : `${vista.nombre} · ${estado.nombre}`;
   if (empujar) {
     const hash = vista.id === "jarvis" ? "" : `#${vista.id}`;
-    if (location.hash !== hash) history.pushState(null, "", "/" + hash);
+    // Desde el menu «Más»: su entrada del historial pasa a ser la de la vista (asi «atras»
+    // vuelve a la vista anterior y no a un menu ya cerrado).
+    if (history.state?.capa === "cajon") history.replaceState(null, "", "/" + hash);
+    else if (location.hash !== hash) history.pushState(null, "", "/" + hash);
   }
   if (vista.id !== "jarvis") estado.ultimaApp = vista.id;
   else mandarContextoAlAsistente();
@@ -192,20 +231,17 @@ async function cargarReunionesEnCurso() {
   } catch { /* sin red: en la próxima vuelta */ }
 }
 
+/** En la barra, en su cuadrito del menu y, si esta en el menu, sumado en «Más» (cajon.js). */
 function globo(vista, n) {
-  const g = document.querySelector(`.riel-boton[data-vista="${vista}"] .globo`);
-  if (!g) return;
-  g.hidden = !n;
-  g.textContent = n > 99 ? "99+" : String(n || "");
+  cajon.contador(vista, n);
 }
 
 async function cargarAvisos() {
   try {
     const { no_vistos } = await (await fetch("/api/avisos/contador")).json();
-    for (const id of ["globo-avisos", "globo-mas"]) {
-      $(id).hidden = !no_vistos;
-      $(id).textContent = no_vistos > 9 ? "9+" : String(no_vistos);
-    }
+    $("globo-avisos").hidden = !no_vistos;   // la campanita de la computadora
+    $("globo-avisos").textContent = no_vistos > 9 ? "9+" : String(no_vistos);
+    cajon.contador("avisos", no_vistos);
   } catch { /* idem */ }
 }
 
@@ -215,21 +251,21 @@ async function cargarAvisos() {
 let abrioElMenu = null;
 
 function cerrarMenus() {
+  const habiaCajon = cajon.cerrar();
   const habiaMenu = !$("velo").hidden;
-  const focoEnMenu = ["menu-ajustes", "menu-avisos"].some((id) => $(id).contains(document.activeElement));
-  $("menu-ajustes").hidden = true;
+  const focoEnMenu = $("menu-avisos").contains(document.activeElement);
   $("menu-avisos").hidden = true;
   $("velo").hidden = true;
-  for (const id of ["btn-ajustes", "btn-avisos", "btn-mas"]) $(id).setAttribute("aria-expanded", "false");
+  if (habiaMenu) abrioElMenu?.setAttribute("aria-expanded", "false");
+  $("btn-avisos").setAttribute("aria-expanded", "false");
   if (habiaMenu && focoEnMenu && abrioElMenu?.isConnected) abrioElMenu.focus({ preventScroll: true });
   abrioElMenu = null;
-  return habiaMenu;
+  return habiaMenu || habiaCajon;
 }
 $("velo").addEventListener("click", cerrarMenus);
 
 function mostrarMenu(menu, boton) {
-  for (const otro of ["menu-ajustes", "menu-avisos"]) if ($(otro) !== menu) $(otro).hidden = true;
-  for (const id of ["btn-ajustes", "btn-avisos", "btn-mas"]) $(id).setAttribute("aria-expanded", String($(id) === boton));
+  boton.setAttribute("aria-expanded", "true");
   abrioElMenu = boton;
   menu.hidden = false;
   $("velo").hidden = false;
@@ -238,7 +274,7 @@ function mostrarMenu(menu, boton) {
 
 /** Flechas arriba/abajo recorren los botones del menu abierto; Inicio/Fin, al primero y al ultimo. */
 function moverEnElMenu(e) {
-  const menu = ["menu-ajustes", "menu-avisos"].map($).find((m) => !m.hidden);
+  const menu = [$("menu-avisos")].find((m) => !m.hidden);
   if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
   const botones = [...menu.querySelectorAll("button:not(:disabled)")];
   if (!botones.length) return;
@@ -267,60 +303,31 @@ const ICONOS_AJUSTES = {
   dispositivos: '<path d="M20 12c0-2.54-1.19-4.81-3.04-6.27L16 0H8l-.95 5.73C5.19 7.19 4 9.45 4 12s1.19 4.81 3.05 6.27L8 24h8l.96-5.73C18.81 16.81 20 14.54 20 12zM6 12c0-3.31 2.69-6 6-6s6 2.69 6 6-2.69 6-6 6-6-2.69-6-6z"/>',
   memoria: '<path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"/>',
   reiniciar: '<path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>',
-  avisos: '<path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>',
 };
 
-function abrirAjustes(boton, conAvisos = false) {
-  const menu = $("menu-ajustes");
+/** La pagina «Ajustes» del menu de cuadritos: lo de cada persona y, para el admin, lo de
+    administracion (los mismos permisos que antes tenia la lista). */
+function cuadritosDeAjustes() {
+  const icono = (clave) => `<svg viewBox="0 0 24 24">${ICONOS_AJUSTES[clave]}</svg>`;
+  const item = (clave, nombre, extra = {}) => ({ id: clave, nombre, icono: icono(clave), abrir: () => abrirPanel(clave), ...extra });
   const admin = estado.rol === "admin";
   // Integraciones es de cada persona (ahi tambien se vinculan el reloj y los lentes);
   // lo de abajo, solo del super admin.
-  const items = [["integraciones", "Integraciones"]];
-  if (sePuedeAgregar()) items.push(["inicio", "Agregar a inicio"]);   // iPhone/iPad, en el navegador
+  const items = [item("integraciones", "Integraciones")];
+  if (sePuedeAgregar()) {   // iPhone/iPad, en el navegador
+    items.push(item("inicio", "Agregar a inicio", { abrir: () => { cerrarMenus(); explicarAgregarAInicio(); } }));
+  }
   if (admin) {
-    items.push(null, "Administración", ["consumo", "Consumo"], ["fuentes", "Fuentes"]);
-    if (estado.esAdminOrg) items.push(["organizacion", "Organización"]);
-    items.push(["asistente", "Asistente"], ["memoria", "Memoria"], ["reiniciar", "Reiniciar conversación"]);
+    items.push("Administración", item("consumo", "Consumo"), item("fuentes", "Fuentes"));
+    if (estado.esAdminOrg) items.push(item("organizacion", "Organización"));
+    items.push(item("asistente", "Asistente"), item("memoria", "Memoria"), item("reiniciar", "Reiniciar conversación", { peligro: true }));
   }
-  menu.innerHTML = "";
-  if (conAvisos) {
-    // Celular: las apps que no caben en la barra de abajo (VISTAS con enMas).
-    for (const v of VISTAS.filter((x) => x.enMas)) {
-      const b = document.createElement("button");
-      b.setAttribute("role", "menuitem");
-      b.innerHTML = `${v.icono}${v.nombre}`;
-      if (estado.vista === v.id) b.setAttribute("aria-current", "page");
-      b.addEventListener("click", () => { cerrarMenus(); ir(v.id); });
-      menu.appendChild(b);
-    }
-    if (VISTAS.some((x) => x.enMas)) menu.insertAdjacentHTML("beforeend", '<div class="separador"></div>');
-    const b = document.createElement("button");
-    b.innerHTML = `<svg viewBox="0 0 24 24">${ICONOS_AJUSTES.avisos}</svg>Avisos${$("globo-avisos").hidden ? "" : ` (${$("globo-avisos").textContent})`}`;
-    b.addEventListener("click", () => abrirAvisos(boton));
-    menu.appendChild(b);
-    menu.insertAdjacentHTML("beforeend", '<div class="separador"></div>');
-  }
-  for (const item of items) {
-    if (item === null) { menu.insertAdjacentHTML("beforeend", '<div class="separador"></div>'); continue; }
-    if (typeof item === "string") { menu.insertAdjacentHTML("beforeend", `<div class="seccion">${item}</div>`); continue; }
-    const [clave, texto] = item;
-    const b = document.createElement("button");
-    b.setAttribute("role", "menuitem");
-    b.innerHTML = `<svg viewBox="0 0 24 24">${ICONOS_AJUSTES[clave]}</svg>${texto}`;
-    b.addEventListener("click", () => {
-      if (clave !== "inicio") return abrirPanel(clave);
-      cerrarMenus();
-      explicarAgregarAInicio();
-    });
-    menu.appendChild(b);
-  }
-  mostrarMenu(menu, boton);
-  menu.querySelector("button")?.focus({ preventScroll: true });
+  return items;
 }
 
 function abrirPanel(clave) {
+  ir("jarvis");     // primero ir: reemplaza la entrada del menu en el historial (ver ir())
   cerrarMenus();
-  ir("jarvis");
   const marco = estado.marcos.get("jarvis");
   const mandar = () => marco.contentWindow?.postMessage({ tipo: "abrir-panel", panel: clave }, location.origin);
   if (marco.contentDocument?.readyState === "complete") setTimeout(mandar, 50);
@@ -386,9 +393,13 @@ async function abrirAvisos(boton) {
   }
 }
 
-$("btn-ajustes").addEventListener("click", (e) => abrirAjustes(e.currentTarget));
+$("btn-ajustes").addEventListener("click", (e) => cajon.abrir({ pagina: "ajustes", soloAjustes: true, boton: e.currentTarget }));
 $("btn-avisos").addEventListener("click", (e) => abrirAvisos(e.currentTarget));
-$("btn-mas").addEventListener("click", (e) => abrirAjustes(e.currentTarget, true));
+$("btn-mas").addEventListener("click", (e) => cajon.abrir({ boton: e.currentTarget }));
+
+/** El boton atras de Android (MainActivity del APK lo pregunta antes de salir de la app):
+    cierra lo que este encima. Devuelve si hizo algo. */
+window.jarvisAtras = () => cajon.atras() || cerrarMenus();
 
 // ---------------------------------------------------------------- Jarvis rapido
 
@@ -406,9 +417,10 @@ $("rapido-cerrar").addEventListener("click", () => abrirRapido(false));
 $("rapido-completo").addEventListener("click", () => { abrirRapido(false); ir("jarvis"); });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") { e.preventDefault(); abrirRapido(); }
-  // Escape cierra lo que este encima: primero un menu; si no hay, Jarvis rapido.
+  // Escape cierra lo que este encima: primero el menu de cuadritos (por capas) u otro menu;
+  // si no hay, Jarvis rapido.
   if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-    if (!cerrarMenus() && !$("rapido").hidden) abrirRapido(false);
+    if (!cajon.atras() && !cerrarMenus() && !$("rapido").hidden) abrirRapido(false);
   }
   moverEnElMenu(e);
 });
@@ -532,6 +544,10 @@ function dentroDeOtraEstructura() {
 
 async function arrancar() {
   pintarRiel();
+  cajon.iniciar({
+    elementos: elementosDelMenu(), porDefecto: BARRA_POR_DEFECTO, ajustes: cuadritosDeAjustes,
+    riel: $("riel-apps"), botonMas: $("btn-mas"), esCelular, vistaActual: () => estado.vista,
+  });
   ir(vistaDeLaDireccion(), { empujar: false });
   pastillaDeInicio();   // solo en iPhone/iPad, en el navegador
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.

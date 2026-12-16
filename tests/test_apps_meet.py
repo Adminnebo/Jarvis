@@ -93,8 +93,12 @@ def test_la_pagina(cliente):
 def test_la_pestana_esta_en_la_estructura_y_en_mas_en_el_celular():
     from pathlib import Path
 
+    from backend import barra
+
     estructura = (Path(__file__).resolve().parent.parent / "web" / "estructura.js").read_text(encoding="utf-8")
-    assert '{ id: "meet", nombre: "Meet", src: () => "/apps/meet", enMas: true' in estructura
+    assert '{ id: "meet", nombre: "Meet", src: () => "/apps/meet",' in estructura
+    # En el celular va en el menu «Más» salvo que la persona la ponga en la barra (barra.py).
+    assert "meet" in barra.ELEMENTOS and "meet" not in barra.POR_DEFECTO_BARRA
 
 
 def test_estado_conectado(cliente):

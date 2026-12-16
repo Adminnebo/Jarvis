@@ -49,6 +49,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .globo.punto { min-width: 10px; width: 10px; height: 10px; padding: 0; top: 2px; right: 10px; background: var(--acento); }
 .proximo { font-size: 10px; color: var(--acento); margin-top: -1px; max-width: 64px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .riel-mas { display: none; }
+.riel-boton.solo-celular, .riel-hueco, .solo-celular { display: none; }
+/* «Más»: el icono de apps va de contorno, con el mismo peso visual que los rellenos de al lado. */
+.icono-apps { fill: none !important; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
 
 .orbe { width: 44px; height: 44px; border-radius: 50%; margin-top: 10px; display: grid; place-items: center;
   background: radial-gradient(circle at 35% 30%, #d6eaff, #4da3ff 50%, #1b5fae 100%);
@@ -132,12 +135,30 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
   .e { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .vistas { grid-row: 1; }
   .riel { grid-row: 2; flex-direction: row; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--borde); }
-  .riel-apps { flex-direction: row; flex: 4; justify-content: space-around; gap: 0; }
-  .riel-abajo { flex: 1; flex-direction: row; justify-content: space-around; gap: 0; }
+  /* La barra de abajo: Jarvis + los lugares que elige la persona (cajon.js) + «Más», todos del
+     mismo ancho. Los contenedores no cuentan: los botones se ordenan con --orden. */
+  .riel-apps, .riel-abajo { display: contents; }
   .riel-abajo #btn-avisos, .riel-abajo #btn-ajustes, .orbe { display: none; }
-  .riel-mas { display: flex; }
-  .riel-boton.en-mas { display: none; }   /* en el menu «Más» (VISTAS con enMas) */
-  .riel-boton { width: auto; flex: 1; min-width: 0; }
+  .riel-apps > .riel-boton { display: none; order: var(--orden, 0); }
+  .riel-apps > .riel-boton[data-elemento="jarvis"], .riel-apps > .riel-boton.en-barra { display: flex; }
+  .riel-mas { display: flex; order: 50; }
+  .solo-celular:not(.riel-boton) { display: grid; }
+  .riel-boton { width: auto; flex: 1 1 0; min-width: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .riel-boton, .riel-hueco { transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .18s; }
+  /* Editando: los lugares vacios se ven (para soltar ahi) y los de la barra tiemblan. */
+  .riel.editando .riel-hueco.libre { display: flex; flex: 1 1 0; min-width: 0; order: var(--orden, 0); flex-direction: column;
+    align-items: center; gap: 3px; padding: 4px 0; color: var(--tenue); }
+  .riel-hueco .riel-icono { border: 1.5px dashed #3a3a42; }
+  .riel-hueco svg { width: 18px; height: 18px; opacity: .7; }
+  .riel.editando .riel-boton { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .riel.editando .riel-boton.en-barra .riel-icono { animation: temblar .3s ease-in-out infinite alternate; }
+  .riel.editando .riel-boton.en-barra:nth-of-type(2n) .riel-icono { animation-delay: -.15s; }
+  .riel.editando [data-elemento="jarvis"], .riel.editando .riel-mas { opacity: .4; }
+  .riel .riel-boton.levantado .riel-icono { opacity: .25; animation: none; outline: 1.5px dashed var(--tenue); outline-offset: -1px; }
+  .riel .destino .riel-icono { background: var(--acento-suave); color: var(--acento); outline: 1.5px solid var(--acento); outline-offset: 1px;
+    transform: scale(1.1); transition: transform .15s cubic-bezier(.2,.8,.2,1), background-color .15s; animation: none; }
+  /* Con el menu abierto la barra queda por encima del velo: se arrastra hacia ella y se toca. */
+  body.cajon-abierto .riel { z-index: 32; }
   .riel-texto { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; letter-spacing: 0; }
   .proximo { display: none; }
   .rapido { display: none !important; }
@@ -146,9 +167,89 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 }
 @media (prefers-reduced-motion: reduce) { .orbe, .riel-icono { transition: none; } }
 
+/* --- menu «Más» de cuadritos (cajon.js) --- */
+.cajon-velo { position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,0); transition: background-color .2s; }
+.cajon { position: fixed; z-index: 30; width: 368px; padding: 6px 12px 14px;
+  opacity: 0; transform: translateY(10px) scale(.96); transform-origin: left bottom;
+  transition: opacity .16s ease-in, transform .18s ease-in; }
+.cajon.abierto { opacity: 1; transform: none; transition: opacity .18s cubic-bezier(.2,.8,.2,1), transform .26s cubic-bezier(.2,.9,.25,1); }
+.cajon:focus { outline: none; }
+/* El fondo va aparte: al pasar a Ajustes (otra altura) se estira con transform desde abajo, y
+   las paginas se deslizan encima. Asi no se anima la altura. */
+.cajon-fondo { position: absolute; inset: 0; z-index: -1; background: var(--superficie-2); border: 1px solid var(--borde); border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.03); transform-origin: center bottom; }
+.cajon-paginas { position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; margin: 0 -12px; padding: 0 12px;
+  max-height: calc(var(--alto-libre, 80vh) - 20px); }
+.cajon-pagina { min-width: 0; transition: opacity .2s cubic-bezier(.2,.8,.2,1), transform .24s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+/* la que se va no ocupa lugar (la altura es la de la que llega) */
+.cajon[data-pagina="ajustes"] #cajon-raiz, .cajon[data-pagina="raiz"] #cajon-ajustes { position: absolute; top: 0; left: 12px; right: 12px; pointer-events: none; }
+.cajon[data-pagina="ajustes"] #cajon-raiz { opacity: 0; transform: translateX(-28px); visibility: hidden; transition-delay: 0s, 0s, .24s; }
+.cajon[data-pagina="raiz"] #cajon-ajustes { opacity: 0; transform: translateX(28px); visibility: hidden; transition-delay: 0s, 0s, .24s; }
+.cajon.solo-ajustes #cajon-raiz { display: none; }
+.cajon.sin-transicion, .cajon.sin-transicion .cajon-pagina { transition: none !important; }
+.cajon-cabeza, .cajon-ayuda { transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.cajon-cabeza { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 0 0 6px; }
+.cajon-cabeza strong { flex: 1; font-size: 15px; font-weight: 600; letter-spacing: -.005em; }
+.cajon-cabeza .icono:first-child { margin-left: -8px; }
+.cajon-texto { height: 32px; padding: 0 10px; border-radius: 16px; color: var(--tenue); font-size: 13px; font-weight: 500; }
+.cajon-texto:hover { color: var(--texto); background: rgba(255,255,255,.06); }
+.cajon-listo { height: 32px; padding: 0 16px; border-radius: 16px; background: var(--acento); color: #04101f; font-size: 13px; font-weight: 600; }
+.cajon-listo:active { transform: scale(.97); }
+.cajon-ayuda { margin: -4px 6px 10px; color: var(--tenue); font-size: 12.5px; line-height: 1.4; }
+.cajon-mosaico { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 4px; }
+.cajon-seccion { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--tenue);
+  padding: 8px 6px 0; border-top: 1px solid var(--borde); margin-top: 4px; }
+
+.tile { display: block; min-width: 0; padding: 4px 0 2px; border-radius: 14px; text-align: center; -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+#cajon-mosaico > .tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tile-cuerpo { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.tile-icono { position: relative; width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; color: var(--texto);
+  background: linear-gradient(180deg, #202026, #18181d); border: 1px solid #2a2a31;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.3);
+  transition: transform .15s cubic-bezier(.2,.8,.2,1), background-color .15s, border-color .15s, color .15s; }
+.tile-icono svg { width: 26px; height: 26px; }
+.tile-icono .mini-orbe { width: 24px; height: 24px; }
+.tile-icono .globo { top: -5px; right: -5px; border-color: var(--superficie-2); }
+/* Corta solo entre palabras («Reiniciar / conversación»); una palabra larga como «Recordatorios»
+   cabe en la columna de un telefono de 360 px. */
+.tile-nombre { display: block; padding: 0 1px; font-size: clamp(10px, 3vw, 11px); font-weight: 500; line-height: 1.25; letter-spacing: -.005em;
+  color: var(--texto); overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.tile:hover .tile-icono { border-color: #3a3a44; background: linear-gradient(180deg, #25252c, #1c1c22); }
+.tile:active .tile-icono { transform: scale(.94); }
+.tile:focus-visible { outline: none; }
+.tile:focus-visible .tile-icono { outline: 2px solid var(--acento); outline-offset: 2px; }
+.tile.activa .tile-icono { background: var(--acento-suave); border-color: rgba(77,163,255,.35); color: var(--acento); }
+.tile.peligro .tile-icono { color: var(--rojo); }
+/* editando: tiemblan (cada uno a su ritmo) y no se seleccionan ni hacen scroll al arrastrar */
+.cajon.editando #cajon-mosaico > .tile { touch-action: none; cursor: grab; }
+.cajon.editando #cajon-mosaico > .tile .tile-cuerpo { animation: temblar .3s ease-in-out infinite alternate; }
+.cajon.editando #cajon-mosaico > .tile:nth-child(2n) .tile-cuerpo { animation-duration: .34s; animation-delay: -.17s; }
+.cajon.editando #cajon-mosaico > .tile:nth-child(3n) .tile-cuerpo { animation-duration: .28s; animation-delay: -.09s; }
+@keyframes temblar { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
+#cajon-mosaico > .tile.levantado .tile-cuerpo { animation: none; opacity: .28; }
+#cajon-mosaico > .tile.levantado .tile-icono { border-style: dashed; border-color: var(--tenue); background: transparent; box-shadow: none; }
+.tile.llegando, .riel-boton.llegando { visibility: hidden; }
+.fantasma { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; will-change: transform; padding: 4px 0 2px; }
+.fantasma .tile-cuerpo { animation: none; }
+.fantasma .tile-icono { background: linear-gradient(180deg, #2a2a32, #1f1f25); border-color: #3e3e48;
+  box-shadow: 0 14px 30px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.07); }
+@media (max-width: 900px) {
+  .cajon { left: auto !important; right: 8px; top: auto !important; width: min(420px, calc(100vw - 16px)); transform-origin: right bottom; }
+  .cajon-velo.abierto { background: rgba(0,0,0,.45); }
+}
+body.arrastrando, body.arrastrando * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .menu:not([hidden]), .rapido:not([hidden]) { animation: none; }
   .riel-boton:active .riel-icono { transform: none; }
+  /* Sin movimiento: el panel y sus paginas aparecen sin deslizarse, y al editar no tiemblan:
+     se marcan con un borde punteado. */
+  .cajon, .cajon.abierto, .cajon-pagina, .cajon-velo, .tile, .riel-boton, .riel-hueco, .cajon-cabeza, .cajon-ayuda { transition: none !important; }
+  .cajon { transform: none; }
+  .cajon[data-pagina] .cajon-pagina { transform: none !important; }
+  .cajon.editando #cajon-mosaico > .tile .tile-cuerpo, .riel.editando .riel-boton.en-barra .riel-icono { animation: none; }
+  .cajon.editando #cajon-mosaico > .tile .tile-icono, .riel.editando .riel-boton.en-barra .riel-icono { outline: 1.5px dashed var(--tenue); outline-offset: 2px; }
 }
 
 /* iOS agranda la pagina al tocar un campo con letra de menos de 16px: en iPhone/iPad, 16px. */

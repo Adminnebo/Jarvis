@@ -1,4 +1,5 @@
-"""La estructura comun de Jarvis (/): el resumen de contadores de la barra.
+"""La estructura comun de Jarvis (/): el resumen de contadores de la barra y la barra
+de abajo del celular de cada persona (barra.py).
 
 Cada minuto la barra pide cuantos chats y correos hay sin leer y cual es el
 proximo evento de hoy. Todo es opcional: si una integracion falta o falla, ese
@@ -8,8 +9,10 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from . import apps_calendario, evolution_wa, gmail, integraciones
+from . import apps_calendario, barra, evolution_wa, gmail, integraciones
 
 VIDA = 45
 
@@ -61,3 +64,39 @@ def resumen(peticion: Request):
         pass
     _cache[usuario_id] = (time.time(), datos)
     return datos
+
+
+# --------------------------------------------------------------------------
+# La barra de abajo del celular y el orden del menu «Más» (barra.py)
+# --------------------------------------------------------------------------
+
+class Barra(BaseModel):
+    barra: list[str | None] = Field(default_factory=list, max_length=10)
+    orden: list[str] = Field(default_factory=list, max_length=100)
+
+
+def _respuesta(datos: dict) -> dict:
+    return {**datos, "espacios": barra.ESPACIOS, "elementos": barra.ELEMENTOS}
+
+
+@router.get("/api/estructura/barra")
+def leer_barra(peticion: Request):
+    usuario = peticion.state.usuario
+    return _respuesta(barra.leer(usuario.id, usuario.rol))
+
+
+@router.put("/api/estructura/barra")
+def guardar_barra(peticion: Request, datos: Barra):
+    usuario = peticion.state.usuario
+    if any(e is not None and len(e) > 40 for e in datos.barra) or any(len(e) > 40 for e in datos.orden):
+        return JSONResponse(status_code=400, content={"error": "Id demasiado largo."})
+    try:
+        return _respuesta(barra.guardar(usuario.id, usuario.rol, datos.barra, datos.orden))
+    except barra.ErrorBarra as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+
+
+@router.delete("/api/estructura/barra")
+def restablecer_barra(peticion: Request):
+    usuario = peticion.state.usuario
+    return _respuesta(barra.restablecer(usuario.id, usuario.rol))
