@@ -5,6 +5,8 @@ con @herramienta. El esquema que OpenAI necesita se arma solo a partir de la
 firma y del docstring, asi que no hay que mantener JSON a mano.
 """
 
+import contextlib
+import contextvars
 import inspect
 import json
 import re
@@ -32,9 +34,12 @@ class ConAdjuntos:
     adjuntos: list[dict] = field(default_factory=list)
 
 
-def herramienta(descripcion: str, disponible: Callable[[], bool] | None = None,
+def herramienta(descripcion: str, /, disponible: Callable[[], bool] | None = None,
                 **descripciones_de_parametros: str):
     """Registra una funcion como herramienta disponible para el modelo.
+
+    `descripcion` va solo por posicion: asi una herramienta puede tener un parametro
+    que se llame `descripcion` (crear_ticket_soporte) y describirlo como los demas.
 
     `disponible` la esconde del catalogo mientras devuelva False: una
     herramienta sin configurar solo le daria al modelo algo que falla.
@@ -127,6 +132,31 @@ def ejecutar_completo(nombre: str, argumentos_json: str, usuario: str,
         return json.dumps(resultado, ensure_ascii=False), []
     except Exception as error:  # noqa: BLE001 - se lo pasamos al modelo a proposito
         return f"Error al ejecutar {nombre}: {error}", []
+
+
+# Por donde llego la herramienta: el chat (texto, o dictado y leido en voz alta) o la
+# voz en vivo (Realtime, en la web o en los lentes/telefono). Lo pone quien llama; sin
+# nada, es el chat. Hoy lo usa el ticket de soporte para decir desde donde se reporto.
+_canal: contextvars.ContextVar = contextvars.ContextVar("herramientas_canal", default="chat")
+
+
+@contextlib.contextmanager
+def en_canal(canal: str):
+    marca = _canal.set(canal)
+    try:
+        yield
+    finally:
+        _canal.reset(marca)
+
+
+def canal_actual() -> str:
+    return _canal.get()
+
+
+def ejecutar_en_canal(canal: str, *args, **kwargs) -> tuple[str, list[dict]]:
+    """ejecutar_completo con el canal puesto: para un hilo aparte (run_in_threadpool)."""
+    with en_canal(canal):
+        return ejecutar_completo(*args, **kwargs)
 
 
 # Las que cambian o muestran la mesa de cotizaciones: despues de cualquiera, la
@@ -1537,6 +1567,79 @@ def posponer_recordatorio(id: str, minutos: str = "", cuando: str = "", usuario:
 )
 def cancelar_recordatorio(id: str, usuario: str = "") -> str:  # noqa: A002
     return _rec(_cancelar_recordatorio, usuario, id)
+
+
+# --------------------------------------------------------------------------
+# Tickets de soporte al Monitor de Nebo (tickets.py)
+# --------------------------------------------------------------------------
+
+def _quien_reporta(usuario_id: str):
+    """El acceso.Usuario de quien habla (lo pone ejecutar_completo) y su aparato."""
+    from . import acceso
+
+    quien, dispositivo = consumo.quien_ahora()
+    if quien is None or getattr(quien, "id", None) != usuario_id:
+        quien = acceso.Usuario(usuario_id, usuario_id, "usuario")
+    return quien, dispositivo
+
+
+def _ticket(funcion, *args) -> str:
+    from . import tickets
+
+    try:
+        return funcion(*args)
+    except tickets.ErrorTicket as error:
+        return str(error)
+
+
+@herramienta(
+    "Prepara un ticket para el equipo de soporte de Nebo cuando algo de sus sistemas (Jarvis, Camila, "
+    "paneles, ERP, cotizaciones, agentes, bots de WhatsApp...) no funciona, o cuando piden «reportalo a "
+    "soporte» / «abre un ticket». NO es para tareas personales. NO lo manda todavia: di el titulo y la "
+    "prioridad y pregunta una sola vez; con el si, confirmar_ticket_soporte.",
+    titulo="Una linea clara de lo que falla (ej. «Camila no responde en el WhatsApp de JDL»).",
+    descripcion="Lo que conto la persona: que paso, donde (sistema o pantalla), desde cuando y que esperaba. "
+                "Sin claves ni datos sensibles. El contexto (quien, canal, version, hora) lo agrega Jarvis.",
+    prioridad="Opcional: baja, media (por defecto), alta o urgente. Urgente SOLO si algo esta caido o la "
+              "bloquea por completo: avisa al equipo en el momento.",
+    categoria="Opcional: el sistema o tipo (ej. Jarvis, Camila, Panel, ERP, Cotizaciones).",
+)
+def crear_ticket_soporte(titulo: str, descripcion: str, prioridad: str = "", categoria: str = "",
+                         usuario: str = "") -> str:
+    from . import tickets
+
+    return _ticket(tickets.preparar, usuario, titulo, descripcion, prioridad, categoria)
+
+
+@herramienta(
+    "Manda al soporte de Nebo el ticket que preparo crear_ticket_soporte. Llamala en cuanto diga que si "
+    "(una sola pregunta). No vuelvas a preparar.",
+)
+def confirmar_ticket_soporte(usuario: str = "") -> str:
+    from . import tickets
+
+    quien, dispositivo = _quien_reporta(usuario)
+    canal = tickets.etiqueta_canal(canal_actual(), dispositivo)
+    return _ticket(tickets.confirmar, quien, canal)
+
+
+@herramienta(
+    "Lista los ultimos tickets de soporte que mando quien habla (titulo, fecha, prioridad e id).",
+)
+def ver_mis_tickets(usuario: str = "") -> str:
+    from . import tickets
+
+    lista = tickets.listar(usuario, limite=5)
+    if not lista:
+        return "No has mandado ningun ticket a soporte desde Jarvis."
+    zona = tickets._zona(usuario)
+    lineas = []
+    for t in lista:
+        cuando = datetime.fromisoformat(t["creado"]).astimezone(zona)
+        lineas.append(f"- {cuando:%d/%m %H:%M} · «{t['titulo']}» · prioridad "
+                      f"{tickets.NOMBRE_PRIORIDAD.get(t['prioridad'], t['prioridad'])} · id "
+                      f"{t['id_monitor'] or t['id']}")
+    return "Tus ultimos tickets a soporte (el id no lo leas en voz alta):\n" + "\n".join(lineas)
 
 
 _HORA_CHAT = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|a\.m\.|pm|p\.m\.|de la manana|de la mañana|"

@@ -528,6 +528,24 @@ _ESQUEMA = """
         actualizado TEXT NOT NULL
     );
 
+    -- Tickets de soporte que Jarvis mando al tablero del Monitor de Nebo (tickets.py), uno por
+    -- fila. estado: 'enviado' (el Monitor lo acepto, id_monitor es su id) o 'error'. Sirve para
+    -- «mis tickets», el tope diario y no mandar dos veces el mismo.
+    CREATE TABLE IF NOT EXISTS tickets_enviados (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        id_monitor TEXT,
+        titulo TEXT NOT NULL,
+        prioridad TEXT NOT NULL,
+        categoria TEXT,
+        canal TEXT,
+        creado TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        error TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tickets_usuario ON tickets_enviados (usuario_id, creado);
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (

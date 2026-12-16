@@ -1176,10 +1176,11 @@ def ejecutar_herramienta(peticion_http: Request, peticion: PeticionDeHerramienta
     navegador y el puente de los lentes; al modelo solo le llega `resultado`.
     """
     inicio = time.perf_counter()
-    resultado, adjuntos = herramientas.ejecutar_completo(
-        peticion.nombre, peticion.argumentos, peticion_http.state.usuario.id,
-        peticion_http.state.usuario, peticion_http.state.dispositivo,
-    )
+    with herramientas.en_canal("voz en vivo"):
+        resultado, adjuntos = herramientas.ejecutar_completo(
+            peticion.nombre, peticion.argumentos, peticion_http.state.usuario.id,
+            peticion_http.state.usuario, peticion_http.state.dispositivo,
+        )
     # Que se pidio y que volvio: es lo que dice si Jarvis busco mal o si la
     # fuente no tenia el dato.
     voz_registro.al_log(

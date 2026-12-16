@@ -132,7 +132,16 @@ def _master_plan(usuario_id: str, ahora: float):
     return "el envio del master plan en PDF", "confirmar_envio_master_plan"
 
 
-_REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _master_plan)
+def _ticket(usuario_id: str, ahora: float):
+    from . import tickets
+
+    p = tickets.pendiente_de(usuario_id, ahora)
+    if p is None:
+        return None
+    return f"el ticket de soporte «{p.titulo}»", "confirmar_ticket_soporte"
+
+
+_REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _master_plan, _ticket)
 
 
 def pendientes(usuario_id: str, ahora: float | None = None) -> list[tuple[str, str]]:

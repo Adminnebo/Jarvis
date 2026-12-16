@@ -176,6 +176,9 @@ Contexto: la ciudad por defecto de {nombre_usuario} es {ciudad or 'desconocida'}
     from . import recordatorios   # Jarvis pasivo, fase 2
     texto += recordatorios.para_prompt(nombre_usuario)
 
+    from . import tickets   # soporte de Nebo: siempre, aunque no este configurado (la herramienta lo dice)
+    texto += tickets.para_prompt(nombre_usuario)
+
     if conectores.supabase():
         modo = (
             "Estas en modo solo lectura: puedes consultar pero no modificar nada. "

@@ -467,6 +467,11 @@ def atribuir(usuario, dispositivo: str = "navegador"):
         _quien.reset(marca)
 
 
+def quien_ahora() -> tuple:
+    """(usuario, dispositivo) de la herramienta que esta corriendo; (None, "navegador") fuera de una."""
+    return _quien.get() or (None, "navegador")
+
+
 def registrar_cotizacion(creditos: float) -> dict | None:
     """Anota el PDF de una cotizacion con los creditos que dijo PDF.co.
 
