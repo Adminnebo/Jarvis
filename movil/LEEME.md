@@ -62,6 +62,10 @@ a la oreja.
   `_adb-tls-connect._tcp`); si no lo ve, se escriben la IP y los puertos a mano. Kadb va en la
   2.1.1 (desde la 2.1.2 pide compileSdk 37) y viene compilada con Kotlin 2.3: por eso
   `-Xskip-metadata-version-check`. Su dependencia spake2-java sale de JitPack.
+- `reloj/InstaladorReloj.kt` (desde la v11): al instalar Jarvis en el reloj le deja la hora
+  automática y la zona horaria del teléfono (`cmd time_zone_detector suggest_manual_time_zone`,
+  o `service call alarm 3` en versiones viejas). Un reloj instalado así no está emparejado con la
+  app oficial y quedaba con otra zona (reporte de Carlos: 4:44 en vez de 2:42).
 - `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las
   notificaciones, y con el permiso de notificaciones enciende solo el servicio de avisos
   (`AvisosServicio`), sin tener que ir a Integraciones. Se pregunta una sola vez (marca
