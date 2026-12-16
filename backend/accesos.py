@@ -180,7 +180,7 @@ def ejecutar(id_acceso: str, recibidos: dict | None = None, limite: int = 100) -
 
 def catalogo_para_prompt() -> str:
     """Una linea por acceso activo de una fuente activa. Prefijo fijo: el puente lo busca."""
-    ids_activas = {f["id"] for f in fuentes.activas()}
+    ids_activas = {f["id"] for f in fuentes.para_jarvis()}
     lineas = []
     for a in listar():
         if a["activo"] and a["fuente_id"] in ids_activas:
