@@ -7,10 +7,13 @@ Tres de donde salen, en este orden de prioridad:
 2. **Automaticos**, de sus propios datos y solo lo importante (cada uno se apaga en Ajustes):
    - reuniones del calendario con un lugar fisico -> aviso de salida (los de Meet/Teams ya
      los avisa calendario.py 15 minutos antes, no se repiten aqui);
-   - tareas de Google Tasks que vencen hoy -> un aviso a la hora de la manana;
+   - tareas de Google Tasks que vencen hoy -> un aviso a su hora (hora_tareas);
    - correos importantes (los que ya marco avisos.py) con un plazo («antes del viernes»,
-     «la factura vence el 20») -> un aviso el dia del plazo. Un modelo barato lee el correo
-     una sola vez y su gasto queda en consumo.
+     «la factura vence el 20») -> un aviso el dia del plazo, o los dias antes que la persona
+     elija, a su hora (hora_correos). Un modelo barato lee el correo una sola vez y su gasto
+     queda en consumo.
+   Las horas de cada tipo se cambian en Ajustes («Cuándo te aviso») o por chat
+   (ajustar_recordatorios); al cambiarlas se mueven los pendientes que aun no avisaron.
    Los de tareas y correos tienen un tope por dia (max_auto_dia); los manuales, no.
 3. **Con lugar**: «tengo que estar en el banco a las 12». La hora de salir es la hora menos
    el viaje desde donde esta la persona (su ultima ubicacion si la comparte y es reciente,
@@ -57,7 +60,11 @@ AJUSTES_DEFECTO = {
     "compartir_ubicacion": False,
     "salida_defecto": "casa",     # el lugar guardado desde el que se calcula si no hay ubicacion
     "viaje_desconocido_min": 30,  # si no se sabe donde queda el lugar
-    "hora_manana": "08:00",       # tareas que vencen hoy y dias sin hora
+    "hora_manana": "08:00",       # «recuerdame mañana X» sin hora
+    "hora_tareas": "08:00",       # tareas de Google que vencen hoy
+    "hora_correos": "08:00",      # correos con plazo sin hora
+    "correo_dias_antes": 0,       # 0 = el dia del plazo; 1 = un dia antes...
+    "aviso_reunion_min": 15,      # Meet/Teams y demas reuniones (calendario.py); sin guardar, el del servidor
     "posponer_min": 10,
     "auto_calendario": True,
     "auto_tareas": True,
@@ -165,6 +172,9 @@ Recordatorios:
   Jarvis le avisa cuando le toque salir. Si no dijo hora, preguntala.
 - Para ver o posponer: `ver_recordatorios`, `posponer_recordatorio` (sin preguntar). Para cancelar,
   `cancelar_recordatorio` despues de preguntar una sola vez cual.
+- «Avisame las tareas a las 7», «los correos con plazo un dia antes», «las reuniones 30 minutos
+  antes»: `ajustar_recordatorios` (sus propios ajustes: sin pedir confirmacion). Sin nada que
+  cambiar, devuelve como esta.
   Jarvis no le escribe a nadie mas por un recordatorio: solo le avisa a {nombre_usuario}."""
 
 
@@ -210,12 +220,19 @@ def zona_de(usuario_id: str):
         return _zona_de(None)
 
 
-def _hora_manana(ajustes: dict) -> tuple[int, int]:
+def _hora_de(ajustes: dict, clave: str) -> tuple[int, int]:
+    """La hora (h, m) de un ajuste como «08:00»; mal guardada, las 8."""
     try:
-        h, m = (int(x) for x in str(ajustes.get("hora_manana") or "08:00").split(":"))
-        return (h, m) if 0 <= h <= 23 and 0 <= m <= 59 else (8, 0)
+        h, m = (int(x) for x in str(ajustes.get(clave) or "08:00").split(":"))
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return h, m
     except ValueError:
-        return 8, 0
+        pass
+    return 8, 0
+
+
+def _hora_manana(ajustes: dict) -> tuple[int, int]:
+    return _hora_de(ajustes, "hora_manana")
 
 
 def legible(momento: datetime, ahora: datetime) -> str:
@@ -247,7 +264,19 @@ def ajustes(usuario_id: str) -> dict:
             guardado = json.loads(fila["datos"]) or {}
         except json.JSONDecodeError:
             guardado = {}
-    return {**AJUSTES_DEFECTO, **{k: v for k, v in guardado.items() if k in AJUSTES_DEFECTO}}
+    return {**AJUSTES_DEFECTO, "aviso_reunion_min": _aviso_reunion_servidor(),
+            **{k: v for k, v in guardado.items() if k in AJUSTES_DEFECTO}}
+
+
+def _aviso_reunion_servidor() -> int:
+    from . import calendario
+
+    return calendario.minutos_aviso()
+
+
+def minutos_aviso_reunion(usuario_id: str) -> int:
+    """Cuantos minutos antes de una reunion avisa calendario.py a esta persona."""
+    return int(ajustes(usuario_id)["aviso_reunion_min"])
 
 
 def _entero(valor, minimo: int, maximo: int, nombre: str) -> int:
@@ -260,9 +289,15 @@ def _entero(valor, minimo: int, maximo: int, nombre: str) -> int:
     return numero
 
 
+HORAS = {"hora_manana": "La hora de los recordatorios sin hora", "hora_tareas": "La hora de las tareas",
+         "hora_correos": "La hora de los correos con plazo"}
+
+
 def guardar_ajustes(usuario_id: str, datos: dict) -> dict:
-    """Cambia los que vengan. Apagar «compartir ubicacion» borra la ubicacion guardada."""
+    """Cambia los que vengan. Apagar «compartir ubicacion» borra la ubicacion guardada.
+    Si cambian las horas de tareas o correos, se mueven los pendientes que aun no avisaron."""
     actual = ajustes(usuario_id)
+    antes = dict(actual)
     for clave, valor in (datos or {}).items():
         if clave not in AJUSTES_DEFECTO or valor is None:
             continue
@@ -278,9 +313,13 @@ def guardar_ajustes(usuario_id: str, datos: dict) -> dict:
             if valor not in mapas.MODOS:
                 raise ErrorRecordatorio("El modo es carro, moto o caminando.")
             actual[clave] = valor
-        elif clave == "hora_manana":
+        elif clave == "correo_dias_antes":
+            actual[clave] = _entero(valor, 0, 7, "Dias antes del plazo")
+        elif clave == "aviso_reunion_min":
+            actual[clave] = _entero(valor, 1, 120, "Minutos antes de una reunion")
+        elif clave in HORAS:
             if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(valor)):
-                raise ErrorRecordatorio("La hora de la mañana va como 08:00.")
+                raise ErrorRecordatorio(f"{HORAS[clave]} va como 08:00.")
             actual[clave] = str(valor)
         elif clave == "salida_defecto":
             actual[clave] = str(valor).strip()[:60]
@@ -294,6 +333,8 @@ def guardar_ajustes(usuario_id: str, datos: dict) -> dict:
     if not actual["compartir_ubicacion"]:
         borrar_ubicacion(usuario_id, solo_ultima=True)
     replanear(usuario_id)
+    if any(antes[c] != actual[c] for c in ("hora_tareas", "hora_correos", "correo_dias_antes")):
+        reprogramar_automaticos(usuario_id, actual)
     return actual
 
 
@@ -741,6 +782,46 @@ def replanear(usuario_id: str) -> None:
             continue
 
 
+def _avisar_tarea(cuando_local: datetime, aj: dict) -> datetime:
+    h, m = _hora_de(aj, "hora_tareas")
+    return cuando_local.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def _avisar_correo(plazo_local: datetime, con_hora: bool, aj: dict) -> datetime:
+    """Cuando avisar de un plazo: con hora y «el mismo dia», 2 horas antes; si no, a la hora de
+    los correos del dia del plazo (o de los dias antes elegidos)."""
+    dias = int(aj.get("correo_dias_antes") or 0)
+    if con_hora and not dias:
+        return plazo_local - timedelta(hours=2)
+    h, m = _hora_de(aj, "hora_correos")
+    return (plazo_local - timedelta(days=dias)).replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def reprogramar_automaticos(usuario_id: str, aj: dict | None = None) -> int:
+    """Mueve el aviso de las tareas y correos pendientes que aun no avisaron a las horas de
+    ahora. Si la hora nueva ya paso, avisan en el minuto (siguen siendo de hoy o por venir)."""
+    aj = aj or ajustes(usuario_id)
+    ahora_local = datetime.now(zona_de(usuario_id))
+    with _con() as con:
+        filas = [dict(f) for f in con.execute(
+            "SELECT * FROM recordatorios WHERE usuario_id = ? AND estado = 'pendiente' AND avisos = 0 "
+            "AND origen IN ('tareas', 'correo')", (usuario_id,))]
+    movidos = 0
+    for rec in filas:
+        cuando = _de_iso(rec["cuando"]).astimezone(ahora_local.tzinfo)
+        if cuando <= ahora_local:
+            continue
+        if rec["origen"] == "tareas":
+            avisar = _avisar_tarea(cuando, aj)
+        else:
+            avisar = _avisar_correo(cuando, (cuando.hour, cuando.minute) != (23, 59), aj)
+        avisar = min(max(avisar, ahora_local + timedelta(minutes=1)), cuando)
+        if _iso(avisar) != rec["avisar"]:
+            _actualizar(usuario_id, rec["id"], avisar=_iso(avisar))
+            movidos += 1
+    return movidos
+
+
 # --------------------------------------------------------------------------
 # Entregar
 # --------------------------------------------------------------------------
@@ -892,11 +973,9 @@ def _sync_calendario(usuario_id: str) -> None:
 
 
 def sincronizar_tareas(usuario_id: str, tareas: list[dict], ahora_local: datetime, aj: dict) -> int:
-    """Las tareas que vencen hoy -> un recordatorio a la hora de la manana (o ya, si paso)."""
+    """Las tareas que vencen hoy -> un recordatorio a la hora de las tareas (o ya, si paso)."""
     hoy = ahora_local.date().isoformat()
-    h, m = _hora_manana(aj)
-    aviso = datetime.combine(ahora_local.date(), datetime.min.time(), tzinfo=ahora_local.tzinfo).replace(hour=h, minute=m)
-    aviso = max(aviso, ahora_local + timedelta(minutes=1))
+    aviso = max(_avisar_tarea(ahora_local, aj), ahora_local + timedelta(minutes=1))
     fin_del_dia = datetime.combine(ahora_local.date(), datetime.max.time(), tzinfo=ahora_local.tzinfo).replace(microsecond=0)
     creados = 0
     for t in tareas:
@@ -915,7 +994,7 @@ def _sync_tareas(usuario_id: str, aj: dict) -> None:
     from . import google_tareas
 
     ahora_local = datetime.now(zona_de(usuario_id))
-    h, m = _hora_manana(aj)
+    h, m = _hora_de(aj, "hora_tareas")
     if (ahora_local.hour, ahora_local.minute) < (h, m):
         return
     clave = f"tareas@{ahora_local.date().isoformat()}"
@@ -991,15 +1070,12 @@ def plazo_de_correo(usuario_id: str, aviso: dict, aj: dict, preguntar=None) -> d
     if plazo is None:
         return None
     con_hora = bool(re.search(r"\d{1,2}:\d{2}", str(datos.get("plazo"))))
-    h, m = _hora_manana(aj)
-    if con_hora:
-        avisar = plazo - timedelta(hours=2)
-    else:
-        avisar = plazo.replace(hour=h, minute=m)
+    avisar = _avisar_correo(plazo, con_hora, aj)
+    if not con_hora:
         plazo = plazo.replace(hour=23, minute=59)
     if plazo <= ahora_local:
         return None
-    avisar = max(avisar, ahora_local + timedelta(minutes=1))
+    avisar = min(max(avisar, ahora_local + timedelta(minutes=1)), plazo)
     que = str(datos.get("que") or aviso.get("asunto") or "Correo con plazo").strip()[:120]
     try:
         return crear(usuario_id, que, plazo, origen="correo", fuente_ref=ref, avisar=avisar)

@@ -1539,6 +1539,63 @@ def cancelar_recordatorio(id: str, usuario: str = "") -> str:  # noqa: A002
     return _rec(_cancelar_recordatorio, usuario, id)
 
 
+_HORA_CHAT = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|a\.m\.|pm|p\.m\.|de la manana|de la mañana|"
+                       r"de la tarde|de la noche)?\s*$", re.I)
+
+
+def _hora_de_chat(texto: str) -> str:
+    """«7», «7:30», «7 pm», «7 de la tarde», «19:00» -> «HH:MM». Si no se entiende, tal cual
+    (recordatorios dice que va como 08:00)."""
+    encontrado = _HORA_CHAT.match(str(texto or ""))
+    if not encontrado:
+        return str(texto or "").strip()
+    h, m = int(encontrado.group(1)), int(encontrado.group(2) or 0)
+    sufijo = (encontrado.group(3) or "").lower()
+    if sufijo and sufijo[0] == "p" or "tarde" in sufijo or "noche" in sufijo:
+        h = h + 12 if h < 12 else h
+    elif sufijo and h == 12:
+        h = 0
+    return f"{h:02d}:{m:02d}"
+
+
+def _ajustar_recordatorios(usuario: str, hora_tareas: str, hora_correos: str, correo_dias_antes: str,
+                           hora_sin_hora: str, aviso_reunion_min: str) -> str:
+    from . import recordatorios
+
+    cambios = {}
+    for clave, valor in (("hora_tareas", hora_tareas), ("hora_correos", hora_correos),
+                         ("hora_manana", hora_sin_hora)):
+        if str(valor or "").strip():
+            cambios[clave] = _hora_de_chat(valor)
+    for clave, valor in (("correo_dias_antes", correo_dias_antes), ("aviso_reunion_min", aviso_reunion_min)):
+        if str(valor or "").strip():
+            cambios[clave] = str(valor).strip()
+    aj = recordatorios.guardar_ajustes(usuario, cambios) if cambios else recordatorios.ajustes(usuario)
+    dias = int(aj["correo_dias_antes"])
+    correos = "el dia del plazo" if not dias else f"{dias} dia{'s' if dias > 1 else ''} antes del plazo"
+    return (("Listo. " if cambios else "Asi esta: ")
+            + f"tareas que vencen hoy a las {aj['hora_tareas']}; correos con plazo {correos} a las "
+            f"{aj['hora_correos']}; recordatorios sin hora a las {aj['hora_manana']}; reuniones "
+            f"{aj['aviso_reunion_min']} min antes.")
+
+
+@herramienta(
+    "Cambia A QUE HORA le avisa Jarvis a quien habla (sus propios ajustes de recordatorios, sin pedir "
+    "confirmacion): «avisame las tareas a las 7», «los correos con plazo un dia antes a las 9», «las "
+    "reuniones 30 minutos antes», «si no digo hora, a las 10». Pasa solo lo que pidio cambiar; sin nada, "
+    "devuelve como esta. Di en una frase lo que quedo.",
+    hora_tareas="Opcional: hora del aviso de las tareas de Google que vencen hoy (ej. 07:00).",
+    hora_correos="Opcional: hora del aviso de los correos con plazo (ej. 09:00).",
+    correo_dias_antes="Opcional: cuantos dias antes del plazo avisar de un correo (0 = el mismo dia, maximo 7).",
+    hora_sin_hora="Opcional: hora para los recordatorios que pide sin hora («recuerdame mañana...»).",
+    aviso_reunion_min="Opcional: cuantos minutos antes de una reunion avisar (1 a 120).",
+)
+def ajustar_recordatorios(hora_tareas: str = "", hora_correos: str = "", correo_dias_antes: str = "",
+                          hora_sin_hora: str = "", aviso_reunion_min: str = "", usuario: str = "") -> str:
+    return _rec(_ajustar_recordatorios, usuario, hora_tareas, hora_correos, correo_dias_antes, hora_sin_hora,
+                aviso_reunion_min)
+
+
 # --------------------------------------------------------------------------
 # Servicios
 # --------------------------------------------------------------------------
