@@ -1,12 +1,19 @@
 package com.neboai.jarvis;
 
+import android.Manifest;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -14,9 +21,17 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 public class MainActivity extends BridgeActivity {
     /** El fondo de Jarvis (--fondo en web/estructura.css): las franjas de las barras del sistema. */
     private static final int FONDO = Color.parseColor("#0a0a0b");
+    /** Se piden una sola vez: la primera vez que se abre esta version (o una mas nueva). */
+    private static final String PERMISOS_PEDIDOS = "permisos_iniciales_v10";
+
+    private ActivityResultLauncher<String[]> pedirPermisos;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -28,12 +43,51 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(com.neboai.jarvis.lentes.LentesPlugin.class);   // conectar los lentes y hablar por ellos
         registerPlugin(com.neboai.jarvis.reloj.RelojPlugin.class);     // instalar y vincular la app del reloj por Wi-Fi
         super.onCreate(savedInstanceState);
+        pedirPermisos = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),
+                this::trasLosPermisosIniciales);
         WebView web = getBridge().getWebView();
         // Que una nota pueda sonar aunque el play no venga pegado a un toque (el respaldo de
         // NotaVoz arranca después de esperar al reproductor nativo).
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         ajustarABarrasDelSistema(web);
         atrasPasaPorLaPagina(web);
+        pedirPermisosIniciales();
+    }
+
+    /**
+     * Al abrir la app por primera vez se piden juntos el micrófono (hablar con Jarvis) y las
+     * notificaciones (avisos, Al día, recordatorios), y con el permiso de notificaciones se
+     * enciende solo el servicio de avisos: antes habia que buscarlo en Integraciones. El resto
+     * (ubicacion, contactos, bluetooth y camara del reloj y los lentes) se sigue pidiendo
+     * cuando hace falta. Si la persona dice que no, no se le vuelve a preguntar aqui.
+     */
+    private void pedirPermisosIniciales() {
+        SharedPreferences prefs = AvisosServicio.prefs(this);
+        if (prefs.getBoolean(PERMISOS_PEDIDOS, false)) return;
+        List<String> faltan = new ArrayList<>();
+        if (!concedido(Manifest.permission.RECORD_AUDIO)) faltan.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && !concedido(Manifest.permission.POST_NOTIFICATIONS)) {
+            faltan.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (faltan.isEmpty()) {
+            trasLosPermisosIniciales(java.util.Collections.emptyMap());
+            return;
+        }
+        pedirPermisos.launch(faltan.toArray(new String[0]));
+    }
+
+    private void trasLosPermisosIniciales(Map<String, Boolean> resultado) {
+        SharedPreferences prefs = AvisosServicio.prefs(this);
+        prefs.edit().putBoolean(PERMISOS_PEDIDOS, true).apply();
+        boolean notificaciones = Build.VERSION.SDK_INT < 33 || concedido(Manifest.permission.POST_NOTIFICATIONS);
+        if (notificaciones && !AvisosServicio.activado(this)) {
+            prefs.edit().putBoolean("activo", true).putString("base", AvisosServicio.BASE).apply();
+            AvisosServicio.arrancar(this);
+        }
+    }
+
+    private boolean concedido(String permiso) {
+        return ContextCompat.checkSelfPermission(this, permiso) == PackageManager.PERMISSION_GRANTED;
     }
 
     /**

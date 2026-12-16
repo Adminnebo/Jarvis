@@ -62,6 +62,11 @@ a la oreja.
   `_adb-tls-connect._tcp`); si no lo ve, se escriben la IP y los puertos a mano. Kadb va en la
   2.1.1 (desde la 2.1.2 pide compileSdk 37) y viene compilada con Kotlin 2.3: por eso
   `-Xskip-metadata-version-check`. Su dependencia spake2-java sale de JitPack.
+- `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las
+  notificaciones, y con el permiso de notificaciones enciende solo el servicio de avisos
+  (`AvisosServicio`), sin tener que ir a Integraciones. Se pregunta una sola vez (marca
+  `permisos_iniciales_v10`); lo demás (ubicación, contactos, bluetooth, cámara) se sigue pidiendo
+  cuando hace falta.
 - `MainActivity.java` (desde la v9): el botón (o gesto) atrás primero le pregunta a la página
   (`window.jarvisAtras` en `web/estructura.js`) si hay algo que cerrar —el menú «Más» de
   cuadritos, su página de Ajustes, el modo de editar la barra, el menú de avisos— y lo cierra por
