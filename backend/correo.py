@@ -134,9 +134,44 @@ def _origen(usuario_id: str, proveedor: str) -> str:
     return (integraciones.conexion(usuario_id) or {}).get("cuenta") or ""
 
 
+# Como nombra la persona a sus propios buzones ("desde mi outlook", "a mi gmail").
+_NOMBRES = {"gmail": ("gmail", "google"), "outlook": ("outlook", "hotmail", "microsoft", "live")}
+
+
+def _buzon_nombrado(usuario_id: str, texto: str) -> str:
+    """'gmail' u 'outlook' si el texto es la direccion de uno de sus buzones o lo nombra
+    ("mi outlook"); '' si no. La direccion manda: un Outlook puede ser @gmail.com."""
+    texto = (texto or "").strip().lower()
+    if not texto:
+        return ""
+    for proveedor in ("gmail", "outlook"):
+        propia = _origen(usuario_id, proveedor).lower()
+        if propia and propia == texto:
+            return proveedor
+    if "@" in texto:
+        return ""
+    palabras = set(texto.replace(",", " ").split())
+    for proveedor, nombres in _NOMBRES.items():
+        if palabras & set(nombres):
+            return proveedor
+    return ""
+
+
+def _a_mi_buzon(usuario_id: str, para: str) -> str:
+    """'mi gmail' / 'mi outlook' como destinatario -> la direccion conectada de ese buzon."""
+    if "@" in (para or ""):
+        return para
+    proveedor = _buzon_nombrado(usuario_id, para)
+    conectado = ((proveedor == "gmail" and _tiene_gmail(usuario_id))
+                 or (proveedor == "outlook" and outlook.conectado(usuario_id)))
+    return (_origen(usuario_id, proveedor) or para) if conectado else para
+
+
 def preparar(usuario_id: str, para: str, asunto: str, cuerpo: str, responder_a: str = "",
              desde: str = "") -> str:
     responder_a, desde = (responder_a or "").strip(), (desde or "").strip().lower()
+    desde = _buzon_nombrado(usuario_id, desde) or desde
+    para = _a_mi_buzon(usuario_id, para)
     responder, proveedor = None, "gmail"
     if responder_a.startswith(OUTLOOK):
         proveedor = "outlook"
