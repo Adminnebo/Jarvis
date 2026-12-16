@@ -1,6 +1,7 @@
 /* Recordatorios (/apps/recordatorios): los de la persona (los que pidió y los automáticos),
-   crear/editar/posponer/listo/cancelar, y los ajustes (margen, modo, ubicación, lugares,
-   automáticos). Todo pasa por /api/recordatorios* (backend/rutas_recordatorios.py). */
+   crear/editar/posponer/listo/cancelar, los mensajes de WhatsApp programados (ver y cancelar)
+   y los ajustes (margen, modo, ubicación, lugares, automáticos). Todo pasa por
+   /api/recordatorios* y /api/mensajes-programados* (backend/rutas_recordatorios.py). */
 
 import { enEstructura } from "./comun.js";
 import { confirmar } from "/dialogo.js";
@@ -10,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const json = (metodo, cuerpo) => ({ method: metodo, headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
 
-const estado = { pestana: "proximos", lista: [], ajustes: null, lugares: [], editando: null };
+const estado = { pestana: "proximos", lista: [], ajustes: null, lugares: [], editando: null, mensajes: [] };
 const estructura = enEstructura("recordatorios", { refrescar: () => cargar() });
 
 const ORIGEN = { manual: "Tuyo", calendario: "Calendario", tareas: "Google Tasks", correo: "Correo" };
@@ -36,6 +37,7 @@ async function pedir(ruta, opciones = {}) {
 
 async function cargar() {
   if (estado.pestana === "ajustes") return cargarAjustes();
+  if (estado.pestana === "mensajes") return cargarMensajes();
   try {
     const datos = await pedir(`/api/recordatorios?cuales=${estado.pestana}`);
     estado.lista = datos.recordatorios || [];
@@ -106,6 +108,63 @@ $("cuerpo").addEventListener("click", async (e) => {
     else if (accion === "editar") return abrirEditor(r);
     cargar();
   } catch (error) { avisar(error.message); }
+});
+
+// ---------------------------------------------------------------- mensajes programados
+
+// Los WhatsApp que la persona pidió mandar más tarde (backend/mensajes_programados.py). Se
+// programan hablándole a Jarvis; aquí se ven y se cancelan.
+const ESTADO_MSG = { pendiente: "Esperando su hora", enviando: "Saliendo", enviado: "Enviado", fallido: "No salió",
+  cancelado: "Cancelado", vencido: "Se pasó la hora" };
+
+async function cargarMensajes() {
+  try {
+    const [p, h] = await Promise.all([pedir("/api/mensajes-programados"), pedir("/api/mensajes-programados?cuales=pasados")]);
+    pintarMensajes(p.mensajes || [], h.mensajes || []);
+  } catch (e) {
+    $("mensajes").innerHTML = `<div class="r-vacio"><b>No se pudieron cargar</b><span>${esc(e.message)}</span></div>`;
+  }
+}
+
+function itemMensaje(m) {
+  const etiqueta = m.dudoso ? `<span class="r-etiqueta estado-dudoso">No sé si salió</span>`
+    : `<span class="r-etiqueta estado-${esc(m.estado)}">${ESTADO_MSG[m.estado] || esc(m.estado)}</span>`;
+  return `
+    <li class="r-item ${m.estado === "pendiente" ? "manual" : "auto"}" data-id="${esc(m.id)}">
+      <div class="r-cuando">${esc(m.cuando_legible)}</div>
+      <div class="r-que">
+        <div class="r-para">Para ${esc(m.destinatario)}</div>
+        <div class="r-texto">${esc(m.texto)}</div>
+        ${m.error ? `<div class="r-motivo">${esc(m.error)}</div>` : ""}
+        <div class="r-etiquetas">${etiqueta}</div>
+      </div>
+      <div class="r-acciones">
+        ${m.estado === "pendiente" ? `<button type="button" class="boton chico boton-peligro-texto" data-accion="cancelar-mensaje">Cancelar</button>` : ""}
+      </div>
+    </li>`;
+}
+
+function pintarMensajes(pendientes, pasados) {
+  estado.mensajes = [...pendientes, ...pasados];
+  let html = pendientes.length ? `<ul class="r-lista">${pendientes.map(itemMensaje).join("")}</ul>`
+    : `<div class="r-vacio"><b>No hay mensajes esperando</b><span>Dile a Jarvis «mándale a Lucas en 4 horas que…».</span></div>`;
+  if (pasados.length) html += `<h2 class="r-subtitulo">Últimos</h2><ul class="r-lista">${pasados.map(itemMensaje).join("")}</ul>`;
+  $("mensajes").innerHTML = html;
+  const texto = pendientes.slice(0, 15).map((m) => `- ${m.cuando_legible} a ${m.destinatario}: «${m.texto.slice(0, 120)}» [id ${m.id}]`).join("\n");
+  estructura.contexto(pendientes.length ? `Mensajes de WhatsApp programados en pantalla:\n${texto}` : "", "Recordatorios");
+}
+
+$("mensajes").addEventListener("click", async (e) => {
+  const boton = e.target.closest("button[data-accion=cancelar-mensaje]");
+  if (!boton) return;
+  const id = boton.closest(".r-item").dataset.id;
+  const m = (estado.mensajes || []).find((x) => x.id === id);
+  if (!m || !await confirmar(`¿Cancelar el mensaje para ${m.destinatario}?`, { si: "Cancelarlo", no: "No", peligro: true })) return;
+  try {
+    await pedir(`/api/mensajes-programados/${encodeURIComponent(id)}/cancelar`, { method: "POST" });
+    avisar("Cancelado: ese mensaje ya no sale.");
+  } catch (error) { avisar(error.message); }
+  cargarMensajes();
 });
 
 // ---------------------------------------------------------------- crear
@@ -323,7 +382,8 @@ function elegir(pestana) {
     b.classList.toggle("activa", activa);
     b.setAttribute("aria-selected", String(activa));
   });
-  $("vista-lista").hidden = pestana === "ajustes";
+  $("vista-lista").hidden = pestana === "ajustes" || pestana === "mensajes";
+  $("vista-mensajes").hidden = pestana !== "mensajes";
   $("vista-ajustes").hidden = pestana !== "ajustes";
   cargar();
 }

@@ -21,6 +21,7 @@
       <nav class="r-pestanas" role="tablist" aria-label="Qué ver">
         <button type="button" role="tab" class="r-pestana activa" data-pestana="proximos" aria-selected="true">Próximos</button>
         <button type="button" role="tab" class="r-pestana" data-pestana="pasados" aria-selected="false">Pasados</button>
+        <button type="button" role="tab" class="r-pestana" data-pestana="mensajes" aria-selected="false">Mensajes</button>
         <button type="button" role="tab" class="r-pestana" data-pestana="ajustes" aria-selected="false">Ajustes</button>
       </nav>
     </header>
@@ -39,6 +40,11 @@
       </form>
       <datalist id="lista-lugares"></datalist>
       <div class="r-cuerpo" id="cuerpo" aria-live="polite"></div>
+    </section>
+
+    <section id="vista-mensajes" hidden>
+      <p class="r-nota r-mensajes-nota">Mensajes de WhatsApp que le pediste a Jarvis mandar más tarde, desde tu WhatsApp. Para programar uno, díselo: «mándale a Lucas en 4 horas que ya llegó el pedido». Solo a chats que ya tienes.</p>
+      <div class="r-cuerpo" id="mensajes" aria-live="polite"></div>
     </section>
 
     <section id="vista-ajustes" class="r-ajustes" hidden>

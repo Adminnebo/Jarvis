@@ -1469,6 +1469,107 @@ def confirmar_respuesta_chat(usuario: str = "") -> str:
 
 
 # --------------------------------------------------------------------------
+# Mensajes programados: WhatsApp a un chat suyo, mas tarde (mensajes_programados.py)
+# --------------------------------------------------------------------------
+
+def _prog(funcion, *args) -> str:
+    from . import mensajes_programados
+
+    try:
+        return funcion(*args)
+    except mensajes_programados.ErrorMensaje as error:
+        return str(error)
+
+
+def _ver_mensajes_programados(usuario: str, cuales: str) -> str:
+    from . import mensajes_programados
+
+    cuales = "pasados" if (cuales or "").strip().lower().startswith("pasad") else "pendientes"
+    lista = mensajes_programados.listar(usuario, cuales, limite=30)
+    if not lista:
+        return ("No tienes mensajes programados esperando." if cuales == "pendientes"
+                else "No hay mensajes programados pasados.")
+    lineas = []
+    for m in lista:
+        extra = ""
+        if cuales == "pasados":
+            extra = f" ({m['estado']}{': ' + m['error'] if m['error'] else ''})"
+        elif m["estado"] == "enviando":
+            extra = " (saliendo ahora)"
+        lineas.append(f"- {m['cuando_legible']} · a {m['destinatario']}: «{m['texto'][:160]}»{extra} [id {m['id']}]")
+    return "\n".join(lineas)
+
+
+def _cancelar_mensaje_programado(usuario: str, id_: str) -> str:
+    from . import mensajes_programados
+
+    m = mensajes_programados.cancelar(usuario, id_)
+    return f"Cancelado: ya no le mando a {m['destinatario']} «{m['texto'][:120]}»."
+
+
+@herramienta(
+    "Programa un mensaje de WhatsApp para mandarlo MAS TARDE, solo, desde el WhatsApp de la persona, a un "
+    "chat suyo que ya existe: «mandale a Lucas en 4 horas que ya llego el pedido», «escribele a Ana mañana "
+    "a las 9». El id sale de buscar_chats (no empieza chats nuevos). NO lo programa todavia: devuelve el "
+    "borrador para confirmarlo una sola vez. Para mandarlo ya, es responder_chat.",
+    disponible=_zernio_disponible,
+    id="El id del chat (de buscar_chats).",
+    texto="El mensaje, ya redactado, tal como le va a llegar.",
+    cuando="Cuando mandarlo, tal cual lo dijo («en 4 horas», «mañana a las 9», «el viernes a las 3 de la "
+           "tarde») o AAAA-MM-DD HH:MM en su hora local. Como mucho 30 dias.",
+)
+def programar_mensaje(id: str, texto: str, cuando: str, usuario: str = "") -> str:  # noqa: A002
+    from . import mensajes_programados
+
+    return _prog(mensajes_programados.programar, usuario, id, texto, cuando)
+
+
+@herramienta(
+    "Deja programado el mensaje que preparo programar_mensaje. Usala en cuanto la persona diga que si "
+    "(una sola pregunta), o de una si te dicto el texto exacto. No vuelvas a preparar.",
+    disponible=_zernio_disponible,
+)
+def confirmar_mensaje_programado(usuario: str = "") -> str:
+    from . import mensajes_programados
+
+    return _prog(mensajes_programados.confirmar, usuario)
+
+
+@herramienta(
+    "Lista los mensajes de WhatsApp programados de quien habla (los que esperan su hora, por defecto) con su "
+    "id, a quien van y cuando salen.",
+    disponible=_zernio_disponible,
+    cuales="Opcional: «pendientes» (por defecto) o «pasados» (enviados, fallidos, cancelados o vencidos).",
+)
+def ver_mensajes_programados(cuales: str = "", usuario: str = "") -> str:
+    return _prog(_ver_mensajes_programados, usuario, cuales)
+
+
+@herramienta(
+    "Cambia el texto y/o la hora de un mensaje programado que todavia no salio. No pide confirmacion: "
+    "di en una frase como quedo. El id sale de ver_mensajes_programados.",
+    disponible=_zernio_disponible,
+    id="El id del mensaje programado.",
+    texto="Opcional: el texto nuevo completo.",
+    cuando="Opcional: la hora nueva, como en programar_mensaje.",
+)
+def cambiar_mensaje_programado(id: str, texto: str = "", cuando: str = "", usuario: str = "") -> str:  # noqa: A002
+    from . import mensajes_programados
+
+    return _prog(mensajes_programados.cambiar, usuario, id, texto, cuando)
+
+
+@herramienta(
+    "Cancela un mensaje programado que todavia no salio. Si es claro cual (uno solo a esa persona), "
+    "cancelalo sin preguntar; si hay varios, pregunta una vez cual. El id sale de ver_mensajes_programados.",
+    disponible=_zernio_disponible,
+    id="El id del mensaje programado.",
+)
+def cancelar_mensaje_programado(id: str, usuario: str = "") -> str:  # noqa: A002
+    return _prog(_cancelar_mensaje_programado, usuario, id)
+
+
+# --------------------------------------------------------------------------
 # Recordatorios (Jarvis pasivo, fase 2: recordatorios.py)
 # --------------------------------------------------------------------------
 
@@ -1528,7 +1629,8 @@ def _cancelar_recordatorio(usuario: str, id_: str) -> str:
     "Crea un recordatorio para quien habla: «recuerdame llamar a Carlos mañana a las 9», «en 20 minutos», "
     "«tengo que estar en el banco a las 12». Es para ella misma: NO pidas confirmacion, crealo y di en una "
     "frase lo que devuelve (la hora que quedo). Si dice un lugar fisico al que tiene que ir, pasalo en "
-    "`lugar`: Jarvis le avisa cuando sea hora de salir segun lo que tarda en llegar.",
+    "`lugar`: Jarvis le avisa cuando sea hora de salir segun lo que tarda en llegar. Si pide MANDARLE un "
+    "mensaje a otra persona mas tarde («mandale a Lucas en 4 horas...»), no es esto: es programar_mensaje.",
     texto="Lo que hay que recordar, corto y claro (ej. «Llamar a Carlos por la cotizacion»).",
     cuando="Cuando, tal cual lo dijo («mañana a las 9», «en 20 minutos», «el viernes a las 3 de la tarde») "
            "o AAAA-MM-DD HH:MM en su hora local. Con lugar, es la hora a la que tiene que ESTAR alli.",
