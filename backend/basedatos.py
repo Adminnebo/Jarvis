@@ -546,6 +546,14 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_tickets_usuario ON tickets_enviados (usuario_id, creado);
 
+    -- La version de la app de Android de cada persona (movil_version.py): la que dijo la
+    -- ultima vez (0 = un APK de antes de la v14, que no la sabe decir).
+    CREATE TABLE IF NOT EXISTS movil_versiones (
+        usuario_id TEXT PRIMARY KEY,
+        version_code INTEGER NOT NULL,
+        visto TEXT NOT NULL
+    );
+
     -- Mensajes de WhatsApp que la persona pidio mandar mas tarde a un chat suyo que ya existe
     -- (mensajes_programados.py): «mandale a Lucas en 4 horas que...». enviar en ISO UTC (se compara
     -- como texto). estado: pendiente -> enviando (tomado, justo antes de mandarlo) -> enviado |

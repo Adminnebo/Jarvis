@@ -79,6 +79,21 @@ a la oreja.
   reloj = PR que reemplaza `assets/reloj/jarvis-reloj.apk` (y `jarvis-reloj.json`), sin subir
   el `versionCode` del teléfono.** Al desplegarse, a quien tenga un reloj más viejo le llega
   «Hay una actualización para tu reloj» (una vez por versión).
+- `actualizacion/` (Kotlin, desde la v14): **la app se actualiza sola, sin mandar APKs.** Al
+  unir a `main` un cambio de `movil/` con el `versionCode` más alto, el workflow (job
+  `publicar`, `movil/publicar_apk.py`) crea el Release `movil-v<versionCode>` con `jarvis.apk`
+  y `jarvis-movil.json` (sha256, tamaño, notas de `movil/novedades.json`). Jarvis lo lee cada
+  10 min, baja el APK, lo comprueba y lo sirve en `/api/movil/version` y `/api/movil/apk`
+  (`backend/movil_version.py`). La app dice su versión (cabecera `X-Jarvis-Movil-Version`, la
+  página al abrir y `AvisosServicio`) y a quien tenga una vieja le llega «Hay una versión nueva
+  de Jarvis» (una vez por versión). En Integraciones › App de Jarvis › «Actualizar la app»,
+  `ActualizacionPlugin` (puente `Actualizacion`, `web/app-movil.js`) pide una sola vez
+  «Instalar apps desconocidas», baja el APK, comprueba sha256, paquete, versión más alta y
+  la MISMA firma que la instalada, y abre el instalador de Android: la persona toca
+  «Actualizar» (Android siempre lo pregunta). Un APK de antes de la v14 recibe un enlace para
+  bajar la nueva una vez con Chrome (`releases/latest/download/jarvis.apk`).
+  **Publicar una versión = subir `versionCode`/`versionName` en `app/build.gradle` (y las notas
+  en `novedades.json`) y unir a `main`.** Sin subir el `versionCode` no se publica nada.
 - `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las
   notificaciones, y con el permiso de notificaciones enciende solo el servicio de avisos
   (`AvisosServicio`), sin tener que ir a Integraciones. Se pregunta una sola vez (marca

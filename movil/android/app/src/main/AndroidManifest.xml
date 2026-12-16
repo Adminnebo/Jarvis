@@ -114,6 +114,10 @@
          Recordatorios › Ajustes. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Actualizarse desde la propia app (actualizacion/, v14+): abrir el instalador de Android
+         con la version nueva. La persona tiene que activar «Instalar apps desconocidas» para
+         Jarvis una vez y tocar «Actualizar» en cada version (Android no deja saltarlo). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Saber si está la app Meta AI, la que conecta los lentes con otras apps. -->

@@ -20,7 +20,8 @@ def entorno_limpio(tmp_path, monkeypatch):
         if nombre.startswith(("JARVIS_PASSWORD", "JARVIS_MARGEN", "JARVIS_ORGANIZACION",
                               "JARVIS_CREDITOS", "JARVIS_SOPORTE", "JARVIS_RELOJ",
                               "JARVIS_LENTES", "JARVIS_COSTOS", "JARVIS_PANELES",
-                              "JARVIS_REACTIVACION", "JARVIS_VAPID", "JARVIS_TICKETS")):
+                              "JARVIS_REACTIVACION", "JARVIS_VAPID", "JARVIS_TICKETS",
+                              "JARVIS_MOVIL")):
             monkeypatch.delenv(nombre, raising=False)
     for nombre in ("JARVIS_CLAVE_SECRETA", "JARVIS_USUARIO"):
         monkeypatch.delenv(nombre, raising=False)
