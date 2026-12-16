@@ -61,8 +61,8 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
   const cuerpo = document.createElement("div");
   caja.append(titulo, texto, cuerpo);
 
-  function pintar(estado, explicacion, ok = false) {
-    titulo.textContent = `Instalar en el reloj: ${estado}`;
+  function pintar(estado, explicacion, ok = false, que = "Instalar en el reloj") {
+    titulo.textContent = `${que}: ${estado}`;
     titulo.classList.toggle("ok", ok);
     texto.textContent = explicacion;
     cuerpo.innerHTML = "";
@@ -90,7 +90,7 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
     const reloj = relojNativo();
     if (!reloj && viejos.length) {
       pintar(`hay la ${publicada.versionName}`, `${queTiene()} Para actualizarlo abre Jarvis en el reloj y toca `
-        + "«Actualizar» (desde la 2.3), o hazlo desde la app de Jarvis de tu teléfono Android (Integraciones › Reloj y lentes).");
+        + "«Actualizar» (desde la 2.3), o hazlo desde la app de Jarvis de tu teléfono Android (Integraciones › Reloj y lentes).", false, "Actualizar el reloj");
       return;
     }
     if (!reloj) {
@@ -109,7 +109,7 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
     acciones.className = "fuente-acciones";
     if (viejos.length && e.puedeActualizar) {
       pintar(`hay la ${publicada.versionName}`, `${queTiene()} Actualízalo por Wi‑Fi desde aquí, o en el reloj: `
-        + "abre Jarvis y toca «Actualizar» (desde la 2.3).");
+        + "abre Jarvis y toca «Actualizar» (desde la 2.3).", false, "Actualizar el reloj");
       acciones.appendChild(boton("Actualizar reloj", () => formulario(e, true)));
       acciones.appendChild(boton("Instalar en otro reloj", () => formulario(e)));
       cuerpo.appendChild(acciones);
@@ -118,7 +118,7 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
     if (viejos.length) {
       // APK del teléfono v12 o anterior: solo instala la versión que trae dentro.
       pintar(`hay la ${publicada.versionName}`, `${queTiene()} Para actualizarlo desde aquí, instala una sola vez la `
-        + "app de Jarvis del teléfono v13 o más nueva: desde esa, el reloj se actualiza sin bajar otra app del teléfono.");
+        + "app de Jarvis del teléfono v13 o más nueva: desde esa, el reloj se actualiza sin bajar otra app del teléfono.", false, "Actualizar el reloj");
       acciones.appendChild(boton("Instalar en el reloj", () => formulario(e)));
       cuerpo.appendChild(acciones);
       return;
@@ -131,9 +131,9 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
   }
 
   function formulario(e, actualizar = false) {
-    pintar(actualizar ? "actualizar" : "paso a paso", e.wifi === false
+    pintar("paso a paso", e.wifi === false
       ? "⚠️ Este teléfono no está en Wi‑Fi. Conéctalo al mismo Wi‑Fi que el reloj."
-      : "Hazlo con el reloj en la mano (mejor si está cargando).");
+      : "Hazlo con el reloj en la mano (mejor si está cargando).", false, actualizar ? "Actualizar el reloj" : undefined);
     const form = document.createElement("form");
     form.className = "vinculo";
     form.innerHTML = `${actualizar ? PASOS_ACTUALIZAR : PASOS_DEL_RELOJ}
@@ -175,7 +175,8 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
       await avisar("El código del reloj tiene 6 números.");
       return;
     }
-    pintar(actualizar ? "actualizando…" : "instalando…", actualizar ? "Preparando…" : "Pidiendo el código de tu cuenta…");
+    pintar(actualizar ? "actualizando…" : "instalando…", actualizar ? "Preparando…" : "Pidiendo el código de tu cuenta…",
+      false, actualizar ? "Actualizar el reloj" : undefined);
     const progreso = document.createElement("p");
     progreso.className = "integracion-mensaje";
     progreso.setAttribute("role", "status");
@@ -210,7 +211,8 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
             ? `Jarvis${r.version ? ` v${r.version}` : ""} quedó en el ${r.modelo}, pero hubo que reinstalarlo (tenía otra firma): `
               + "vincúlalo otra vez con «Vincular reloj» aquí arriba."
             : `Listo: el ${r.modelo} tiene Jarvis${r.version ? ` v${r.version}` : ""} y sigue con tu cuenta. `
-              + "La depuración del reloj quedó apagada. Desde ahora el reloj también se puede actualizar solo.", true);
+              + "La depuración del reloj quedó apagada. Desde ahora el reloj también se puede actualizar solo.", true,
+          "Actualizar el reloj");
         const acciones = document.createElement("div");
         acciones.className = "fuente-acciones";
         acciones.appendChild(boton("Listo", () => alTerminar?.()));
@@ -229,7 +231,8 @@ export function bloqueDelReloj(enLaApp, alTerminar, { publicada = null, viejos =
       // Que aparezca el reloj vinculado en la lista.
       if (r.vinculado) setTimeout(() => { if (caja.isConnected) alTerminar?.(); }, 6000);
     } catch (error) {
-      pintar("no se pudo", error?.message || "No se pudo instalar en el reloj.");
+      pintar("no se pudo", error?.message || "No se pudo instalar en el reloj.", false,
+        actualizar ? "Actualizar el reloj" : undefined);
       const acciones = document.createElement("div");
       acciones.className = "fuente-acciones";
       acciones.appendChild(boton("Intentar otra vez", () => formulario({}, actualizar)));
