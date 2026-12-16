@@ -359,13 +359,13 @@ def ver_esquema_fuente(fuente: str) -> str:
     if cerrada := _cerrada_para_jarvis(fuente):
         return cerrada
     try:
-        datos = fuentes.esquema_de(fuente)
+        lineas = fuentes.esquema_para_jarvis(fuente)
     except Exception as error:  # noqa: BLE001
         return f"Error: {fuentes.explicar(error)}"
 
-    if not datos["tablas"]:
+    if not lineas:
         return "Esa fuente no tiene tablas visibles."
-    return "\n".join(f"{t['tabla']}: {t['columnas']}" for t in datos["tablas"])[:6000]
+    return "\n".join(lineas)[:12000]
 
 
 # --------------------------------------------------------------------------

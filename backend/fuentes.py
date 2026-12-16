@@ -1480,6 +1480,8 @@ def esquema_de(id_fuente: str, refrescar: bool = False) -> dict:
 
 # Cuanto esquema cabe en el prompt antes de que pese mas de lo que ayuda.
 TOPE_ESQUEMA_EN_PROMPT = 6000
+# Lo curado por el usuario puede pasar el tope de arriba: hasta aca entra entero.
+TOPE_CURADO_EN_PROMPT = 15000
 
 
 def resumen_para_prompt() -> str:
@@ -1493,6 +1495,24 @@ def resumen_para_prompt() -> str:
     if not lista:
         return ""
     return "\n".join(_bloque_de_fuente(fuente) for fuente in lista)
+
+
+def esquema_para_jarvis(id_fuente: str) -> list[str]:
+    """Una linea por tabla activa con sus columnas y lo curado (leyenda, columnas, reglas):
+    lo que devuelve ver_esquema_fuente. Las tablas apagadas no salen."""
+    fuente = obtener(id_fuente) or {}
+    config_tablas = fuente.get("tablas", {})
+    lineas = []
+    for t in esquema_de(id_fuente)["tablas"]:
+        datos = config_tablas.get(t["tabla"], {})
+        if not datos.get("activa", True):
+            continue
+        ley = f" ({datos['leyenda']})" if datos.get("leyenda") else ""
+        extra = [f"  {col}: {texto}" for col, texto in (datos.get("columnas") or {}).items()]
+        if datos.get("reglas"):
+            extra.append(f"  Reglas: {datos['reglas']}")
+        lineas.append(f"{t['tabla']}{ley}: {t['columnas']}" + ("\n" + "\n".join(extra) if extra else ""))
+    return lineas
 
 
 def resumen_de(id_fuente: str) -> str:
@@ -1545,17 +1565,27 @@ def _bloque_de_fuente(fuente: dict) -> str:
             lineas.append(f"      Reglas: {datos['reglas']}")
         return ("\n" + "\n".join(lineas)) if lineas else ""
 
-    # Del mas completo al mas corto: con diccionario, sin el, solo nombres.
-    detalle = "\n".join(
-        f"    {con_leyenda(t['tabla'])}: {t['columnas']}{diccionario(t['tabla'])}" for t in tablas_activas
-    )
-    if len(detalle) > TOPE_ESQUEMA_EN_PROMPT:
-        detalle = "\n".join(
-            f"    {con_leyenda(t['tabla'])}: {t['columnas']}" for t in tablas_activas
-        )
-    if len(detalle) > TOPE_ESQUEMA_EN_PROMPT:
-        detalle = "    tablas: " + ", ".join(
-            con_leyenda(t["tabla"]) for t in tablas_activas
-        ) + "\n    (usa ver_esquema_fuente para las columnas)"
+    # Lo curado (leyenda, columnas o reglas) va siempre entero: es lo que el usuario
+    # escribio para que Jarvis sepa donde buscar, y antes se perdia en silencio cuando
+    # la fuente era grande. Lo que cede espacio son las tablas sin curar: primero
+    # pierden las columnas y, si aun no cabe, quedan solo sus nombres.
+    def curada(nombre: str) -> bool:
+        datos = config_tablas.get(nombre, {})
+        return bool(datos.get("leyenda") or datos.get("columnas") or datos.get("reglas"))
+
+    curadas = [t for t in tablas_activas if curada(t["tabla"])]
+    otras = [t for t in tablas_activas if not curada(t["tabla"])]
+    completas = [f"    {con_leyenda(t['tabla'])}: {t['columnas']}{diccionario(t['tabla'])}" for t in curadas]
+    resto = [f"    {con_leyenda(t['tabla'])}: {t['columnas']}" for t in otras]
+    detalle = "\n".join(completas + resto)
+    if len(detalle) > TOPE_ESQUEMA_EN_PROMPT and otras:
+        lineas = completas + ["    otras tablas: " + ", ".join(con_leyenda(t["tabla"]) for t in otras)
+                              + "\n    (usa ver_esquema_fuente para sus columnas)"]
+        detalle = "\n".join(lineas)
+    if len(detalle) > TOPE_CURADO_EN_PROMPT:
+        # Muchisimo curado: se sacan las listas de columnas crudas, no el diccionario.
+        completas = [f"    {con_leyenda(t['tabla'])}{diccionario(t['tabla'])}" for t in curadas]
+        detalle = "\n".join(completas + (["    otras tablas: " + ", ".join(con_leyenda(t["tabla"]) for t in otras)]
+                                          if otras else [])) + "\n    (usa ver_esquema_fuente para las columnas)"
 
     return f"{cabecera}\n{detalle}"
