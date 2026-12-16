@@ -110,6 +110,10 @@ function burbujaDeAdjuntos(adjuntos) {
       const pie = document.createElement("span");
       pie.textContent = adjunto.titulo;
       enlace.append(imagen, pie);
+    } else if (adjunto.tipo === "meet") {
+      // Una videollamada que Jarvis creo (Meet o Teams): el boton para entrar (no caben en un marco).
+      enlace.className = "adjunto-ficha adjunto-meet";
+      enlace.textContent = `Entrar · ${adjunto.titulo}`;
     } else {
       enlace.className = "adjunto-ficha";
       enlace.textContent = adjunto.tipo === "cotizacion"
@@ -125,7 +129,7 @@ function burbujaDeAdjuntos(adjuntos) {
 // Lo que queda en el historial como texto, para el modelo y por si falla la
 // miniatura: que se mando, no las URLs.
 function resumenDeAdjuntos(adjuntos) {
-  const nombres = { imagen: "imagen", ficha: "ficha técnica", cotizacion: "cotización" };
+  const nombres = { imagen: "imagen", ficha: "ficha técnica", cotizacion: "cotización", meet: "enlace de la videollamada" };
   return `[Enviado al chat: ${adjuntos.map((a) => `${nombres[a.tipo] || a.tipo} de ${a.titulo}`).join(", ")}]`;
 }
 
