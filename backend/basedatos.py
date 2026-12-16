@@ -567,6 +567,9 @@ _COLUMNAS_NUEVAS = (
     ("whatsapp_nombres", "telefono", "TEXT"),  # el número de un chat @lid que lo esconde
     ("dispositivos", "tipo", "TEXT"),          # reloj / lentes (NULL = reloj, los de antes)
     ("codigos_vinculo", "tipo", "TEXT"),       # lo que se va a vincular con ese codigo
+    ("dispositivos", "version_code", "INTEGER"),   # version de la app del reloj (v2.3+ la dice; reloj_version.py)
+    ("dispositivos", "version_nombre", "TEXT"),    # «2.3»
+    ("dispositivos", "version_visto", "TEXT"),     # cuando la dijo por ultima vez distinta
 )
 
 
