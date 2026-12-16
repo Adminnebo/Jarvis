@@ -21,7 +21,10 @@ import java.io.File
  * 3. Instalar el APK que viene dentro de esta app (assets/reloj/jarvis-reloj.apk).
  * 4. Darle el microfono y abrirla con el codigo de Integraciones: se vincula sola a la
  *    cuenta de la persona (la app del reloj lo lee desde la v2.1).
- * 5. Apagar la depuracion inalambrica del reloj (gasta bateria y queda abierta).
+ * 5. Dejarle la hora bien: hora automatica (por internet) y la zona horaria del telefono. Un
+ *    reloj instalado asi no esta emparejado con la app oficial del telefono, que es la que
+ *    normalmente le pone la hora: sin esto quedaba con otra zona y la hora corrida.
+ * 6. Apagar la depuracion inalambrica del reloj (gasta bateria y queda abierta).
  */
 class InstaladorReloj(private val contexto: Context, private val aviso: (paso: String, texto: String) -> Unit) {
 
@@ -145,12 +148,42 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
                 }
             }
 
-            // 5. Cerrar la puerta: la depuracion inalambrica abierta gasta bateria.
+            // 5. La hora del reloj: automatica, y en la zona del telefono.
+            ponerHora(adb)
+
+            // 6. Cerrar la puerta: la depuracion inalambrica abierta gasta bateria.
             if (apagarDepuracion) {
                 aviso("terminando", "Apagando la depuración del reloj…")
                 runCatching { adb.shell("settings put global adb_wifi_enabled 0") }
             }
             return Resultado(version, modelo, vinculado)
+        }
+    }
+
+    /**
+     * Hora automatica (el reloj la toma de internet) y la zona del telefono, puesta a mano: sin
+     * SIM ni la app oficial emparejada, el reloj no sabe en que zona esta. Lo que falle no frena
+     * la instalacion: se avisa y se puede poner en el reloj (Ajustes > Sistema > Fecha y hora).
+     */
+    private fun ponerHora(adb: Kadb) {
+        val zona = java.util.TimeZone.getDefault().id
+        if (!Regex("^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$").matches(zona)) return
+        aviso("terminando", "Poniendo la hora del reloj en automática y la zona $zona…")
+        runCatching { adb.shell("settings put global auto_time 1") }
+        runCatching { adb.shell("settings put global auto_time_zone 0") }
+        // Android 12+ (Wear OS 4/5): el detector de zona acepta la zona «manual» de la shell.
+        val nueva = runCatching {
+            adb.shell("cmd time_zone_detector suggest_manual_time_zone --zone_id $zona").allOutput
+        }.getOrDefault("")
+        var puesta = runCatching { adb.shell("getprop persist.sys.timezone").output.trim() }.getOrDefault("")
+        if (puesta != zona) {
+            // Versiones viejas: IAlarmManager.setTimeZone (transaccion 3).
+            runCatching { adb.shell("service call alarm 3 s16 $zona") }
+            puesta = runCatching { adb.shell("getprop persist.sys.timezone").output.trim() }.getOrDefault("")
+        }
+        if (puesta != zona) {
+            aviso("terminando", "No pude cambiar la zona del reloj ($puesta${if (nueva.isNotBlank()) ": ${nueva.trim().take(80)}" else ""}). "
+                + "Ponla en el reloj: Ajustes > Sistema > Fecha y hora > Zona horaria.")
         }
     }
 
