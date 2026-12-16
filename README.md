@@ -280,10 +280,36 @@ conversación, su memoria, su gasto— en vez de compartir la sesión del admin.
 | `JARVIS_MARGEN` | Porcentaje sobre OpenAI que se cobra a las organizaciones |
 | `JARVIS_MARGEN_<id>` | El de una organización en particular. Pisa al general |
 | `JARVIS_ORGANIZACION_PANELES` | Organización de quienes entran desde los paneles |
+| `JARVIS_SUPERADMINS` | Ids (`sb-<uuid>`, `u-<id>`) que ven la pestaña Cuentas. Vacía = nadie |
+| `JARVIS_CLAVES_PROPIAS` | `apagado` desactiva entera la clave propia (emergencia). Por defecto encendida, sin efecto hasta que un superadmin marque cuentas |
 | `JARVIS_CREDITOS_URL` / `_CALLER_ID` / `_API_KEY` | Descontar el consumo del saldo en agentia |
 | `JARVIS_CREDITOS_CLIENTE_<id>` | El clientId de agentia de cada organización |
 | `SUPABASE_ANON_KEY` | Clave pública. Habilita entrar desde los paneles |
 | `SUPABASE_*` | Las mismas de la sección de Supabase |
+
+### Clave propia de Jarvis y pestaña Cuentas
+
+Quien entra con el correo del panel usa la contraseña de Supabase, que Nebo
+conoce o puede volver a fijar (service role, panel de Supabase). Para que nadie
+de Nebo pueda entrar como otra persona, un superadmin puede **obligar a crear
+una clave propia de Jarvis**: la persona entra una última vez con la del panel,
+solo ve «Crea tu clave de Jarvis» (toda `/api/*` da 403 con
+`codigo: debe_cambiar_clave`) y desde entonces entra con su correo y esa clave.
+Se guarda como hash scrypt (no reversible) en `jarvis.db`; ninguna API la
+devuelve y nadie puede fijar la de otra persona. Debe ser distinta de la del
+panel y de la anterior.
+
+- Pestaña **Cuentas** (Ajustes › Administración), solo para los ids de
+  `JARVIS_SUPERADMINS`: lista quién tiene acceso, su último acceso, si tiene
+  clave propia, sus aparatos; permite forzar el cambio (una cuenta o toda una
+  organización, sin tocar a los superadmins), quitar/devolver el acceso,
+  cerrar sesiones y quitar aparatos. Todo queda en el registro de cambios.
+- Reloj y lentes siguen andando con su token (no usan la clave); se cortan solo
+  si se quita el acceso o el aparato.
+- Jarvis dentro de un panel (`jarvis-widget.js`): con clave propia, el token del
+  panel no basta; el widget la pide una vez y guarda un pase (`X-Jarvis-Pase`).
+- Nada se enciende al desplegar. `JARVIS_CLAVES_PROPIAS=apagado` vuelve todo a
+  como era (emergencia). El código está en `backend/claves_propias.py`.
 
 ### El disco se borra
 

@@ -22,6 +22,11 @@ def entorno_limpio(tmp_path, monkeypatch):
                               "JARVIS_LENTES", "JARVIS_COSTOS", "JARVIS_PANELES",
                               "JARVIS_REACTIVACION", "JARVIS_VAPID", "JARVIS_TICKETS")):
             monkeypatch.delenv(nombre, raising=False)
-    for nombre in ("JARVIS_CLAVE_SECRETA", "JARVIS_USUARIO"):
+    for nombre in ("JARVIS_CLAVE_SECRETA", "JARVIS_USUARIO", "JARVIS_SUPERADMINS", "JARVIS_CLAVES_PROPIAS"):
         monkeypatch.delenv(nombre, raising=False)
+    # Lo que claves_propias.py guarda en memoria (ultimo acceso, intentos, directorio).
+    from backend import claves_propias
+    claves_propias.olvidar_cache()
+    claves_propias.limpiar_intentos()
+    claves_propias.olvidar_sincronizacion()
     return tmp_path

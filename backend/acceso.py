@@ -104,7 +104,12 @@ def clave_de_sesion() -> bytes:
 
 
 def _firma(id_usuario: str, caduca: int) -> str:
-    cuerpo = f"{id_usuario}.{caduca}".encode("utf-8")
+    # El sello de la cuenta (claves_propias.py) entra en la firma: cambiarlo cierra todas
+    # sus sesiones. Vacio -lo normal- deja la firma exactamente como era.
+    from . import claves_propias
+
+    sello = claves_propias.sello(id_usuario)
+    cuerpo = (f"{id_usuario}.{caduca}" + (f".{sello}" if sello else "")).encode("utf-8")
     return hmac.new(clave_de_sesion(), cuerpo, hashlib.sha256).hexdigest()
 
 
@@ -302,7 +307,7 @@ def pagina_login(error: str = "") -> str:
     <button type="submit">Entrar</button>
   </form>
   {aviso}
-  <p style="margin-top:18px;"><a href="/acceso/clave">Entrar con la clave de Jarvis</a></p>
+  <p style="margin-top:18px;"><a href="/acceso/clave">Entrar con una clave del servidor</a></p>
   <p><a href="/acerca">Que es el Asistente Virtual</a> · <a href="/privacidad">Politica de privacidad</a></p>
 </div></body></html>"""
 
@@ -315,9 +320,10 @@ def pagina_clave(error: str = "") -> str:
 {CABEZA_APP}<title>Jarvis - Clave</title><style>{_ESTILO}</style></head><body>
 <div class="caja">
   <h1>Jarvis</h1>
-  <p>Entrar con la clave de Jarvis.</p>
+  <p>Entrar con una clave del servidor. Si creaste tu propia clave de Jarvis,
+     entra con tu correo en la otra pantalla.</p>
   <form method="post" action="/acceso">
-    <input type="password" name="clave" placeholder="Clave de Jarvis"
+    <input type="password" name="clave" placeholder="Clave del servidor"
            autofocus autocomplete="current-password">
     <button type="submit">Entrar</button>
   </form>
@@ -356,6 +362,32 @@ def pagina_registro(error: str = "", hecho: str = "") -> str:
   </form>
   {aviso}
   <p style="margin-top:18px;"><a href="/">Volver a Jarvis</a></p>
+</div></body></html>"""
+
+
+def pagina_nueva_clave(nombre: str, error: str = "", minimo: int = 10) -> str:
+    """«Crea tu clave de Jarvis»: lo unico que ve quien tiene la marca de cambiar la clave."""
+    aviso = f'<p class="mal">{html.escape(error)}</p>' if error else ""
+    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{CABEZA_APP}<title>Jarvis - Crea tu clave</title><style>{_ESTILO}</style></head><body>
+<div class="caja">
+  <h1>Crea tu clave de Jarvis</h1>
+  <p>Hola, {html.escape(nombre)}. Por seguridad, Jarvis ahora usa una clave solo tuya,
+     distinta de la del panel. Se guarda cifrada sin vuelta atras: nadie, ni el equipo
+     de Nebo, la puede ver.</p>
+  <p>Desde ahora entras con tu correo y esta clave.</p>
+  <form method="post" action="/acceso/nueva-clave">
+    <input type="password" name="clave" placeholder="Clave nueva (minimo {minimo} caracteres)"
+           required minlength="{minimo}" autofocus autocomplete="new-password">
+    <input type="password" name="confirmacion" placeholder="Repitela" required
+           minlength="{minimo}" autocomplete="new-password">
+    <button type="submit">Guardar y entrar</button>
+  </form>
+  {aviso}
+  <form method="post" action="/salir" style="margin-top:6px">
+    <button type="submit" style="background:none;color:#7d7d86;padding:4px;margin-top:4px">Salir</button>
+  </form>
 </div></body></html>"""
 
 
@@ -428,6 +460,8 @@ function marcarQueVieneDeUnPanel() {
     });
     if (r.ok) { marcarQueVieneDeUnPanel(); location.replace('/'); return; }
     const datos = await r.json().catch(() => ({}));
+    // La cuenta ya tiene su clave propia de Jarvis: el panel solo no basta.
+    if (datos.codigo === 'usa_tu_clave') { location.replace('/acceso?m=clave'); return; }
     mensaje.textContent = datos.error || 'No se pudo entrar.';
   } catch (e) {
     mensaje.textContent = 'No se pudo contactar con Jarvis.';
@@ -454,6 +488,8 @@ LIBRES = (
     # Cerrar sesion tiene que funcionar aunque la cookie ya no valga.
     "/salir",
     "/acceso/cuenta", "/acceso/clave", "/api/dispositivos/vincular", "/privacidad", "/acerca",
+    # Crear la clave propia: la ruta revisa la cookie por su cuenta (claves_propias.py).
+    "/acceso/nueva-clave",
     # El manifiesto y los iconos de "Agregar a inicio": iOS los pide sin sesion.
     "/manifest.webmanifest",
     # El service worker de las notificaciones Web Push (web/sw.js): con la redireccion al
@@ -508,6 +544,12 @@ RUTAS_DE_APARATOS = (
 
 def abre_un_aparato(ruta: str, metodo: str) -> bool:
     return ruta in RUTAS_DE_APARATOS or (ruta == "/api/voz/registro" and metodo == "POST")
+
+
+def exige_superadmin(ruta: str) -> bool:
+    """La pestana Cuentas: solo los ids de JARVIS_SUPERADMINS (claves_propias.py), no
+    cualquier admin."""
+    return ruta == "/api/cuentas" or ruta.startswith("/api/cuentas/")
 
 
 def exige_admin(ruta: str, metodo: str) -> bool:
