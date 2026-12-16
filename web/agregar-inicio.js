@@ -18,7 +18,6 @@
 import { elegir } from "/dialogo.js";
 
 const CLAVE = "jarvis-inicio-cerrado";
-const CLAVE_VIEJA = "jarvis-inicio-oculto";      // la pastilla de #70 (14 dias)
 const PAUSA = 30 * 24 * 3600 * 1000;
 const ESPERA_MS = 2500;
 
@@ -158,21 +157,30 @@ export async function explicar() {
 }
 
 function cerradoHacePoco() {
-  const ahora = Date.now();
-  return ahora - Number(localStorage.getItem(CLAVE) || 0) < PAUSA
-    || ahora - Number(localStorage.getItem(CLAVE_VIEJA) || 0) < 14 * 24 * 3600 * 1000;
+  return Date.now() - Number(localStorage.getItem(CLAVE) || 0) < PAUSA;
 }
 
-/** La ventanita sola, una vez: en el telefono o tablet, fuera del APK y de la app ya agregada.
-    Cerrada (o vista), no vuelve en 30 dias; el boton de Ajustes e Integraciones queda. */
+const REINTENTOS = 20;   // si hay otra ventanita abierta, se espera (hasta ~1 minuto)
+
+/** La ventanita sola: en el telefono o tablet, fuera del APK y de la app ya agregada.
+    Sale solo con la sesion iniciada (esta pagina no carga sin entrar) y sale cada vez que se
+    abre Jarvis en el navegador hasta que la persona la cierre: desde ahi no vuelve en 30 dias
+    (el boton de Ajustes e Integraciones queda). La pastilla vieja de #70 ya no la esconde. */
 export function ofrecer() {
   if (!(esIOS() || esAndroid()) || !sePuedeAgregar()) return;
   try {
     if (cerradoHacePoco()) return;
   } catch { return; }   // sin localStorage (modo privado viejo): mejor no insistir
-  setTimeout(async () => {
-    if (!sePuedeAgregar() || document.querySelector("dialog[open]")) return;
-    try { localStorage.setItem(CLAVE, String(Date.now())); } catch { /* sin storage */ }
+  let intentos = 0;
+  const intentar = async () => {
+    if (!sePuedeAgregar()) return;
+    if (document.querySelector("dialog[open]") || arriba().document.querySelector("dialog[open]")) {
+      if (++intentos < REINTENTOS) setTimeout(intentar, 3000);
+      return;
+    }
     await explicar();
-  }, ESPERA_MS);
+    // Cerrada por la persona: recien ahi se cuenta (si la pagina se cierra antes, vuelve a salir).
+    try { localStorage.setItem(CLAVE, String(Date.now())); } catch { /* sin storage */ }
+  };
+  setTimeout(intentar, ESPERA_MS);
 }
