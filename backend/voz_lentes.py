@@ -458,6 +458,8 @@ async def atender(ws: WebSocket) -> None:
         return
     usuario, dispositivo = entrada
     telefono = ws.query_params.get("dispositivo") == "telefono"
+    # Lo que dice el ticket de soporte sobre desde donde se reporto.
+    canal = "voz en vivo (telefono)" if telefono else f"voz en vivo ({dispositivo})"
     await ws.accept()
 
     async def a_la_app(obj: dict) -> None:
@@ -556,7 +558,7 @@ async def atender(ws: WebSocket) -> None:
                 resultado, imagen = await tomar_foto(argumentos)
             else:
                 resultado, adjuntos = await run_in_threadpool(
-                    herramientas.ejecutar_completo, nombre, argumentos, usuario.id, usuario, dispositivo)
+                    herramientas.ejecutar_en_canal, canal, nombre, argumentos, usuario.id, usuario, dispositivo)
                 for mensaje in mensajes_de_adjuntos(adjuntos):
                     await a_la_app(mensaje)
                 # La app de Jarvis los pinta como la voz del navegador (las otras apps lo ignoran).
