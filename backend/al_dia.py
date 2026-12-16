@@ -377,11 +377,17 @@ def preferencias(usuario_id: str, maximo: int = 6) -> list[str]:
 def _escribir(usuario, datos: dict, saludo: str, fecha: str) -> dict:
     """{texto, prioridades, responder}. Lanza si el modelo falla."""
     entrada = _entrada(usuario.nombre, saludo, fecha, datos, preferencias(usuario.id))
-    respuesta = cerebro.cliente().responses.create(
-        model=modelo(), instructions=INSTRUCCIONES, input=entrada,
-        text={"format": {"type": "json_object"}}, reasoning={"effort": "low"},
-        max_output_tokens=2000,   # tope: el razonamiento tambien cuenta
-    )
+    pedido = {"model": modelo(), "instructions": INSTRUCCIONES, "input": entrada,
+              "text": {"format": {"type": "json_object"}}, "reasoning": {"effort": "low"},
+              "max_output_tokens": 2000}   # tope: el razonamiento tambien cuenta
+    try:
+        respuesta = cerebro.cliente().responses.create(**pedido)
+    except Exception as error:
+        # Si JARVIS_MODELO_AVISOS apunta a un modelo sin esfuerzo de razonamiento, se pide sin el.
+        if "reasoning" not in str(error).lower():
+            raise
+        pedido.pop("reasoning")
+        respuesta = cerebro.cliente().responses.create(**pedido)
     cerebro.anotar_consumo(modelo(), getattr(respuesta, "usage", None), usuario, "al-dia")
     salida = json.loads(respuesta.output_text or "")
     texto = str(salida.get("texto") or "").strip()[:600]

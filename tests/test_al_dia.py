@@ -361,3 +361,18 @@ def test_visto_quita_la_notificacion_del_resumen(cliente, modelo, sin_conexiones
 def test_probar_manda_una_entrega_sin_gastar(cliente, modelo):
     assert cliente.post("/api/al-dia/probar").json()["ok"] is True
     assert entrega.listar("admin")[0]["tipo"] == "al_dia_prueba" and modelo.pedidos == []
+
+
+def test_modelo_sin_razonamiento_se_pide_sin_el(monkeypatch, sin_conexiones):
+    m = Modelo()
+    crear = m._crear
+
+    def exigente(**kwargs):
+        if "reasoning" in kwargs:
+            raise RuntimeError("Unsupported parameter: 'reasoning.effort'")
+        return crear(**kwargs)
+    m.responses = SimpleNamespace(create=exigente)
+    monkeypatch.setattr(cerebro, "cliente", lambda: m)
+    _aviso_correo()
+    r = al_dia.generar(ANA, ref="x", ahora=OCHO)
+    assert r["titulo"] == "Tres prioridades para hoy" and len(m.pedidos) == 1
