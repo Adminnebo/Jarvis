@@ -163,13 +163,32 @@ def test_las_rutas_piden_sesion_y_bajan_el_apk(github, monkeypatch):
     movil_version.refrescar()
     v = cliente.get("/api/movil/version").json()
     assert v["versionCode"] == 14 and v["notas"] == "Novedad" and "actualizar" not in v
-    assert v["descarga"] == github.indice["url"] and "url" not in v
+    assert v["descarga"] == "/descargar/jarvis.apk" and "url" not in v   # de Jarvis, no de GitHub
     r = cliente.get("/api/movil/apk")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/vnd.android.package-archive"
     assert hashlib.sha256(r.content).hexdigest() == v["sha256"] == r.headers["x-jarvis-sha256"]
     assert r.headers["x-jarvis-version-code"] == "14"
     assert len(r.content) == v["tamano"]
+
+
+def test_la_descarga_publica_sale_de_jarvis_sin_sesion(github, monkeypatch):
+    """Para bajarla con Chrome (sin la cookie del WebView): libre, y nada mas que el APK."""
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    anonimo = TestClient(app)
+    assert anonimo.get("/descargar/jarvis.apk").status_code == 404   # nada publicado todavia
+    github.publicar(14)
+    movil_version.refrescar()
+    r = anonimo.get("/descargar/jarvis.apk")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/vnd.android.package-archive"
+    assert r.content == movil_version.ruta_apk(movil_version.publicada()).read_bytes()
+    assert anonimo.get("/api/movil/version").status_code == 401   # lo demas sigue pidiendo sesion
 
 
 def test_la_ruta_dice_si_le_toca_actualizar(github, monkeypatch):
