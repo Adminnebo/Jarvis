@@ -76,7 +76,9 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_estructura,
     rutas_push,
     rutas_recordatorios,
+    rutas_reloj,
     recordatorios,
+    reloj_version,
     rutas_reuniones,
     rutas_salas,
     reuniones_trabajo,
@@ -104,6 +106,7 @@ app.include_router(rutas_push.router)            # /api/push, notificaciones Web
 app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (rutas_salas.py); antes que /api/reuniones/{id}
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)
 app.include_router(rutas_recordatorios.router)   # /apps/recordatorios y su API (Jarvis pasivo, fase 2)
+app.include_router(rutas_reloj.router)           # /api/reloj/version y /apk: actualizar el reloj (reloj_version.py)
 
 
 @app.on_event("startup")
@@ -141,6 +144,8 @@ def al_arrancar():
     recordatorios.arrancar()
     # Los mensajes de WhatsApp que la persona pidio mandar mas tarde (mensajes_programados.py).
     mensajes_programados.arrancar()
+    # Si este despliegue trae una version nueva de la app del reloj: avisar a quien tenga una vieja.
+    reloj_version.avisar_a_todos_en_segundo_plano()
 
     if not supabase_sesion.configurado():
         print(
@@ -213,6 +218,13 @@ async def guardia(peticion: Request, siguiente):
             if not acceso.abre_un_aparato(ruta, peticion.method):
                 return JSONResponse(status_code=403, content={
                     "error": "Eso no se puede hacer desde un aparato vinculado: hazlo desde la app."})
+            # La app del reloj (v2.3+) dice su version en cada pedido: se anota y, si es vieja, se avisa.
+            dicha = reloj_version.leer_cabeceras(peticion.headers)
+            if dicha:
+                try:
+                    reloj_version.reportar(usuario.id, peticion.state.aparato, *dicha)
+                except Exception as error:  # noqa: BLE001 - anotar la version nunca frena el pedido
+                    print(f"  AVISO: no pude anotar la version del reloj: {error}")
         if usuario is None and portador.count(".") == 2:
             # Un token de Supabase: Jarvis dentro de un panel de JH (jarvis-widget.js).
             usuario = supabase_sesion.entrar(portador)

@@ -148,6 +148,23 @@ function abrirDeJarvis() {
   estado.marcos.get("aldia")?.contentWindow?.postMessage({ tipo: "refrescar" }, location.origin);
 }
 
+/** Una entrega de Jarvis con enlace a un panel (p. ej. «Hay una actualización para tu reloj» →
+    «/#integraciones», reloj_version.py) abre ese panel; las demás, Al día. */
+function abrirEntrega(enlace) {
+  if (enlace === "/#integraciones") abrirPanel("integraciones");
+  else abrirDeJarvis();
+}
+
+/** Tocada en el teléfono (APK): solo llega el id; el enlace está en su aviso de la campanita. */
+async function abrirEntregaPorId(id) {
+  try {
+    const { avisos } = await (await fetch("/api/avisos")).json();
+    abrirEntrega((avisos || []).find((a) => a.id === id)?.hilo);
+  } catch {
+    abrirDeJarvis();
+  }
+}
+
 /** Abre un chat de WhatsApp (o solo la vista, sin jid). Si el marco aun no existe, el chat
     va en su direccion (?chat=): un postMessage a un marco que recien carga se pierde. */
 function abrirChatDeWhatsApp(jid) {
@@ -373,7 +390,7 @@ async function abrirAvisos(boton) {
           estado.marcos.get("reuniones")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin);
           return;
         }
-        if (a.app === "jarvis") { abrirDeJarvis(); return; }   // Jarvis pasivo (entrega.py)
+        if (a.app === "jarvis") { abrirEntrega(a.hilo); return; }   // Jarvis pasivo (entrega.py)
         if (a.tipo !== "correo") return;
         if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
         else if (a.app === "gmail" || (a.app === "outlook" && a.hilo)) { ir("correo"); estado.marcos.get("correo")?.contentWindow?.postMessage({ tipo: "abrir", id: a.hilo }, location.origin); }
@@ -558,6 +575,7 @@ function abrirDireccion(direccion) {
   const chat = destino.searchParams.get("chat");
   if (vista === "whatsapp") abrirChatDeWhatsApp(chat);
   else if (vista === "aldia") abrirDeJarvis();
+  else if (vista === "integraciones") abrirPanel("integraciones");
   else if (VISTAS.some((v) => v.id === vista)) ir(vista);
   else ir("jarvis");
   cargarAvisos();
@@ -581,7 +599,7 @@ async function arrancar() {
   else ir(vistaDeLaDireccion(), { empujar: false });
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
-  alTocarUnAviso((jid, aviso) => { if (String(aviso || "").startsWith("jv")) abrirDeJarvis(); else abrirChatDeWhatsApp(jid); cargarAvisos(); });
+  alTocarUnAviso((jid, aviso) => { if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso); else abrirChatDeWhatsApp(jid); cargarAvisos(); });
   // Web Push (fuera del APK): el service worker, abrir lo tocado y ofrecerlas en la app de inicio.
   push.registrar().then(() => push.sincronizar());
   push.alTocar(abrirDireccion);

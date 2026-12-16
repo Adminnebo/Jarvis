@@ -1,7 +1,9 @@
 package com.neboai.jarvis.reloj
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 import com.flyfishxu.kadb.Kadb
 import com.flyfishxu.kadb.cert.KadbCert
 import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore
@@ -18,7 +20,13 @@ import java.io.File
  *    queda guardada en el telefono y el reloj confia en ella.
  * 2. Conectar a la depuracion inalambrica del reloj (o a IP:5555, la vieja, que en vez
  *    de codigo pregunta «¿Permitir depuracion?» en el reloj).
- * 3. Instalar el APK que viene dentro de esta app (assets/reloj/jarvis-reloj.apk).
+ * 3. Instalar la version mas nueva de la app del reloj: la que publica Jarvis (bajada con
+ *    [DescargaReloj], desde el APK v13) o la que viene dentro de esta app
+ *    (assets/reloj/jarvis-reloj.apk). Asi una version nueva del reloj ya no pide un APK
+ *    nuevo del telefono. Para ACTUALIZAR basta conectar: el reloj ya esta emparejado (solo
+ *    hay que encender su depuracion inalambrica); no se toca su vinculo con la cuenta.
+ *    Ademas se le da «Instalar apps desconocidas» a la app del reloj: con eso (v2.3+) se
+ *    actualiza sola desde el reloj, sin ADB (Actualizacion.kt en jarvis-reloj).
  * 4. Darle el microfono y abrirla con el codigo de Integraciones: se vincula sola a la
  *    cuenta de la persona (la app del reloj lo lee desde la v2.1).
  * 5. Dejarle la hora bien: hora automatica (por internet) y la zona horaria del telefono. Un
@@ -30,7 +38,11 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
 
     class Falla(mensaje: String) : Exception(mensaje)
 
-    data class Resultado(val version: String?, val modelo: String, val vinculado: Boolean)
+    data class Resultado(val version: String?, val modelo: String, val vinculado: Boolean, val yaEstaba: Boolean = false,
+                         val reinstalada: Boolean = false)
+
+    /** El APK que se va a instalar y su version. */
+    private data class Apk(val archivo: File, val codigo: Int, val nombre: String?)
 
     private val buscador = BuscadorAdb(contexto)
 
@@ -48,8 +60,13 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
         conectarEn: String?,
         vinculo: String?,
         apagarDepuracion: Boolean,
+        base: String? = null,
+        actualizar: Boolean = false,
     ): Resultado {
         var hostDelReloj: String? = null
+
+        // 0. La version a instalar: antes de tocar el reloj (bajarla tarda y el ADB no espera).
+        val apk = elegirApk(base)
 
         // 1. Emparejar (si dieron el codigo del reloj).
         if (!codigoAdb.isNullOrBlank()) {
@@ -113,15 +130,20 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
                 throw Falla("El reloj ($modelo) necesita Wear OS 3 o más nuevo.")
             }
 
-            // 3. Instalar.
-            val apk = apkDelReloj()
-            val version = runCatching {
-                @Suppress("DEPRECATION")
-                contexto.packageManager.getPackageArchiveInfo(apk.path, 0)?.versionName
-            }.getOrNull()
-            aviso("instalando", "Instalando Jarvis${version?.let { " v$it" } ?: ""} en el $modelo… (puede tardar un minuto)")
+            // 3. Instalar (o nada, si al actualizar ya tiene esa version o una mas nueva).
+            val version = apk.nombre
+            val instalada = versionInstalada(adb)
+            if (actualizar && instalada != null && instalada >= apk.codigo) {
+                permitirQueSeActualiceSolo(adb)
+                if (apagarDepuracion) runCatching { adb.shell("settings put global adb_wifi_enabled 0") }
+                return Resultado(version, modelo, vinculado = false, yaEstaba = true)
+            }
+            aviso("instalando", "${if (instalada != null) "Actualizando" else "Instalando"} Jarvis"
+                + "${version?.let { " v$it" } ?: ""} en el $modelo… (puede tardar un minuto)")
+            val archivo = apk.archivo
+            var reinstalada = false
             try {
-                adb.install(apk, "-r")
+                adb.install(archivo, "-r")
             } catch (e: Exception) {
                 val m = e.message.orEmpty()
                 when {
@@ -129,15 +151,17 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
                     "UPDATE_INCOMPATIBLE" in m || "SIGNATURES" in m -> {
                         aviso("instalando", "Quitando una versión vieja de Jarvis del reloj…")
                         adb.uninstall(PAQUETE)
-                        adb.install(apk)
+                        adb.install(archivo)
+                        reinstalada = true   // se perdio el vinculo con la cuenta
                     }
-                    "VERSION_DOWNGRADE" in m -> adb.install(apk, "-r", "-d")
+                    "VERSION_DOWNGRADE" in m -> adb.install(archivo, "-r", "-d")
                     else -> throw Falla("El reloj no dejó instalar Jarvis: ${m.ifBlank { e.javaClass.simpleName }}")
                 }
             }
 
-            // 4. Microfono y vincular con la cuenta de la persona.
+            // 4. Microfono, que se pueda actualizar solo, y vincular con la cuenta de la persona.
             runCatching { adb.shell("pm grant $PAQUETE android.permission.RECORD_AUDIO") }
+            permitirQueSeActualiceSolo(adb)
             var vinculado = false
             if (!vinculo.isNullOrBlank()) {
                 val limpio = vinculo.filter { it.isLetterOrDigit() }
@@ -156,7 +180,7 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
                 aviso("terminando", "Apagando la depuración del reloj…")
                 runCatching { adb.shell("settings put global adb_wifi_enabled 0") }
             }
-            return Resultado(version, modelo, vinculado)
+            return Resultado(version, modelo, vinculado, reinstalada = reinstalada)
         }
     }
 
@@ -187,6 +211,48 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
         }
     }
 
+    /**
+     * La mas nueva entre la que publica Jarvis y la que viene en la app. Si bajarla falla, la
+     * de la app (se avisa). Sin [base] (o sin sesion), la de la app.
+     */
+    private fun elegirApk(base: String?): Apk {
+        val incluida = apkDelReloj().let { Apk(it, codigoDe(info(it)) ?: 0, info(it)?.versionName) }
+        if (base.isNullOrBlank() || !base.startsWith("https://")) return incluida
+        val descarga = DescargaReloj(contexto, base)
+        aviso("buscando", "Buscando la última versión de la app del reloj…")
+        val publicada = descarga.publicada() ?: return incluida
+        if (publicada.versionCode <= incluida.codigo) return incluida
+        return try {
+            val archivo = descarga.bajar(publicada) { pc ->
+                aviso("bajando", "Bajando Jarvis v${publicada.versionName} para el reloj… $pc %")
+            }
+            Apk(archivo, publicada.versionCode, publicada.versionName)
+        } catch (e: Exception) {
+            aviso("bajando", "No pude bajar la v${publicada.versionName} (${e.message}); uso la v${incluida.nombre} "
+                + "que trae la app.")
+            incluida
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun info(apk: File): PackageInfo? =
+        runCatching { contexto.packageManager.getPackageArchiveInfo(apk.path, 0) }.getOrNull()
+
+    /** versionCode de la app del reloj ya instalada, o null si no esta. */
+    private fun versionInstalada(adb: Kadb): Int? = runCatching {
+        val salida = adb.shell("dumpsys package $PAQUETE | grep -m1 versionCode=").output
+        Regex("versionCode=(\\d+)").find(salida)?.groupValues?.get(1)?.toInt()
+    }.getOrNull()
+
+    /**
+     * «Instalar apps desconocidas» para la app del reloj: asi (v2.3+) se actualiza sola desde
+     * el reloj con el instalador del sistema. En Wear OS esa opcion casi nunca esta en Ajustes:
+     * por ADB es la forma segura. Si falla no pasa nada: se sigue actualizando desde aqui.
+     */
+    private fun permitirQueSeActualiceSolo(adb: Kadb) {
+        runCatching { adb.shell("appops set $PAQUETE REQUEST_INSTALL_PACKAGES allow") }
+    }
+
     /** El APK del reloj que viene en la app, copiado a la cache (Kadb lo lee de un archivo). */
     private fun apkDelReloj(): File {
         val destino = File(contexto.cacheDir, "reloj/jarvis-reloj.apk")
@@ -199,10 +265,7 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
     }
 
     /** Version de la app del reloj que trae este telefono (sin copiarla si ya esta). */
-    fun versionIncluida(): String? = runCatching {
-        @Suppress("DEPRECATION")
-        contexto.packageManager.getPackageArchiveInfo(apkDelReloj().path, 0)?.versionName
-    }.getOrNull()
+    fun versionIncluida(): String? = runCatching { info(apkDelReloj())?.versionName }.getOrNull()
 
     private fun direccion(texto: String?): Pair<String, Int>? {
         val t = texto?.trim().orEmpty()
@@ -218,6 +281,9 @@ class InstaladorReloj(private val contexto: Context, private val aviso: (paso: S
     companion object {
         const val PAQUETE = "ai.nebo.jarvisreloj"
         const val ASSET = "reloj/jarvis-reloj.apk"
+
+        fun codigoDe(info: PackageInfo?): Int? =
+            info?.let { PackageInfoCompat.getLongVersionCode(it).toInt() }
         val soportado = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     }
 }

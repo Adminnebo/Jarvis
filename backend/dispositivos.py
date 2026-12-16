@@ -95,14 +95,16 @@ def vincular(codigo: str, nombre: str = "") -> tuple[str, str] | None:
 
 
 def aparato_de_token(token: str) -> tuple[acceso.Usuario, dict] | None:
-    """(dueno, {id, tipo, nombre}) del aparato que manda este token, o None si no vale."""
+    """(dueno, {id, tipo, nombre, version_code, version_nombre}) del aparato que manda este
+    token, o None si no vale. La version es la de la app del reloj (reloj_version.py)."""
     if not token:
         return None
 
     hash_token = _hash_token(token)
     with basedatos.conexion() as con:
         fila = con.execute(
-            "SELECT id, usuario_id, nombre, tipo FROM dispositivos WHERE token_hash = ?", (hash_token,)
+            "SELECT id, usuario_id, nombre, tipo, version_code, version_nombre FROM dispositivos "
+            "WHERE token_hash = ?", (hash_token,)
         ).fetchone()
         if fila is None:
             return None
@@ -115,7 +117,8 @@ def aparato_de_token(token: str) -> tuple[acceso.Usuario, dict] | None:
     if usuario is None:
         return None
     tipo = fila["tipo"] if fila["tipo"] in TIPOS else "reloj"   # los de antes no tenian tipo
-    return usuario, {"id": fila["id"], "tipo": tipo, "nombre": fila["nombre"]}
+    return usuario, {"id": fila["id"], "tipo": tipo, "nombre": fila["nombre"],
+                     "version_code": fila["version_code"], "version_nombre": fila["version_nombre"]}
 
 
 def usuario_de_token(token: str) -> acceso.Usuario | None:
@@ -151,7 +154,8 @@ def usuario_para(usuario_id: str) -> acceso.Usuario | None:
 def dispositivos_de(usuario_id: str) -> list[dict]:
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT id, nombre, COALESCE(tipo, 'reloj') AS tipo, creado, ultimo_uso FROM dispositivos "
+            "SELECT id, nombre, COALESCE(tipo, 'reloj') AS tipo, creado, ultimo_uso, version_code, version_nombre "
+            "FROM dispositivos "
             "WHERE usuario_id = ? ORDER BY creado",
             (usuario_id,),
         ).fetchall()

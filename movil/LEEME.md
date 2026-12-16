@@ -66,6 +66,19 @@ a la oreja.
   automática y la zona horaria del teléfono (`cmd time_zone_detector suggest_manual_time_zone`,
   o `service call alarm 3` en versiones viejas). Un reloj instalado así no está emparejado con la
   app oficial y quedaba con otra zona (reporte de Carlos: 4:44 en vez de 2:42).
+- `reloj/` (desde la v13): **actualizar el reloj sin APK nuevo del teléfono.** Jarvis publica
+  la app del reloj que está en `assets/reloj/jarvis-reloj.apk` (`GET /api/reloj/version` y
+  `/api/reloj/apk`, `backend/reloj_version.py`; la versión se lee del propio APK y las notas de
+  `assets/reloj/jarvis-reloj.json`). `DescargaReloj.kt` la baja con la sesión de la página,
+  comprueba sha256, paquete y versión, e `InstaladorReloj` instala la más nueva entre esa y la
+  que trae el APK. «Actualizar reloj» (Integraciones) solo conecta (el reloj ya está emparejado:
+  basta encender su depuración inalámbrica), no toca el vínculo y no reinstala si ya la tiene.
+  Al instalar o actualizar le da a la app del reloj «Instalar apps desconocidas»
+  (`appops set … REQUEST_INSTALL_PACKAGES allow`): desde la 2.3 el reloj se actualiza solo
+  (Jarvis › «Actualizar» en el reloj, instalador del sistema). **Publicar una versión nueva del
+  reloj = PR que reemplaza `assets/reloj/jarvis-reloj.apk` (y `jarvis-reloj.json`), sin subir
+  el `versionCode` del teléfono.** Al desplegarse, a quien tenga un reloj más viejo le llega
+  «Hay una actualización para tu reloj» (una vez por versión).
 - `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las
   notificaciones, y con el permiso de notificaciones enciende solo el servicio de avisos
   (`AvisosServicio`), sin tener que ir a Integraciones. Se pregunta una sola vez (marca
