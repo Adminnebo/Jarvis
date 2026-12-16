@@ -376,3 +376,10 @@ def test_modelo_sin_razonamiento_se_pide_sin_el(monkeypatch, sin_conexiones):
     _aviso_correo()
     r = al_dia.generar(ANA, ref="x", ahora=OCHO)
     assert r["titulo"] == "Tres prioridades para hoy" and len(m.pedidos) == 1
+
+
+def test_la_entrada_del_modelo_pide_json():
+    """json_object exige la palabra JSON en el mensaje (no solo en las instrucciones): sin ella, 400."""
+    from backend import al_dia as modulo
+
+    assert "json" in modulo._entrada("Ed", "Buenos días", "miércoles 16", {}, []).lower()
