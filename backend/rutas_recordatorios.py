@@ -207,3 +207,26 @@ def interpretar(peticion: Request, cuando: str = ""):
         return {"entendido": False}
     return {"entendido": True, "cuando": momento.isoformat(), "legible": recordatorios.legible(momento, ahora),
             "pasado": momento < ahora}
+
+
+# ---------------------------------------------------------------- mensajes programados
+
+@router.get("/api/mensajes-programados")
+def mensajes(peticion: Request, cuales: str = "pendientes"):
+    """Los WhatsApp que la persona pidio mandar mas tarde (mensajes_programados.py): solo los suyos."""
+    from . import mensajes_programados
+
+    if cuales not in ("pendientes", "pasados"):
+        cuales = "pendientes"
+    return {"mensajes": mensajes_programados.listar(_yo(peticion), cuales)}
+
+
+@router.post("/api/mensajes-programados/{id_msg}/cancelar")
+def cancelar_mensaje(id_msg: str, peticion: Request):
+    from . import mensajes_programados
+
+    try:
+        mensajes_programados.cancelar(_yo(peticion), id_msg)
+    except mensajes_programados.ErrorMensaje as error:
+        return _error(404 if "No encontre" in str(error) else 409, str(error))
+    return {"ok": True}

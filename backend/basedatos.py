@@ -554,6 +554,30 @@ _ESQUEMA = """
         visto TEXT NOT NULL
     );
 
+    -- Mensajes de WhatsApp que la persona pidio mandar mas tarde a un chat suyo que ya existe
+    -- (mensajes_programados.py): «mandale a Lucas en 4 horas que...». enviar en ISO UTC (se compara
+    -- como texto). estado: pendiente -> enviando (tomado, justo antes de mandarlo) -> enviado |
+    -- fallido; o cancelado; o vencido (la hora se paso por mucho con el servidor apagado y no se
+    -- mando). clave: la de idempotencia de Zernio. dudoso=1: se corto a mitad y no se sabe si salio.
+    CREATE TABLE IF NOT EXISTS mensajes_programados (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        conversacion TEXT NOT NULL,
+        destinatario TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        enviar TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        error TEXT,
+        dudoso INTEGER NOT NULL DEFAULT 0,
+        clave TEXT NOT NULL,
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        enviado TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_mensajes_programados_estado ON mensajes_programados (estado, enviar);
+    CREATE INDEX IF NOT EXISTS idx_mensajes_programados_usuario ON mensajes_programados (usuario_id, enviar);
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (

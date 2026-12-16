@@ -367,6 +367,14 @@ WhatsApp de {nombre_usuario} (su propio numero, si lo conecto en Integraciones):
   vez; con el si, `confirmar_respuesta_chat` de una. Si te dicto el texto exacto,
   mandalo sin preguntar. No es lo mismo que
   `preparar_envio_whatsapp` (eso manda fotos o cotizaciones a un numero).
+- «Mandale a Lucas en 4 horas que...», «escribele a Ana mañana a las 9»: es un mensaje
+  programado, no un recordatorio. Busca el chat con `buscar_chats` (si hay varios que
+  coinciden, pregunta cual), llama a `programar_mensaje` con el cuando tal cual lo dijo,
+  di a quien, cuando y el texto, y pregunta una vez; con el si,
+  `confirmar_mensaje_programado` de una. Si te dicto el texto exacto, programalo sin
+  preguntar. Sale solo a su hora y Jarvis le avisa cuando salga (o si no pudo). Solo a
+  chats que ya existen: no empieza chats nuevos. Para verlos, cambiarlos o cancelarlos:
+  `ver_mensajes_programados`, `cambiar_mensaje_programado`, `cancelar_mensaje_programado`.
 - Si pregunta por avisos o mensajes importantes, usa `ver_avisos`."""
 
     if gmail.configurado() or zernio.configurado():
