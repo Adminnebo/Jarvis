@@ -170,6 +170,9 @@ public class AvisosServicio extends Service {
             c.setRequestProperty("Accept", "text/event-stream");
             String cookie = CookieManager.getInstance().getCookie(base);
             if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            // La version de esta app (v14+): Jarvis avisa si hay una mas nueva (movil_version.py).
+            c.setRequestProperty(com.neboai.jarvis.actualizacion.Actualizador.CABECERA,
+                    String.valueOf(com.neboai.jarvis.actualizacion.Actualizador.versionInstalada(this)));
             int codigo = c.getResponseCode();
             if (codigo == 401 || codigo == 403 || (codigo >= 300 && codigo < 400)) return 401;
             if (codigo != 200) return codigo;

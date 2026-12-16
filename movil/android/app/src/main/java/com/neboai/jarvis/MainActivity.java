@@ -42,6 +42,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UbicacionPlugin.class);   // ubicación aproximada para los recordatorios con lugar
         registerPlugin(com.neboai.jarvis.lentes.LentesPlugin.class);   // conectar los lentes y hablar por ellos
         registerPlugin(com.neboai.jarvis.reloj.RelojPlugin.class);     // instalar y vincular la app del reloj por Wi-Fi
+        registerPlugin(com.neboai.jarvis.actualizacion.ActualizacionPlugin.class);   // la app se actualiza sola (v14+)
         super.onCreate(savedInstanceState);
         pedirPermisos = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),
                 this::trasLosPermisosIniciales);

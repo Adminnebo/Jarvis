@@ -546,6 +546,14 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_tickets_usuario ON tickets_enviados (usuario_id, creado);
 
+    -- La version de la app de Android de cada persona (movil_version.py): la que dijo la
+    -- ultima vez (0 = un APK de antes de la v14, que no la sabe decir).
+    CREATE TABLE IF NOT EXISTS movil_versiones (
+        usuario_id TEXT PRIMARY KEY,
+        version_code INTEGER NOT NULL,
+        visto TEXT NOT NULL
+    );
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (

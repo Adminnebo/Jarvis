@@ -76,8 +76,10 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     rutas_push,
     rutas_recordatorios,
     rutas_reloj,
+    rutas_movil,
     recordatorios,
     reloj_version,
+    movil_version,
     rutas_reuniones,
     rutas_salas,
     reuniones_trabajo,
@@ -106,6 +108,7 @@ app.include_router(rutas_salas.router)           # /sala/<codigo> y su API (ruta
 app.include_router(rutas_reuniones.router)       # /apps/reuniones y el bot de Meet (rutas_reuniones.py)
 app.include_router(rutas_recordatorios.router)   # /apps/recordatorios y su API (Jarvis pasivo, fase 2)
 app.include_router(rutas_reloj.router)           # /api/reloj/version y /apk: actualizar el reloj (reloj_version.py)
+app.include_router(rutas_movil.router)           # /api/movil/version y /apk: la app de Android se actualiza sola (movil_version.py)
 
 
 @app.on_event("startup")
@@ -143,6 +146,8 @@ def al_arrancar():
     recordatorios.arrancar()
     # Si este despliegue trae una version nueva de la app del reloj: avisar a quien tenga una vieja.
     reloj_version.avisar_a_todos_en_segundo_plano()
+    # La app de Android: baja la version publicada en GitHub y avisa a quien tenga una vieja.
+    movil_version.arrancar()
 
     if not supabase_sesion.configurado():
         print(
@@ -255,6 +260,15 @@ async def guardia(peticion: Request, siguiente):
         if ruta.startswith("/api/"):
             return JSONResponse(status_code=401, content={"error": "No autorizado."})
         return HTMLResponse(acceso.pagina_login(), status_code=401)
+
+    # La app de Android dice su version (X-Jarvis-Movil-Version): se anota y, si es vieja, se avisa.
+    if dispositivo == "navegador":
+        dicha = movil_version.leer_cabecera(peticion.headers)
+        if dicha is not None:
+            try:
+                movil_version.anotar(usuario.id, dicha)
+            except Exception as error:  # noqa: BLE001 - anotar la version nunca frena el pedido
+                print(f"  AVISO: no pude anotar la version de la app: {error}")
 
     if acceso.exige_admin(ruta, peticion.method) and usuario.rol != "admin":
         return JSONResponse(

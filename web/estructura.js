@@ -8,6 +8,7 @@ import { enElApk, explicar as explicarAgregarAInicio, ofrecer as ofrecerAgregarA
 import * as push from "/push.js";
 import { elegir } from "/dialogo.js";
 import { iniciar as iniciarUbicacion } from "/ubicacion.js";
+import { reportarVersion } from "/app-movil.js";
 import * as cajon from "/cajon.js";
 
 const $ = (id) => document.getElementById(id);
@@ -598,6 +599,7 @@ async function arrancar() {
   if (pedidoDeInicio) abrirDireccion(pedidoDeInicio);   // vino de tocar una notificacion
   else ir(vistaDeLaDireccion(), { empujar: false });
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
+  reportarVersion();   // en el APK: Jarvis sabe que version tiene y avisa si hay una nueva (app-movil.js)
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
   alTocarUnAviso((jid, aviso) => { if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso); else abrirChatDeWhatsApp(jid); cargarAvisos(); });
   // Web Push (fuera del APK): el service worker, abrir lo tocado y ofrecerlas en la app de inicio.
