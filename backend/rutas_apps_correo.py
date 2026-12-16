@@ -1,6 +1,10 @@
 """Rutas de la bandeja de correo (/apps/correo). Todas con la sesion de la persona y
 siempre sobre SU correo: su Gmail (integraciones, app 'gmail'; apps_correo.py) o,
-con ?buzon=outlook, su Outlook (apps_correo_outlook.py), con las mismas respuestas."""
+con ?buzon=outlook, su Outlook (apps_correo_outlook.py), con las mismas respuestas.
+
+Leido / no leido: lo que la persona marca en Jarvis (correos_leidos.py) gana sobre lo
+que diga el proveedor y funciona con cualquier permiso; si ademas hay permiso de
+ordenar, abrir o marcar un hilo lo cambia tambien en Gmail/Outlook, como antes."""
 
 import json
 from pathlib import Path
@@ -11,7 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
-from . import apps_correo, apps_correo_outlook, gmail, integraciones, microsoft, outlook, zernio
+from . import (apps_correo, apps_correo_outlook, correos_leidos, correos_sin_leer, gmail, integraciones,
+               microsoft, outlook, zernio)
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ADJUNTOS = 25 * 1024 * 1024   # el limite de Gmail para un correo
@@ -37,7 +42,7 @@ def _gmail(peticion: Request, modificar: bool = False) -> tuple[str, dict]:
     try:
         token = gmail.token_de_acceso(conexion["token"])
         if modificar and not gmail.puede_modificar(conexion["token"]):
-            raise _Fallo(_error(403, "Reconecta tu Gmail para archivar, eliminar y marcar correos.", reconectar=True))
+            raise _Fallo(_error(403, "Reconecta tu Gmail para archivar, eliminar y mover correos.", reconectar=True))
     except gmail.ErrorGmail as error:
         if error.revocado:
             integraciones.marcar_desconectado(usuario_id, str(error))
@@ -152,7 +157,8 @@ def estado(peticion: Request, buzon: str = ""):
     ids = [b["id"] for b in buzones]
     elegido = buzon if buzon in ids else (ids[0] if ids else "gmail")
     comun = {"buzones": buzones, "buzon": elegido, "microsoft": microsoft.configurado(),
-             "outlook_disponible": microsoft.configurado() or zernio.configurado()}
+             "outlook_disponible": microsoft.configurado() or zernio.configurado(),
+             "marcas": correos_leidos.version(usuario_id)}
     if elegido == "outlook":
         return {**apps_correo_outlook.estado(usuario_id), **comun}
     conexion = integraciones.conexion(usuario_id)
@@ -190,28 +196,59 @@ def etiquetas(peticion: Request, buzon: str = ""):
 @router.get("/api/apps/correo/hilos")
 @_outlook
 @_con_gmail
-def hilos(peticion: Request, etiqueta: str = "INBOX", q: str = "", pagina: str = "", buzon: str = ""):
+def hilos(peticion: Request, etiqueta: str = "INBOX", q: str = "", pagina: str = "", buzon: str = "",
+          no_leidos: int = 0):
+    """La lista de una carpeta, con el leido/no leido de Jarvis. no_leidos=1: solo los sin leer."""
+    usuario_id = peticion.state.usuario.id
     if _es_outlook(buzon):
-        lista, siguiente = apps_correo_outlook.hilos(peticion.state.usuario.id, etiqueta, q, pagina)
+        if no_leidos:
+            lista, siguiente = correos_sin_leer.lista(usuario_id, "outlook", etiqueta, q, pagina)
+        else:
+            lista, siguiente = apps_correo_outlook.hilos(usuario_id, etiqueta, q, pagina)
+            correos_leidos.aplicar(usuario_id, "outlook", lista)
         return {"hilos": lista, "siguiente": siguiente}
     token, conexion = _gmail(peticion)
+    if no_leidos:
+        lista, siguiente = correos_sin_leer.lista(usuario_id, "gmail", etiqueta, q, pagina, token=token)
+        return {"hilos": lista, "siguiente": siguiente}
     ids, siguiente = gmail.hilos(token, etiqueta, q, pagina or None)
-    return {"hilos": apps_correo.hilos_para_lista(token, ids, conexion["cuenta"]), "siguiente": siguiente}
+    lista = correos_leidos.aplicar(usuario_id, "gmail", apps_correo.hilos_para_lista(token, ids, conexion["cuenta"]))
+    return {"hilos": lista, "siguiente": siguiente}
 
 
 @router.get("/api/apps/correo/hilos/{hilo_id}")
 @_outlook
 @_con_gmail
 def hilo(hilo_id: str, peticion: Request, buzon: str = ""):
+    """Abrirlo lo marca leido en Jarvis (y en Gmail/Outlook si hay permiso de ordenar, como
+    antes). Cada correo trae su no_leido de antes de abrirlo: los sin leer salen abiertos."""
+    usuario_id = peticion.state.usuario.id
     if _es_outlook(buzon):
-        return apps_correo_outlook.hilo(peticion.state.usuario.id, hilo_id)
+        datos = apps_correo_outlook.hilo(usuario_id, hilo_id)
+        if outlook.via(usuario_id) == "zernio":   # Zernio: la marca es del hilo entero
+            correos_leidos.marcar(usuario_id, "outlook", hilo_id, [], True)
+            return datos
+        _leer_en_jarvis(usuario_id, "outlook", hilo_id, datos["mensajes"],
+                        [{"id": m["id"], "no_leido": m.get("no_leido"), "fecha": m.get("fecha") or 0}
+                         for m in datos["mensajes"] if m.get("id") and not m.get("borrador")])
+        return datos
     token, conexion = _gmail(peticion)
     datos = gmail.hilo_completo(token, hilo_id)
     mensajes = [apps_correo.mensaje_para_ver(token, m) for m in datos.get("messages", [])]
+    _leer_en_jarvis(usuario_id, "gmail", hilo_id, mensajes, apps_correo.mensajes_para_leidos(datos.get("messages", [])))
     sin_leer = any("UNREAD" in (m.get("labelIds") or []) for m in datos.get("messages", []))
     if sin_leer and gmail.puede_modificar(conexion["token"]):
         gmail.modificar_hilos(token, [hilo_id], quitar=["UNREAD"])   # abrirlo lo marca leido, como en Gmail
     return {"id": hilo_id, "mensajes": mensajes, "cuenta": conexion["cuenta"]}
+
+
+def _leer_en_jarvis(usuario_id: str, buzon: str, hilo_id: str, vistos: list[dict], mensajes: list[dict]) -> None:
+    """Pone en cada correo que se ve su no_leido de Jarvis (antes de abrirlo) y lo marca leido."""
+    estados = correos_leidos.estado_de_mensajes(usuario_id, buzon, hilo_id, mensajes)
+    for m in vistos:
+        if m.get("id") in estados:
+            m["no_leido"] = estados[m["id"]]
+    correos_leidos.marcar(usuario_id, buzon, hilo_id, [m["id"] for m in mensajes], True)
 
 
 # Lo que se puede mostrar dentro de Jarvis; lo demas se baja (un HTML adjunto no se abre aqui).
@@ -248,8 +285,13 @@ class Accion(BaseModel):
 @_outlook
 @_con_gmail
 def acciones(peticion: Request, datos: Accion, buzon: str = ""):
+    usuario_id = peticion.state.usuario.id
+    if datos.accion in ("leido", "no_leido"):
+        return _marcar(peticion, datos, buzon)
     if _es_outlook(buzon):
-        apps_correo_outlook.accion(peticion.state.usuario.id, datos.ids, datos.accion, datos.etiqueta)
+        apps_correo_outlook.accion(usuario_id, datos.ids, datos.accion, datos.etiqueta)
+        if datos.accion in SACAN_DE_RECIBIDOS:
+            correos_leidos.olvidar_sin_leer(usuario_id, "outlook", datos.ids)
         return {"ok": True}
     token, _ = _gmail(peticion, modificar=True)
     ids = datos.ids[:200]
@@ -263,7 +305,60 @@ def acciones(peticion: Request, datos: Accion, buzon: str = ""):
         except ValueError as error:
             return _error(400, str(error))
         gmail.modificar_hilos(token, ids, agregar=agregar, quitar=quitar)
+    if datos.accion in SACAN_DE_RECIBIDOS:
+        correos_leidos.olvidar_sin_leer(usuario_id, "gmail", ids)
     return {"ok": True}
+
+
+# Lo que saca un hilo de Recibidos: su «no leido» de Jarvis ya no tiene que contarse.
+SACAN_DE_RECIBIDOS = ("archivar", "eliminar", "spam", "mover")
+
+
+def _marcar(peticion: Request, datos: Accion, buzon: str) -> dict:
+    """Leido / no leido: siempre en Jarvis (con cualquier permiso). Con permiso de ordenar,
+    tambien en Gmail/Outlook, como antes. `solo_jarvis`: si quedo solo en Jarvis."""
+    usuario_id = peticion.state.usuario.id
+    leido = datos.accion == "leido"
+    ids = datos.ids[:200]
+    if _es_outlook(buzon):
+        correos_sin_leer.marcar_hilos(usuario_id, "outlook", ids, leido)
+        ordena = apps_correo_outlook.ordenar(usuario_id)
+        if ordena:
+            apps_correo_outlook.accion(usuario_id, ids, datos.accion)
+        return {"ok": True, "solo_jarvis": not ordena}
+    token, conexion = _gmail(peticion)
+    correos_sin_leer.marcar_hilos(usuario_id, "gmail", ids, leido, token=token)
+    ordena = gmail.puede_modificar(conexion["token"])
+    if ordena:
+        agregar, quitar = apps_correo.etiquetas_de_accion(datos.accion)
+        gmail.modificar_hilos(token, ids, agregar=agregar, quitar=quitar)
+    return {"ok": True, "solo_jarvis": not ordena}
+
+
+class LeerTodo(BaseModel):
+    etiqueta: str = "INBOX"
+    q: str = ""
+    visibles: list[str] = []
+
+
+@router.post("/api/apps/correo/leer-todo")
+@_outlook
+@_con_gmail
+def leer_todo(peticion: Request, datos: LeerTodo, buzon: str = ""):
+    """«Marcar todo como leido» de la carpeta (o pestaña) que se ve. Solo en Jarvis."""
+    usuario_id = peticion.state.usuario.id
+    if _es_outlook(buzon):
+        hilos_ = correos_sin_leer.leer_todo(usuario_id, "outlook", datos.etiqueta, datos.q, datos.visibles)
+    else:
+        token, _ = _gmail(peticion)
+        hilos_ = correos_sin_leer.leer_todo(usuario_id, "gmail", datos.etiqueta, datos.q, datos.visibles, token=token)
+    return {"ok": True, "cuantos": len(hilos_), "hilos": hilos_[:200]}
+
+
+@router.get("/api/apps/correo/no-leidos")
+def no_leidos(peticion: Request):
+    """Cuantas conversaciones sin leer hay en Recibidos de cada buzon (con lo de Jarvis)."""
+    return {"buzones": correos_sin_leer.contar_todos(peticion.state.usuario.id)}
 
 
 async def _correo_del_formulario(peticion: Request, token: str, cuenta: str) -> tuple[bytes, dict]:
@@ -368,18 +463,23 @@ async def enviar(peticion: Request, buzon: str = ""):
 @router.get("/api/apps/correo/cambios")
 @_outlook
 @_con_gmail
-def cambios(peticion: Request, desde: str, buzon: str = ""):
+def cambios(peticion: Request, desde: str, buzon: str = "", marcas: str = ""):
+    """Si hay algo nuevo. `marcas`: la version de leido/no leido de Jarvis que tiene la
+    pantalla; si cambio (se marco en otro aparato o desde el chat), tambien hay."""
+    usuario_id = peticion.state.usuario.id
+    version = correos_leidos.version(usuario_id)
+    otra = bool(marcas) and marcas != version
     if _es_outlook(buzon):
-        ahora = apps_correo_outlook.marca(peticion.state.usuario.id)
-        return {"historyId": ahora, "hay": ahora != desde}
+        ahora = apps_correo_outlook.marca(usuario_id)
+        return {"historyId": ahora, "hay": ahora != desde or otra, "marcas": version}
     token, _ = _gmail(peticion)
     try:
         datos = gmail.cambios(token, desde)
     except gmail.ErrorGmail as error:
         if error.status != 404:
             raise
-        return {"historyId": gmail.perfil(token)["historyId"], "hay": True}   # demasiado viejo: recargar todo
-    return {"historyId": datos["historyId"], "hay": bool(datos["hilos"])}
+        return {"historyId": gmail.perfil(token)["historyId"], "hay": True, "marcas": version}   # demasiado viejo: recargar todo
+    return {"historyId": datos["historyId"], "hay": bool(datos["hilos"]) or otra, "marcas": version}
 
 
 @router.get("/api/apps/correo/borrador-de/{mensaje_id}")

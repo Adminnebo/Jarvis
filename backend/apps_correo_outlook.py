@@ -222,8 +222,16 @@ def _resumenes(usuario_id: str, mensajes: list[dict], propio: str) -> list[dict]
             "adjuntos": any(m.get("hasAttachments") for m in lista),
             "cantidad": len(lista),
             "etiquetas": [],
+            "ultimo_id": ultimo.get("id"),
+            "_mensajes": mensajes_para_leidos(lista),   # para correos_leidos.aplicar
         })
     return salida
+
+
+def mensajes_para_leidos(mensajes: list[dict]) -> list[dict]:
+    """Cada correo con lo que dice Outlook (isRead) y su fecha. Los borradores no cuentan."""
+    return [{"id": m["id"], "no_leido": not m.get("isRead", True), "fecha": _ms(m.get("receivedDateTime"))}
+            for m in mensajes if m.get("id") and not m.get("isDraft")]
 
 
 def hilos(usuario_id: str, carpeta: str, consulta: str, pagina: str) -> tuple[list[dict], str | None]:
@@ -548,8 +556,20 @@ def _z_hilos(usuario_id: str, consulta: str) -> list[dict]:
             "fecha": _ms(h.get("latestMessageReceivedAt") or h.get("earliestMessageAt")),
             "no_leido": bool(h.get("unreadCount") or h.get("isUnread")), "destacado": False,
             "adjuntos": bool(h.get("hasAttachments")), "cantidad": int(h.get("messageCount") or 1), "etiquetas": [],
+            # Zernio no da los ids de cada correo: la marca de Jarvis es del hilo entero
+            "_mensajes": [{"id": str(h.get("id")), "no_leido": _z_no_leido(h),
+                           "fecha": _ms(h.get("latestMessageReceivedAt") or h.get("earliestMessageAt"))}],
         })
     return salida
+
+
+def _z_no_leido(h: dict) -> bool | None:
+    """Lo que dice Zernio del hilo; None si no lo dice (entonces decide Jarvis)."""
+    if "unreadCount" in h:
+        return bool(h.get("unreadCount"))
+    if "isUnread" in h:
+        return bool(h.get("isUnread"))
+    return None
 
 
 def _z_hilo(usuario_id: str, hilo_id: str) -> dict:

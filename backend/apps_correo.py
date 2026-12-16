@@ -60,7 +60,17 @@ def resumen_de_hilo(hilo: dict, propio: str) -> dict:
         "adjuntos": adjuntos,
         "cantidad": len(mensajes),
         "etiquetas": sorted(etiquetas),
+        "ultimo_id": ultimo_m.get("id"),
+        # para el leido/no leido de Jarvis (correos_leidos.aplicar lo quita antes de responder)
+        "_mensajes": mensajes_para_leidos(mensajes),
     }
+
+
+def mensajes_para_leidos(mensajes: list[dict]) -> list[dict]:
+    """Cada correo del hilo con lo que dice Gmail (UNREAD) y su fecha. Los borradores no cuentan."""
+    return [{"id": m.get("id"), "no_leido": "UNREAD" in (m.get("labelIds") or []),
+             "fecha": int(m.get("internalDate") or 0)}
+            for m in mensajes if m.get("id") and "DRAFT" not in (m.get("labelIds") or [])]
 
 
 def hilos_para_lista(token: str, ids: list[str], propio: str) -> list[dict]:

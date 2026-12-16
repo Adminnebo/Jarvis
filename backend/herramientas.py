@@ -850,7 +850,8 @@ def buscar_correos(consulta: str, cuantos: str = "10", usuario: str = "") -> str
 
 @herramienta(
     "Lee un correo completo (con su hilo), de Gmail o de Outlook. El id sale de "
-    "buscar_correos o de ver_avisos. Resume al leerlo en voz alta.",
+    "buscar_correos, correos_sin_leer o ver_avisos. Resume al leerlo en voz alta. Queda "
+    "marcado como leido en Jarvis.",
     disponible=_correo_disponible,
     id="El id del correo, tal cual (con 'o:' si es de Outlook).",
 )
@@ -858,6 +859,36 @@ def leer_correo(id: str, usuario: str = "") -> str:  # noqa: A002 - es el nombre
     from . import correo
 
     return _correo(correo.leer, usuario, id)
+
+
+@herramienta(
+    "Lista los correos de Recibidos que la persona no ha leido (su Gmail y/o su Outlook), "
+    "con lo que marco como leido o no leido en Jarvis. Usala cuando pregunte que correos no "
+    "ha leido, si tiene correos nuevos o sin leer. Devuelve id, fecha, remitente y asunto.",
+    disponible=_correo_disponible,
+    cuantos="Opcional: cuantos decir por buzon (1 a 25, por defecto 10).",
+)
+def correos_sin_leer(cuantos: str = "10", usuario: str = "") -> str:
+    from . import correo
+
+    return _correo(correo.sin_leer, usuario, cuantos)
+
+
+@herramienta(
+    "Marca un correo como leido o no leido en Jarvis (no cambia Gmail ni Outlook). Usala "
+    "cuando diga 'marcalo como leido', 'dejalo sin leer' o 'marca todos como leidos' "
+    "(id='todos', solo para leidos).",
+    disponible=_correo_disponible,
+    id="El id del correo (con 'o:' si es de Outlook), o 'todos' para todo Recibidos.",
+    como="'leido' o 'no_leido'.",
+)
+def marcar_correo(id: str, como: str = "leido", usuario: str = "") -> str:  # noqa: A002
+    from . import correo
+
+    valor = (como or "").strip().lower().replace(" ", "_")
+    if valor not in ("leido", "no_leido", "leído", "no_leído"):
+        return "Dime si lo marco como 'leido' o 'no_leido'."
+    return _correo(correo.marcar, usuario, id, not valor.startswith("no_"))
 
 
 def _reuniones_disponible() -> bool:

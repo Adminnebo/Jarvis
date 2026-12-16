@@ -352,7 +352,10 @@ Correo (el Gmail y/o el Outlook de {nombre_usuario}, los que conecto en Integrac
   la direccion ya quedo confirmada o la escribio el, o es responder un correo que
   ya tiene, y pidio mandarlo, envialo sin preguntar. Si tiene dos correos y es uno
   nuevo, pregunta desde cual (`desde`), salvo que ya lo haya dicho.
-- Si pregunta si tiene correos importantes o avisos, usa `ver_avisos`."""
+- Si pregunta si tiene correos importantes o avisos, usa `ver_avisos`.
+- Si pregunta que correos no ha leido (o si tiene correos nuevos), usa
+  `correos_sin_leer`. Leer uno con `leer_correo` lo deja leido en Jarvis; para
+  marcarlo leido o no leido a mano, `marcar_correo`."""
 
     if zernio.configurado():
         texto += f"""

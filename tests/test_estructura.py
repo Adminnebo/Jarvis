@@ -66,7 +66,9 @@ def test_resumen_con_todo(cliente, monkeypatch):
     monkeypatch.setattr(evolution_wa, "chats", lambda inst, limite=50: [{"no_leidos": 2}, {"no_leidos": 0}, {"no_leidos": 3}])
     monkeypatch.setattr(gmail, "token_de_acceso", lambda r: "t")
     monkeypatch.setattr(gmail, "permisos", lambda r: {gmail.LEER, gmail.CALENDARIO})
-    monkeypatch.setattr(gmail, "no_leidos_de", lambda t, e: 7)
+    # 7 conversaciones sin leer en Recibidos (y nada marcado en Jarvis)
+    monkeypatch.setattr(gmail, "mensajes_ids", lambda t, etiquetas, consulta="", tope=500:
+                        [(f"m{i}", f"h{i % 7}") for i in range(9)])
     monkeypatch.setattr(apps_calendario, "eventos", lambda t, c, d, h, puede_editar=True: [
         {"titulo": "Pasado", "inicio": "2000-01-01T09:00:00+00:00", "todo_el_dia": False},
         {"titulo": "Visita", "inicio": "2999-01-01T15:00:00+00:00", "todo_el_dia": False}])

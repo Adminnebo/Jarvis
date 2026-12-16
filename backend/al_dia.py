@@ -30,7 +30,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parseaddr
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import avisos, basedatos, cerebro, entrega, integraciones, memoria
+from . import avisos, basedatos, cerebro, correos_leidos, entrega, integraciones, memoria
 
 TIPO = "al_dia"
 FUENTES = ("reuniones", "tareas", "correos", "whatsapp")
@@ -270,7 +270,13 @@ def _correos(usuario_id: str, ahora: datetime, faltan: list) -> list[dict]:
         try:
             token = gmail.token_de_acceso(conexion["token"])
             propia = (conexion.get("cuenta") or "").lower()
-            for c in gmail.buscar(token, "is:unread is:important category:primary newer_than:2d", 5):
+            sin_leer = gmail.buscar(token, "is:unread is:important category:primary newer_than:2d", 5)
+            # «Sin leer» segun Gmail: si la persona ya lo leyo en Jarvis (sin permiso de
+            # ordenar, Gmail sigue diciendo sin leer), no se lo vuelve a poner.
+            leidos = correos_leidos.marcas(usuario_id, "gmail", [c["id"] for c in sin_leer if c.get("id")])
+            for c in sin_leer:
+                if leidos.get(c.get("id"), (False, 0))[0]:
+                    continue
                 if c["hilo"] and c["hilo"] not in vistos:
                     vistos.add(c["hilo"])
                     candidatos.append({"app": "gmail", "hilo": c["hilo"], "de": c["de"], "asunto": c["asunto"],

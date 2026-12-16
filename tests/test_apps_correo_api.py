@@ -178,14 +178,16 @@ def test_descartar_borrador(conectado, monkeypatch):
 
 def test_cambios(conectado, monkeypatch):
     monkeypatch.setattr(gmail, "cambios", lambda t, desde: {"historyId": "600", "hilos": ["h1"]})
-    assert conectado.get("/api/apps/correo/cambios?desde=500").json() == {"historyId": "600", "hay": True}
+    r = conectado.get("/api/apps/correo/cambios?desde=500").json()
+    assert r["historyId"] == "600" and r["hay"] is True and r["marcas"]
 
     def viejo(t, desde):
         raise gmail.ErrorGmail("muy viejo", status=404)
 
     monkeypatch.setattr(gmail, "cambios", viejo)
     monkeypatch.setattr(gmail, "perfil", lambda t: {"email": "yo@gmail.com", "historyId": "700"})
-    assert conectado.get("/api/apps/correo/cambios?desde=1").json() == {"historyId": "700", "hay": True}
+    r = conectado.get("/api/apps/correo/cambios?desde=1").json()
+    assert r["historyId"] == "700" and r["hay"] is True
 
 
 def test_borrador_de_un_mensaje(conectado, monkeypatch):

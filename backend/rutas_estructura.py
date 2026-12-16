@@ -12,12 +12,12 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import apps_calendario, barra, evolution_wa, gmail, integraciones
+from . import apps_calendario, barra, correos_leidos, correos_sin_leer, evolution_wa, gmail, integraciones
 
 VIDA = 45
 
 router = APIRouter()
-_cache: dict[str, tuple[float, dict]] = {}
+_cache: dict[str, tuple[float, dict, str]] = {}
 
 
 def _whatsapp(usuario_id: str) -> int | None:
@@ -29,12 +29,18 @@ def _whatsapp(usuario_id: str) -> int | None:
     return sum(int(c.get("no_leidos") or 0) for c in evolution_wa.chats(instancia, 200))
 
 
-def _google(usuario_id: str) -> tuple[int | None, dict | None]:
+def _correo(usuario_id: str) -> int | None:
+    """Conversaciones sin leer en Recibidos, sumando Gmail y Outlook, con lo que la persona
+    marco en Jarvis (correos_leidos.py). None si no tiene correo o no se pudo contar."""
+    cuentas = [n for n in correos_sin_leer.contar_todos(usuario_id).values() if n is not None]
+    return sum(cuentas) if cuentas else None
+
+
+def _google(usuario_id: str) -> dict | None:
     conexion = integraciones.conexion(usuario_id)
     if not conexion or conexion["estado"] != "conectado" or not conexion["token"]:
-        return None, None
+        return None
     token = gmail.token_de_acceso(conexion["token"])
-    correo = gmail.no_leidos_de(token, "INBOX")
     proximo = None
     if gmail.CALENDARIO in gmail.permisos(conexion["token"]):
         ahora = datetime.now(timezone.utc)
@@ -44,14 +50,15 @@ def _google(usuario_id: str) -> tuple[int | None, dict | None]:
             if datetime.fromisoformat(e["inicio"].replace("Z", "+00:00")) >= ahora:
                 proximo = {"titulo": e["titulo"], "inicio": e["inicio"]}
                 break
-    return correo, proximo
+    return proximo
 
 
 @router.get("/api/apps/resumen")
 def resumen(peticion: Request):
     usuario_id = peticion.state.usuario.id
     guardado = _cache.get(usuario_id)
-    if guardado and time.time() - guardado[0] < VIDA:
+    marcas = correos_leidos.version(usuario_id)   # marcar un correo en Jarvis cambia el globo ya
+    if guardado and time.time() - guardado[0] < VIDA and guardado[2] == marcas:
         return guardado[1]
     datos = {"whatsapp": None, "correo": None, "calendario": None}
     try:
@@ -59,10 +66,14 @@ def resumen(peticion: Request):
     except Exception:  # noqa: BLE001 - un contador caido no tumba la barra
         pass
     try:
-        datos["correo"], datos["calendario"] = _google(usuario_id)
+        datos["correo"] = _correo(usuario_id)
     except Exception:  # noqa: BLE001
         pass
-    _cache[usuario_id] = (time.time(), datos)
+    try:
+        datos["calendario"] = _google(usuario_id)
+    except Exception:  # noqa: BLE001
+        pass
+    _cache[usuario_id] = (time.time(), datos, marcas)
     return datos
 
 
