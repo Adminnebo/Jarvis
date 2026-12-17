@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from . import consumo, continuidad, cotizacion_html, cotizaciones_jh, margenes, mesa
+from . import consumo, continuidad, cotizacion_html, cotizaciones_jh, margenes, mesa, pipeline_jh
 
 PREFIJO = "JV-"
 NIVELES = tuple(f"P{i}" for i in range(1, 8))
@@ -927,6 +927,8 @@ def _emitir_en_jh(id_usuario: str, nombre_usuario: str, variante: dict, borrador
     continuidad.anotar_emision(
         id_usuario, texto_numero, borrador.cliente["nombre"], borrador.totales["total"],
     )
+    # La tarjeta en el tablero del panel de JH ("sin enviar"). En segundo plano; si falla, solo log.
+    pipeline_jh.emitida(nfactura, borrador.cliente, borrador.totales["total"])
     return _adjunto(texto_numero, ruta, url, borrador, variante["nombre"], aviso)
 
 
@@ -1331,12 +1333,13 @@ def _archivo_de_fila_jh(fila: dict) -> dict:
     texto_numero = numero_visible(fila)
     nombre = (fila.get("cliente") or {}).get("nombre") or ""
     if fila.get("estado") == "emitida" and fila.get("pdf_ruta"):
-        return {"referencia": texto_numero, "titulo": nombre, "ruta": fila["pdf_ruta"]}
+        return {"referencia": texto_numero, "titulo": nombre, "ruta": fila["pdf_ruta"],
+                "total": fila.get("total")}
     totales = {k: round(float(fila.get(k) or 0), 2) for k in ("subtotal", "itbis", "total")}
     ruta, _ = _pdf_de_jarvis(texto_numero, _fecha_corta(fila.get("creada_at")),
                              fila.get("cliente") or {}, fila.get("productos") or [], totales)
     _actualizar(int(fila["numero"]), {"pdf_ruta": ruta, "estado": "emitida"})
-    return {"referencia": texto_numero, "titulo": nombre, "ruta": ruta}
+    return {"referencia": texto_numero, "titulo": nombre, "ruta": ruta, "total": fila.get("total")}
 
 
 # --- PDF de una cotizacion de JH, para mandarla tal cual por WhatsApp ---

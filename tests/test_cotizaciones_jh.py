@@ -419,7 +419,7 @@ def con_fila_jh(servicios, monkeypatch):
 def test_mandar_una_de_la_serie_usa_el_pdf_guardado(con_fila_jh, catalogo):
     datos = cotizaciones.archivo_para_envio("1000003")
     assert datos == {"referencia": "1000003", "titulo": "FERRETERIA ELIAM MAX EIRL",
-                     "ruta": "jh-1000003.pdf"}
+                     "ruta": "jh-1000003.pdf", "total": 236.0}
     assert con_fila_jh["pdf"] == []
     # No se rehace desde JH.
     assert not any("iCotizacionesWebIA" in sql for sql in catalogo)

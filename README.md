@@ -752,6 +752,22 @@ Y en el panel de JH, el vigilante de huecos (`cotizaciones/quoteGaps.js`) tiene
 que filtrar `ISNULL(Fuente,'') <> 'Jarvis'` **antes** de la primera: si no, ve
 casi un millón de huecos entre la última de Camila y la 1000001.
 
+### En el tablero del panel de JH
+
+Con [backend/pipeline_jh.py](backend/pipeline_jh.py), cada una de la serie de JH
+aparece en el tablero de oportunidades del panel: al emitirse entra en la etapa
+«Cotización Jarvis (sin enviar)» y, cuando Jarvis se la manda al cliente por
+WhatsApp, pasa a «Cotización Enviada». Desde ahí se mueve a mano. El panel no le
+hace seguimiento automático (ni mensajes ni llamadas) a las de Jarvis.
+
+Es un aviso en segundo plano (5 s de tiempo): si el panel falla, la cotización y
+el envío siguen igual y solo queda en el log (`[pipeline_jh]`).
+
+| Variable | |
+|---|---|
+| `JARVIS_PIPELINE_URL` | `https://portaljh.neboaiconsulting.com/cotizaciones/api/hooks/opportunities`. Vacía = no se avisa nada |
+| `JARVIS_PIPELINE_CLAVE` | La misma que `PIPELINE_JARVIS_KEY` en el panel. Vacía = no se avisa nada |
+
 ## Enviar por WhatsApp
 
 Jarvis puede mandar la foto o la ficha técnica de un producto, o una cotización,
