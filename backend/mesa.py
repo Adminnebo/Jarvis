@@ -4,7 +4,7 @@ En la mesa hay a la vez:
 - la ORIGINAL: la cotizacion que se trajo con buscar_cotizacion (de JH o JV),
   con los precios con que se cotizo. Es de solo lectura.
 - las VARIANTES: borradores sin emitir (de preparar_cotizacion o sacados de la
-  original), cada uno con un nombre corto ("a costo", "costo + 50%", "P5").
+  original), cada uno con un nombre corto ("a costo", "costo con margen 50%", "P5").
 
 Se guarda en SQLite: cada despliegue reinicia Jarvis y en memoria se perdia lo
 que alguien estaba armando. Vence a las 2 horas sin uso.
