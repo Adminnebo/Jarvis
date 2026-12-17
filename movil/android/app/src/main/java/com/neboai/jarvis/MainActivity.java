@@ -1,11 +1,15 @@
 package com.neboai.jarvis;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -30,6 +34,8 @@ public class MainActivity extends BridgeActivity {
     private static final int FONDO = Color.parseColor("#0a0a0b");
     /** Se piden una sola vez: la primera vez que se abre esta version (o una mas nueva). */
     private static final String PERMISOS_PEDIDOS = "permisos_iniciales_v10";
+    /** «Batería sin restricciones» se pide una sola vez desde la v15 (también a quien venía de la v14). */
+    private static final String BATERIA_PEDIDA = "bateria_pedida_v15";
 
     private ActivityResultLauncher<String[]> pedirPermisos;
 
@@ -63,8 +69,11 @@ public class MainActivity extends BridgeActivity {
      * cuando hace falta. Si la persona dice que no, no se le vuelve a preguntar aqui.
      */
     private void pedirPermisosIniciales() {
-        SharedPreferences prefs = AvisosServicio.prefs(this);
-        if (prefs.getBoolean(PERMISOS_PEDIDOS, false)) return;
+        SharedPreferences prefs = Avisos.prefs(this);
+        if (prefs.getBoolean(PERMISOS_PEDIDOS, false)) {
+            pedirBateriaUnaVez();
+            return;
+        }
         List<String> faltan = new ArrayList<>();
         if (!concedido(Manifest.permission.RECORD_AUDIO)) faltan.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 33 && !concedido(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -78,12 +87,36 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void trasLosPermisosIniciales(Map<String, Boolean> resultado) {
-        SharedPreferences prefs = AvisosServicio.prefs(this);
+        SharedPreferences prefs = Avisos.prefs(this);
         prefs.edit().putBoolean(PERMISOS_PEDIDOS, true).apply();
         boolean notificaciones = Build.VERSION.SDK_INT < 33 || concedido(Manifest.permission.POST_NOTIFICATIONS);
-        if (notificaciones && !AvisosServicio.activado(this)) {
-            prefs.edit().putBoolean("activo", true).putString("base", AvisosServicio.BASE).apply();
-            AvisosServicio.arrancar(this);
+        if (notificaciones && !Avisos.activado(this)) {
+            prefs.edit().putBoolean("activo", true).putString("base", Avisos.BASE).apply();
+            Avisos.arrancar(this);
+        }
+        pedirBateriaUnaVez();
+    }
+
+    /**
+     * v15: el ahorro de batería cortaba los avisos en segundo plano (no llegaba el «Al día»).
+     * Con los avisos encendidos, la primera vez que se abre la v15 se pide el diálogo de
+     * Android «¿Permitir que Jarvis se ejecute en segundo plano?». Una sola vez: si dice que
+     * no, queda el botón «Batería sin restricciones» en Integraciones › Avisos.
+     */
+    private void pedirBateriaUnaVez() {
+        SharedPreferences prefs = Avisos.prefs(this);
+        if (prefs.getBoolean(BATERIA_PEDIDA, false) || !Avisos.activado(this)) return;
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            prefs.edit().putBoolean(BATERIA_PEDIDA, true).apply();
+            return;
+        }
+        prefs.edit().putBoolean(BATERIA_PEDIDA, true).apply();
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            // sin ese diálogo en este teléfono: queda el botón de Integraciones
         }
     }
 

@@ -49,6 +49,23 @@ _ESQUEMA = """
         ultimo_uso TEXT
     );
 
+    -- Cuando se vinculo y desvinculo cada aparato (dispositivos.py, 2026-12-17): para saber que
+    -- paso si un reloj aparece desvinculado. origen: 'aparato' (desde el propio reloj o lentes),
+    -- 'app' (Integraciones, en el telefono o la web) o 'cuentas' (un superadmin).
+    CREATE TABLE IF NOT EXISTS dispositivos_historial (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        usuario_id TEXT NOT NULL,
+        dispositivo_id TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        accion TEXT NOT NULL,
+        origen TEXT NOT NULL,
+        actor TEXT,
+        cuando TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dispositivos_historial ON dispositivos_historial (usuario_id, cuando);
+
     CREATE TABLE IF NOT EXISTS codigos_vinculo (
         codigo TEXT PRIMARY KEY,
         usuario_id TEXT NOT NULL,
@@ -608,6 +625,32 @@ _ESQUEMA = """
         usuario_id TEXT PRIMARY KEY,
         version_code INTEGER NOT NULL,
         visto TEXT NOT NULL
+    );
+
+    -- Cuando se supo por ultima vez del servicio de avisos del telefono de cada persona
+    -- (avisos_telefono.py, APK v15+): conectado = abrio la conexion en vivo; en_linea = esa
+    -- conexion seguia abierta (se anota cada 5 min mientras dura); consulta = la vuelta de
+    -- respaldo cada 15 min (WorkManager). Sirve para ver si a alguien le llegan los avisos.
+    CREATE TABLE IF NOT EXISTS telefono_contacto (
+        usuario_id TEXT PRIMARY KEY,
+        conectado TEXT,
+        en_linea TEXT,
+        consulta TEXT,
+        version INTEGER
+    );
+
+    -- Como tiene cada telefono los permisos (APK v15+, POST /api/avisos/telefono/estado): lo
+    -- ultimo que dijo cada aparato de cada persona, sin preguntarle. aparato = un id al azar
+    -- que la app crea al instalarse (no es ningun numero del telefono). estado = JSON
+    -- (avisos encendidos, notificaciones, bateria sin restricciones, microfono, conectado,
+    -- version de la app, Android, fabricante y modelo). Para ver en Integraciones y en Cuentas
+    -- por que a alguien no le llegan los avisos.
+    CREATE TABLE IF NOT EXISTS telefono_aparatos (
+        usuario_id TEXT NOT NULL,
+        aparato TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        reportado TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, aparato)
     );
 
     -- Mensajes de WhatsApp que la persona pidio mandar mas tarde a un chat suyo que ya existe

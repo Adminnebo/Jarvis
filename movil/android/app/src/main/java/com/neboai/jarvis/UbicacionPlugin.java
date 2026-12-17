@@ -66,7 +66,7 @@ public class UbicacionPlugin extends Plugin {
 
     /** Con permiso de ubicación: guarda, programa y, si se pidió, va por «Permitir siempre». */
     private void seguir(PluginCall call) {
-        String base = call.getString("base", AvisosServicio.BASE);
+        String base = call.getString("base", Avisos.BASE);
         prefs(getContext()).edit().putBoolean("activa", true).putString("base", base).apply();
         UbicacionTrabajo.programar(getContext());
         boolean siempre = Boolean.TRUE.equals(call.getBoolean("siempre", false));

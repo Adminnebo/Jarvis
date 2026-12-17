@@ -4,7 +4,10 @@
    avisos. El horario laboral va con el calendario (Google, o el Outlook por Zernio). */
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
-import { abrirAjustes, activar, avisosNativos, desactivar, estado as estadoDeAvisos, pedirBateria } from "./notificaciones.js";
+import {
+  abrirAjustes, abrirAjustesDeLaMarca, activar, avisosNativos, contactoDelTelefono, desactivar, estado as estadoDeAvisos,
+  desvinculados, haceCuanto, medidorDeLentes, medidorDelAparato, pedirBateria, probarAviso, resumenDelAparato,
+} from "./notificaciones.js";
 import { bloqueDeLentes } from "./lentes.js";
 import { bloque as bloqueDeNotificacionesWeb } from "/push.js";
 import { bloqueDelReloj } from "./reloj.js";
@@ -296,12 +299,15 @@ async function tarjetaAparatos() {
       + "tu WhatsApp, tu calendario y tu memoria. Lo que gasten se anota a tu nombre.",
   });
   let aparatos = [];
+  let historial = [];     // vínculos y desvínculos (quién y cuándo): para el 🔴 de los que ya no están
   let publicada = null;   // la última versión de la app del reloj que publica Jarvis
+  let telefono = null;    // lo que dijo el teléfono (app v15+), con los lentes
   await Promise.all([
-    fetch("/api/dispositivos").then((r) => r.json()).then((d) => { aparatos = d.dispositivos || []; })
+    fetch("/api/dispositivos").then((r) => r.json()).then((d) => { aparatos = d.dispositivos || []; historial = d.historial || []; })
       .catch(() => { /* sin red: la tarjeta sale igual, sin la lista */ }),
     fetch("/api/reloj/version").then((r) => (r.ok ? r.json() : null)).then((v) => { publicada = v; })
       .catch(() => {}),
+    contactoDelTelefono().then((c) => { telefono = c; }).catch(() => {}),
   ]);
   // Relojes con una versión más vieja que la publicada (los de antes de la 2.3 no dicen cuál).
   const viejos = publicada
@@ -315,18 +321,32 @@ async function tarjetaAparatos() {
     : "Reloj: ninguno vinculado.";
   tarjeta.appendChild(estado);
 
+  // 🔴 los que se desvincularon (y desde dónde), y los lentes vistos desde el teléfono.
+  const extra = [...desvinculados(historial, aparatos), medidorDeLentes(telefono?.aparatos?.[0])].filter(Boolean);
+  if (extra.length) {
+    const nota = document.createElement("p");
+    nota.className = "fuente-estado";
+    extra.forEach((linea, i) => { if (i) nota.append(document.createElement("br")); nota.append(linea); });
+    tarjeta.appendChild(nota);
+  }
+  if (aparatos.some((a) => a.tipo === "reloj" && !a.conectado)) {
+    const ayuda = document.createElement("p");
+    ayuda.className = "fuente-destino";
+    ayuda.textContent = "El reloj solo habla con Jarvis cuando lo usas: «sin contacto» no siempre es un problema. Si no responde, ábrelo y toca para reconectar; no hace falta desvincularlo.";
+    tarjeta.appendChild(ayuda);
+  }
+
   for (const a of aparatos) {
     const fila = document.createElement("div");
     fila.className = "fuente-acciones aparato";
     const texto = document.createElement("span");
     texto.className = "fuente-destino";
-    const uso = a.ultimo_uso ? `último uso ${new Date(a.ultimo_uso).toLocaleString("es")}` : "todavía sin usar";
-    let version = "";
-    if (a.tipo === "reloj") {
-      version = a.version_nombre ? ` · Jarvis ${a.version_nombre}` : " · versión anterior a la 2.3";
-      if (viejos.includes(a)) version += ` (hay la ${publicada.versionName})`;
-    }
-    texto.textContent = `${a.nombre} (${APARATOS[a.tipo] || a.tipo}) · ${uso}${version}`;
+    // Medidor: vinculado ✅ · 🟢 conectado (contacto hace < 10 min) o 🟡 sin contacto hace X.
+    let texto_ = medidorDelAparato(a);
+    if (a.tipo === "reloj" && !a.version_nombre) texto_ += " · versión anterior a la 2.3";
+    if (viejos.includes(a)) texto_ += ` (hay la ${publicada.versionName})`;
+    if (a.ultimo_uso) texto_ += ` · último contacto ${new Date(a.ultimo_uso).toLocaleString("es")}`;
+    texto.textContent = texto_;
     const quitar = document.createElement("button");
     quitar.className = "boton-mini peligro";
     quitar.textContent = "Desvincular";
@@ -415,9 +435,91 @@ async function tarjetaAvisos() {
     descripcion: "Jarvis revisa tus correos y chats nuevos y te avisa solo de lo que cumpla estas reglas.",
   });
   tarjeta.appendChild(await formularioDeReglas());
-  if (enLaApp()) tarjeta.appendChild(bloqueDeNotificaciones());
+  tarjeta.appendChild(enLaApp() ? bloqueDeNotificaciones() : bloqueDelTelefonoDesdeAfuera());
   return tarjeta;
 }
+
+/** «Último contacto del teléfono: hace 3 min» (avisos_telefono.py) y, por cada teléfono con la
+    app v15+, cómo tiene los permisos. Con más de 1 h sin contacto, en rojo: el ahorro de
+    batería lo está frenando y los avisos no le llegan. */
+function pintarContacto(c, nodo) {
+  nodo.replaceChildren();
+  nodo.className = "fuente-estado";
+  if (!c?.ultimo && !c?.aparatos?.length) {
+    nodo.textContent = "Último contacto del teléfono: todavía ninguno. Abre la app de Jarvis en tu teléfono con las notificaciones encendidas.";
+    return;
+  }
+  let linea = `Último contacto del teléfono: ${c.ultimo ? haceCuanto(c.minutos) : "todavía ninguno"}`;
+  if (c.alerta) {
+    nodo.classList.add("mal");
+    linea += ". Hace más de 3 horas que tu teléfono no revisa: el ahorro de batería lo está frenando y los avisos pueden tardar. Abre Jarvis en el teléfono y sigue los pasos de batería.";
+  } else {
+    linea += ".";
+  }
+  nodo.append(linea);
+  if (!c.aparatos?.length) {
+    nodo.append(document.createElement("br"), "Permisos del teléfono: sin datos (app vieja: actualízala a la v15).");
+  }
+  for (const a of c.aparatos || []) {
+    nodo.append(document.createElement("br"), `${resumenDelAparato(a)} · revisado ${haceCuanto(a.minutos)}`);
+  }
+}
+
+/** Fuera del APK (la computadora): solo saber del teléfono y probarlo. Oculto si nunca hubo teléfono. */
+function bloqueDelTelefonoDesdeAfuera() {
+  const caja = document.createElement("div");
+  caja.className = "agenda-telefono";
+  caja.hidden = true;
+  const linea = document.createElement("p");
+  const acciones = document.createElement("div");
+  acciones.className = "fuente-acciones";
+  caja.append(linea, acciones);
+  contactoDelTelefono().then((c) => {
+    if (!c?.ultimo && !c?.aparatos?.length) return;
+    pintarContacto(c, linea);
+    acciones.appendChild(botonDeProbar());
+    caja.hidden = false;
+  }).catch(() => { /* sin dato: sin bloque */ });
+  return caja;
+}
+
+function botonDeProbar() {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "boton-mini";
+  b.textContent = "Probar aviso";
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try {
+      await probarAviso();
+      // Con la app abierta sale al instante; cerrada, en la próxima revisión (hasta 15 min).
+      b.textContent = "Enviada: sale enseguida con la app abierta, o en la próxima revisión (hasta 15 min)";
+    } catch {
+      b.textContent = "No se pudo enviar: prueba otra vez";
+    } finally {
+      setTimeout(() => { b.disabled = false; b.textContent = "Probar aviso"; }, 20000);
+    }
+  });
+  return b;
+}
+
+/** Lo que hace falta en cada marca para que el ahorro de batería no corte los avisos. */
+const GUIA_DE_MARCA = {
+  xiaomi: {
+    texto: "En Xiaomi, Redmi y POCO hacen falta dos cosas más: «Autoinicio» encendido para Jarvis y, en «Ahorro de batería», elegir «Sin restricciones».",
+    botones: [["Autoinicio", "autoinicio"], ["Ahorro de batería", "bateria"]],
+    si_no_abre: "No se pudo abrir esa pantalla directo: en los ajustes de Jarvis busca «Autoinicio» y «Ahorro de batería» › «Sin restricciones».",
+  },
+  samsung: {
+    texto: "En Samsung: Ajustes › Batería › Límites de uso en segundo plano › «Apps que nunca se suspenden» › agrega Jarvis. Y en Ajustes › Apps › Jarvis › Batería, elige «Sin restricciones».",
+    botones: [["Abrir Batería", "nunca"]],
+    si_no_abre: "No se pudo abrir la pantalla de Batería directo: en los ajustes de Jarvis entra a «Batería» y elige «Sin restricciones».",
+  },
+  otra: {
+    texto: "Si igual dejan de llegar: Ajustes › Apps › Jarvis › Batería › «Sin restricciones» (y, si tu teléfono lo tiene, «Inicio automático»).",
+    botones: [],
+  },
+};
 
 /** Fuera del APK: notificaciones Web Push (iPhone con la app de inicio, navegadores) y
     «Agregar a inicio» (push.js, agregar-inicio.js). Se esconde si no hay nada que ofrecer. */
@@ -439,9 +541,11 @@ function bloqueDeNotificaciones() {
   caja.className = "agenda-telefono";
   const texto = document.createElement("p");
   texto.className = "fuente-destino";
+  const contacto = document.createElement("p");
+  contacto.hidden = true;
   const acciones = document.createElement("div");
   acciones.className = "fuente-acciones";
-  caja.append(texto, acciones);
+  caja.append(texto, contacto, acciones);
 
   function boton(nombre, alTocar, clase = "") {
     const b = document.createElement("button");
@@ -463,6 +567,8 @@ function bloqueDeNotificaciones() {
     }
     let e = null;
     try { e = await estadoDeAvisos(); } catch { /* sin estado: como apagado */ }
+    contactoDelTelefono().then((c) => { pintarContacto(c, contacto); contacto.hidden = false; })
+      .catch(() => { contacto.hidden = true; });
     if (!e?.activo) {
       texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats de WhatsApp que cumplan tus reglas te llegan como notificación y se quitan solas cuando lees el chat.";
       boton("Activar notificaciones", async () => {
@@ -476,13 +582,35 @@ function bloqueDeNotificaciones() {
       });
       return;
     }
-    const partes = [`Notificaciones en este teléfono: encendidas (${e.situacion || "conectando…"}).`];
-    if (!e.permiso) partes.push("Falta el permiso de notificaciones: dáselo en Ajustes > Apps > Jarvis > Notificaciones.");
-    if (!e.bateria) partes.push("Para que el teléfono no las apague, toca «Batería sin restricciones» y acepta.");
-    partes.push("En Xiaomi, además, en «Ajustes de la app» activa «Autoinicio» y en Ahorro de batería elige «Sin restricciones».");
+    // v15+: sin notificación fija. Revisa cada 15 min y pone alarmas para lo que tiene hora.
+    const v15 = Boolean(e.marca);
+    const partes = [v15
+      ? "Notificaciones en este teléfono: encendidas, sin notificación fija. Recordatorios, reuniones y el «Al día» salen a su hora; los WhatsApp importantes, en la próxima revisión (cada 15 min; con el teléfono quieto puede tardar más, y llegan al tomarlo)."
+      : `Notificaciones en este teléfono: encendidas (${e.conectado ? "conectadas ahora" : "reconectando"}).`];
+    if (v15 && e.revisadoHaceMin >= 0) partes.push(`Última revisión: ${haceCuanto(e.revisadoHaceMin)}.`);
+    if (v15 && e.alarmasExactas === false) {
+      partes.push("Android no deja poner alarmas a la hora justa: los recordatorios pueden salir unos minutos tarde (Ajustes de la app › Alarmas y recordatorios).");
+    }
+    if (!e.permiso || e.notificacionesApp === false) {
+      partes.push("Android tiene bloqueadas las notificaciones de Jarvis: toca «Ajustes de la app» › Notificaciones y actívalas.");
+    } else if (e.canalJarvis === false) {
+      partes.push("Está apagado el tipo «Resúmenes y recordatorios de Jarvis» (ahí llega el «Al día»): actívalo en «Ajustes de la app» › Notificaciones.");
+    }
+    if (!e.bateria) partes.push("Para que el teléfono no las frene, toca «Batería sin restricciones» y acepta.");
+    else partes.push("Batería sin restricciones: lista.");
+    const guia = GUIA_DE_MARCA[e.marca] || (v15 ? GUIA_DE_MARCA.otra : null);
+    if (guia) partes.push(guia.texto);
+    else partes.push("En Xiaomi, además, en «Ajustes de la app» activa «Autoinicio» y en Ahorro de batería elige «Sin restricciones».");
     texto.textContent = partes.join(" ");
     if (!e.bateria) boton("Batería sin restricciones", pedirBateria);
+    for (const [nombre, que] of guia?.botones || []) {
+      boton(nombre, async () => {
+        const r = await abrirAjustesDeLaMarca(que);
+        if (r?.pantalla === "app" && guia.si_no_abre) await avisar(guia.si_no_abre);
+      });
+    }
     boton("Ajustes de la app", abrirAjustes);
+    acciones.appendChild(botonDeProbar());
     boton("Apagar notificaciones", desactivar, "peligro");
   }
   refrescar();
