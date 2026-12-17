@@ -364,11 +364,18 @@ async function tarjetaAparatos() {
   for (const tipo of ["reloj"]) {
     const vincular = document.createElement("button");
     vincular.className = "boton-mini";
-    vincular.textContent = `Vincular ${APARATOS[tipo].toLowerCase()}`;
+    const etiqueta = `Vincular ${APARATOS[tipo].toLowerCase()}`;
+    vincular.textContent = etiqueta;
     vincular.addEventListener("click", () => {
+      if (vincular.disabled) return;
+      codigoPedidoEn[tipo] = Date.now();
       acciones.hidden = true;
-      tarjeta.appendChild(bloqueDeCodigo(tipo, () => { acciones.hidden = false; }));
+      tarjeta.appendChild(bloqueDeCodigo(tipo, () => {
+        acciones.hidden = false;
+        esperarParaPedirOtra(vincular, tipo, etiqueta);
+      }));
     });
+    esperarParaPedirOtra(vincular, tipo, etiqueta);
     acciones.appendChild(vincular);
   }
   tarjeta.appendChild(acciones);
@@ -378,6 +385,30 @@ async function tarjetaAparatos() {
   // Los lentes, paso por paso desde aquí (en la app); sin códigos.
   tarjeta.appendChild(bloqueDeLentes(enLaApp()));
   return tarjeta;
+}
+
+/* «Vincular reloj» no se puede volver a tocar hasta 10 s después de la última vez
+   (antes, dos toques seguidos daban dos códigos y el primero dejaba de servir). Y si
+   se toca otra vez, el servidor devuelve el mismo código mientras siga vigente. */
+const ESPERA_CODIGO_MS = 10_000;
+const codigoPedidoEn = {};
+
+function esperarParaPedirOtra(boton, tipo, etiqueta) {
+  const quedan = () => ESPERA_CODIGO_MS - (Date.now() - (codigoPedidoEn[tipo] || 0));
+  if (quedan() <= 0) { boton.disabled = false; boton.textContent = etiqueta; return; }
+  boton.disabled = true;
+  const tic = () => {
+    const ms = quedan();
+    if (!boton.isConnected || ms <= 0) {
+      clearInterval(espera);
+      boton.disabled = false;
+      boton.textContent = etiqueta;
+      return;
+    }
+    boton.textContent = `${etiqueta} (${Math.ceil(ms / 1000)} s)`;
+  };
+  const espera = setInterval(tic, 250);
+  tic();
 }
 
 function bloqueDeCodigo(tipo, alCerrar) {

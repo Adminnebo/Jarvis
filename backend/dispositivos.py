@@ -40,14 +40,33 @@ def _hash_token(token: str) -> str:
 
 
 def generar_codigo(usuario_id: str, tipo: str = "reloj") -> dict:
-    """Un codigo nuevo para esa persona. Reemplaza el anterior si tenia uno."""
+    """El codigo de vinculacion de esa persona para ese tipo de aparato.
+
+    Si ya tiene uno vigente del mismo tipo, devuelve ese mismo (con el tiempo que
+    le queda): pedirlo otra vez no invalida el que ya esta escrito en el reloj.
+    Solo se crea uno nuevo si no tenia o si el que tenia vencio.
+    """
     if tipo not in TIPOS:
         raise ValueError(f"No se vincula un aparato de tipo {tipo!r}.")
-    codigo = "".join(secrets.choice(_ALFABETO) for _ in range(6))
-    expira = _ahora() + VIGENCIA_CODIGO
+    ahora = _ahora()
 
     with basedatos.conexion() as con:
-        con.execute("DELETE FROM codigos_vinculo WHERE usuario_id = ?", (usuario_id,))
+        fila = con.execute(
+            "SELECT codigo, expira FROM codigos_vinculo WHERE usuario_id = ? AND tipo = ? "
+            "ORDER BY expira DESC LIMIT 1",
+            (usuario_id, tipo),
+        ).fetchone()
+        if fila is not None:
+            quedan = int((datetime.fromisoformat(fila["expira"]) - ahora).total_seconds())
+            if quedan > 0:
+                return {"codigo": fila["codigo"], "tipo": tipo, "vence_en": quedan}
+
+        codigo = "".join(secrets.choice(_ALFABETO) for _ in range(6))
+        expira = ahora + VIGENCIA_CODIGO
+        con.execute(
+            "DELETE FROM codigos_vinculo WHERE usuario_id = ? AND (tipo = ? OR expira < ?)",
+            (usuario_id, tipo, ahora.isoformat()),
+        )
         con.execute(
             "INSERT INTO codigos_vinculo (codigo, usuario_id, expira, tipo) VALUES (?, ?, ?, ?)",
             (codigo, usuario_id, expira.isoformat(), tipo),

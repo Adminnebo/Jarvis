@@ -33,10 +33,37 @@ def test_un_codigo_vencido_no_vincula(monkeypatch):
     assert dispositivos.vincular(codigo_info["codigo"]) is None
 
 
-def test_generar_un_codigo_nuevo_invalida_el_anterior():
+def test_pedir_el_codigo_otra_vez_devuelve_el_mismo_si_sigue_vigente():
+    primero = dispositivos.generar_codigo("jorge")
+    segundo = dispositivos.generar_codigo("jorge")
+    assert segundo["codigo"] == primero["codigo"]
+    assert 0 < segundo["vence_en"] <= primero["vence_en"]
+    assert dispositivos.vincular(primero["codigo"]) is not None
+
+
+def test_si_el_codigo_vencio_se_pide_uno_nuevo(monkeypatch):
+    import datetime as dt
+    monkeypatch.setattr(dispositivos, "VIGENCIA_CODIGO", dt.timedelta(seconds=0))
     primero = dispositivos.generar_codigo("jorge")["codigo"]
-    dispositivos.generar_codigo("jorge")
-    assert dispositivos.vincular(primero) is None
+    time.sleep(0.01)
+    monkeypatch.setattr(dispositivos, "VIGENCIA_CODIGO", dt.timedelta(minutes=10))
+    segundo = dispositivos.generar_codigo("jorge")
+    assert segundo["vence_en"] == 600
+    assert dispositivos.vincular(segundo["codigo"]) is not None
+
+
+def test_despues_de_usar_el_codigo_se_pide_uno_nuevo():
+    primero = dispositivos.generar_codigo("jorge")["codigo"]
+    assert dispositivos.vincular(primero) is not None
+    segundo = dispositivos.generar_codigo("jorge")["codigo"]
+    assert dispositivos.vincular(segundo) is not None
+
+
+def test_el_codigo_de_los_lentes_no_pisa_el_del_reloj():
+    reloj = dispositivos.generar_codigo("jorge", "reloj")["codigo"]
+    lentes = dispositivos.generar_codigo("jorge", "lentes")["codigo"]
+    assert dispositivos.vincular(reloj) is not None
+    assert dispositivos.vincular(lentes) is not None
 
 
 def test_el_token_del_dispositivo_resuelve_al_dueno_por_variable(monkeypatch):
