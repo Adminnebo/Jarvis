@@ -374,7 +374,7 @@ def panel(monitor, monkeypatch):
     monitor["respuesta"] = responder
     monkeypatch.setenv("JARVIS_TICKETS_PANEL_URL", PANEL_URL)
     monkeypatch.setenv("JARVIS_TICKETS_PANEL_CLAVE", CLAVE_PANEL)
-    monkeypatch.delenv("JARVIS_SUPERADMINS", raising=False)
+    monkeypatch.delenv("JARVIS_TICKETS_SIN_PANEL", raising=False)
     estado["pedidos"] = monitor["pedidos"]
     return estado
 
@@ -421,10 +421,16 @@ def test_el_panel_lo_acepta_aunque_el_gestor_no_de_id_y_no_se_duplica(panel):
     assert [str(p.url) for p in panel["pedidos"]] == [PANEL_URL]
 
 
-def test_el_equipo_de_nebo_sigue_directo_al_monitor(panel, monkeypatch):
-    monkeypatch.setenv("JARVIS_SUPERADMINS", CARLOS.id)
+def test_los_de_la_lista_sin_panel_siguen_directo_al_monitor(panel, monkeypatch):
+    monkeypatch.setenv("JARVIS_TICKETS_SIN_PANEL", "sb-otro, " + CARLOS.id)
     tickets.crear(CARLOS, "Prueba", "Esto es una prueba.", "baja")
     assert [str(p.url) for p in panel["pedidos"]] == [tickets.URL_POR_DEFECTO]
+
+
+def test_un_superadmin_que_no_esta_en_la_lista_sale_por_el_panel(panel, monkeypatch):
+    monkeypatch.setenv("JARVIS_SUPERADMINS", CARLOS.id)
+    tickets.crear(CARLOS, "Prueba", "Esto es una prueba.", "baja")
+    assert [str(p.url) for p in panel["pedidos"]] == [PANEL_URL]
 
 
 def test_las_cuentas_que_no_son_del_panel_van_directo(panel):

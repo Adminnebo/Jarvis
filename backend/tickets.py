@@ -22,7 +22,8 @@ Por el panel de JH: si estan JARVIS_TICKETS_PANEL_URL y JARVIS_TICKETS_PANEL_CLA
 de quienes entran desde los paneles (ids sb-...) salen por POST /api/tickets/externo del panel de
 JH en vez de ir directo al Monitor. El panel lo guarda con el usuario de esa persona (lo ven en
 su pestana Tickets, con estado y respuestas) y lo reenvia al Monitor por el mismo camino que los
-tickets creados en el panel. El equipo de Nebo (JARVIS_SUPERADMINS) sigue yendo directo. Si el
+tickets creados en el panel. Los ids de JARVIS_TICKETS_SIN_PANEL (separados por coma) siguen
+yendo directo, para el equipo de Nebo que no quiere sus tickets en el panel de JH. Si el
 panel falla, el ticket sale directo al Monitor como antes: nunca se queda sin mandar.
 """
 
@@ -36,7 +37,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
-from . import basedatos, claves_propias, confirmacion, supabase_sesion
+from . import basedatos, confirmacion, supabase_sesion
 
 URL_POR_DEFECTO = "https://monitor.neboaiconsulting.com/hooks/tickets"
 TIEMPO = 10.0              # segundos: corto, que la voz no se quede colgada esperando
@@ -102,7 +103,12 @@ def va_por_el_panel(usuario) -> bool:
     id_usuario = getattr(usuario, "id", "") or ""
     if not id_usuario.startswith(supabase_sesion.PREFIJO):
         return False
-    return not claves_propias.es_superadmin(id_usuario)
+    return id_usuario not in sin_panel()
+
+
+def sin_panel() -> set[str]:
+    """Ids que van directo al Monitor aunque sean de los paneles (JARVIS_TICKETS_SIN_PANEL)."""
+    return {i.strip() for i in os.getenv("JARVIS_TICKETS_SIN_PANEL", "").split(",") if i.strip()}
 
 
 NO_CONFIGURADO = ("El soporte de Nebo no esta configurado en este Jarvis todavia, asi que no pude abrir "
