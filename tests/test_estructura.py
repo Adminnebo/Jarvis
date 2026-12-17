@@ -138,3 +138,20 @@ def test_las_herramientas_estan(monkeypatch):
     assert {"mover_evento", "cancelar_evento", "confirmar_cambio_evento"} <= nombres
     texto = herramientas.ejecutar("cancelar_evento", json.dumps({"id": "e1"}), "nadie")
     assert "Google" in texto or "calendario" in texto.lower()
+
+
+def test_con_el_teclado_abierto_se_esconde_la_barra_de_abajo():
+    """teclado.js marca «teclado-abierto» y la barra del celular se esconde con esa clase."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parent.parent / "web"
+    assert 'from "/teclado.js"' in (web / "estructura.js").read_text(encoding="utf-8")
+    assert "teclado-abierto" in (web / "teclado.js").read_text(encoding="utf-8")
+    assert ".teclado-abierto .riel { display: none; }" in (web / "estructura.css").read_text(encoding="utf-8")
+
+
+def test_el_cursor_de_escribir_tiene_color_en_todas_las_hojas():
+    from pathlib import Path
+    web = Path(__file__).resolve().parent.parent / "web"
+    sin_cursor = [h.name for h in [web / "style.css", web / "estructura.css", *(web / "apps").glob("*.css")]
+                  if "caret-color" not in h.read_text(encoding="utf-8")]
+    assert not sin_cursor, f"Sin caret-color: {sin_cursor}"

@@ -1526,3 +1526,6 @@ body.embebido #btn-reiniciar { display: none !important; }
 .cuentas-registro-fecha { color: var(--tenue); font-variant-numeric: tabular-nums; }
 .cuentas-registro-detalle { display: block; color: var(--tenue); margin-top: 2px; }
 @media (max-width: 560px) { .cuentas-registro { grid-template-columns: 1fr; gap: 2px; } }
+
+/* El cursor de escribir bien a la vista (en Android no se veia al escribir): del color de acento. */
+input, textarea, [contenteditable] { caret-color: var(--acento); }

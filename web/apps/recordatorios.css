@@ -170,3 +170,6 @@ body.embebido { --barra: 0px; }
 .r-ajustes .r-cuando-campo :is(input, select) { width: auto; height: 36px; color-scheme: dark; }
 .r-ajustes .r-cuando-campo input[type="number"] { width: 76px; }
 .r-nota-chica { font-size: 12px; }
+
+/* El cursor de escribir bien a la vista (en Android no se veia al escribir): del color de acento. */
+input, textarea, [contenteditable] { caret-color: var(--acento); }
