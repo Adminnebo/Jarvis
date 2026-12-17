@@ -122,6 +122,7 @@ def test_cancelar_un_evento_y_llamar_clientes_siguen_preguntando():
 
 
 def test_whatsapp_a_un_contacto_buscado_por_nombre_pregunta(monkeypatch):
+    monkeypatch.setattr(whatsapp, "instancia_propia", lambda usuario: ("jarvis-propia", "18495057268"))
     monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", "Jonas"))
     monkeypatch.setattr(whatsapp, "_archivo_de_cotizacion",
                         lambda ref: {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
@@ -131,6 +132,7 @@ def test_whatsapp_a_un_contacto_buscado_por_nombre_pregunta(monkeypatch):
 
 
 def test_whatsapp_a_un_numero_dado_puede_ir_de_una(monkeypatch):
+    monkeypatch.setattr(whatsapp, "instancia_propia", lambda usuario: ("jarvis-propia", "18495057268"))
     monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", ""))
     monkeypatch.setattr(whatsapp, "_archivo_de_cotizacion",
                         lambda ref: {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})

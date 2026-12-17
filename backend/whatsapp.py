@@ -8,8 +8,13 @@ solo despues del "si". Con voz esto importa: un numero mal oido le llega a otro.
 WhatsApp bloquea numeros que mandan mucho a gente que no les escribio, asi que
 hay un tope por hora. Cada envio queda anotado en data/envios_whatsapp.jsonl.
 
-Hay una instancia principal y una de respaldo (otro numero). Cada archivo sale
-por la principal; si da cualquier error, se reintenta por el respaldo. WhatsApp
+Desde 2026-12-17 (decision de Ed) las fotos, fichas y cotizaciones salen del WhatsApp
+de QUIEN las manda (su instancia de Evolution, conectada en Integraciones), no del
+numero central: si no lo tiene conectado, no sale nada y se le pide conectarlo.
+Los avisos de Jarvis a la propia persona (enviar_texto) siguen por el numero central.
+
+Hay una instancia principal y una de respaldo (otro numero) para esos avisos. Cada
+mensaje sale por la principal; si da cualquier error, se reintenta por el respaldo. WhatsApp
 cierra sesiones vinculadas sin avisar (paso el 17/09: LOGOUT 401 a media
 manana) y con un solo numero todo envio fallaba hasta volver a escanear el QR.
 """
@@ -68,6 +73,23 @@ def instancias() -> list[str]:
         if nombre and nombre not in lista:
             lista.append(nombre)
     return lista
+
+
+SIN_WHATSAPP_PROPIO = (
+    "No tienes tu WhatsApp conectado en Jarvis, y las cotizaciones, fichas y fotos salen de tu "
+    "propio WhatsApp. Conectalo en Integraciones > WhatsApp y vuelve a pedirlo. No salio nada."
+)
+
+
+def instancia_propia(id_usuario: str) -> tuple[str, str]:
+    """(instancia de Evolution, numero) del WhatsApp de la persona. Sin conectar: ErrorEnvio."""
+    from . import integraciones, whatsapp_chats
+
+    instancia = whatsapp_chats._instancia(id_usuario)
+    if not instancia:
+        raise ErrorEnvio(SIN_WHATSAPP_PROPIO)
+    fila = integraciones.instancia_evolution(id_usuario) or {}
+    return instancia, str(fila.get("numero") or "")
 
 
 # Los numeros de las instancias de Evolution de Jarvis. Si alguien pone su propio
@@ -219,6 +241,7 @@ def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
 
 def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas",
              nombres: str = "", cotizacion: str = "") -> str:
+    _, numero_propio = instancia_propia(id_usuario)   # sin su WhatsApp conectado, ni se prepara
     destino, nombre_contacto = _destino(id_usuario, numero)
 
     lista: list[dict] = []
@@ -246,7 +269,8 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
                if nombre_contacto else f"al WhatsApp {legible(destino)}")
     return (
         f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
-        "Sale por el numero de envios de Jarvis, no por el WhatsApp personal de la persona. "
+        + (f"Sale del WhatsApp de la persona ({legible(numero_propio)}). " if numero_propio
+           else "Sale del WhatsApp de la persona. ")
         + ("Di a quien va y el numero (por voz, cifra por cifra) y lo que se va a mandar."
            if nombre_contacto else "Al preguntar, di el numero (por voz, cifra por cifra) y lo que se va a mandar.")
         + confirmacion.al_preparar(
@@ -428,9 +452,12 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
     with _candado:
         _pendientes.pop(id_usuario, None)
 
+    # Del WhatsApp de quien manda, nunca del numero central (si se desconecto entre preparar
+    # y el "si", no sale nada).
+    propia, _ = instancia_propia(id_usuario)
     _cupo(len(pendiente.archivos))
 
-    orden = instancias()
+    orden = [propia]
     principal = orden[0]
     enviados, fallidos = [], []
     motivos_principal: list[str] = []
@@ -472,7 +499,7 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
             registro["errores"] = [f"{i or 'preparar'}: {str(e)[:200]}" for i, e in errores]
         if not registro["ok"]:
             motivos = "; ".join(
-                f"por {'el numero principal' if i == principal else 'el de respaldo' if i else 'preparacion'}, {explicar(e)}"
+                f"por {'su WhatsApp' if i == principal else 'el de respaldo' if i else 'preparacion'}, {explicar(e)}"
                 for i, e in errores
             )
             fallidos.append(f"{_descripcion(archivo)} ({motivos})")
