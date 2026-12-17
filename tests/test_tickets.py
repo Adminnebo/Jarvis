@@ -351,3 +351,91 @@ def test_ver_mis_tickets(monitor):
     assert "«Primero» · prioridad baja · id T-1" in texto
     assert "«Segundo» · prioridad alta · id T-2" in texto
     assert "De otra persona" not in texto
+
+
+# ---------------------------------------------------------------- por el panel de JH
+
+PANEL_URL = "https://panel.ejemplo/api/tickets/externo"
+CLAVE_PANEL = "clave-del-panel-de-pruebas"
+CARLOS = acceso.Usuario(id="sb-307feffe-3f24-4704-a32c-efe713cf6073", nombre="Carlos Garcia", rol="usuario")
+
+
+@pytest.fixture
+def panel(monitor, monkeypatch):
+    """Panel y Monitor en el mismo transporte falso; cada uno contesta lo suyo."""
+    estado = {"respuesta": lambda pedido: httpx.Response(200, json={"ok": True, "id": "57", "externalId": "T88"})}
+    del_monitor = monitor["respuesta"]
+
+    def responder(pedido):
+        if str(pedido.url) == PANEL_URL:
+            return estado["respuesta"](pedido)
+        return del_monitor(pedido)
+
+    monitor["respuesta"] = responder
+    monkeypatch.setenv("JARVIS_TICKETS_PANEL_URL", PANEL_URL)
+    monkeypatch.setenv("JARVIS_TICKETS_PANEL_CLAVE", CLAVE_PANEL)
+    monkeypatch.delenv("JARVIS_SUPERADMINS", raising=False)
+    estado["pedidos"] = monitor["pedidos"]
+    return estado
+
+
+def test_el_ticket_de_alguien_de_jh_sale_por_el_panel(panel):
+    hecho = tickets.crear(CARLOS, "No encuentra el 307089", "Lo busque por codigo y no salio.", "alta",
+                          "Error / falla", "voz (telefono)")
+    assert hecho["id_monitor"] == "T88"
+    assert hecho["duplicado"] is False
+    [pedido] = panel["pedidos"]
+    assert str(pedido.url) == PANEL_URL
+    assert pedido.headers["x-api-key"] == CLAVE_PANEL
+    cuerpo = _cuerpo(pedido)
+    assert cuerpo["userId"] == CARLOS.id
+    assert cuerpo["origin"] == "jarvis"
+    assert cuerpo["title"] == "No encuentra el 307089"
+    assert cuerpo["priority"] == "high"
+    assert cuerpo["reportedBy"] == "Carlos Garcia"
+    assert "Contexto (lo agrega Jarvis)" in cuerpo["description"]
+    assert [t["id_monitor"] for t in tickets.listar(CARLOS.id)] == ["T88"]
+
+
+def test_si_el_panel_falla_sale_directo_al_monitor(panel):
+    panel["respuesta"] = lambda pedido: httpx.Response(502, json={"error": "El gestor de tareas respondió 500"})
+    hecho = tickets.crear(CARLOS, "Falla algo", "Detalle.", "media")
+    assert hecho["id_monitor"] == "T-2"
+    assert [str(p.url) for p in panel["pedidos"]] == [PANEL_URL, tickets.URL_POR_DEFECTO]
+    assert "userId" not in _cuerpo(panel["pedidos"][1])
+
+
+def test_si_el_panel_no_responde_sale_directo_al_monitor(panel):
+    def caido(pedido):
+        raise httpx.ConnectError("sin red", request=pedido)
+    panel["respuesta"] = caido
+    hecho = tickets.crear(CARLOS, "Falla algo", "Detalle.", "media")
+    assert hecho["id_monitor"] == "T-2"
+    assert str(panel["pedidos"][-1].url) == tickets.URL_POR_DEFECTO
+
+
+def test_el_panel_lo_acepta_aunque_el_gestor_no_de_id_y_no_se_duplica(panel):
+    panel["respuesta"] = lambda pedido: httpx.Response(200, json={"ok": True, "id": "58", "externalId": None})
+    hecho = tickets.crear(CARLOS, "Sin id", "Detalle.")
+    assert hecho["id_monitor"] == ""
+    assert [str(p.url) for p in panel["pedidos"]] == [PANEL_URL]
+
+
+def test_el_equipo_de_nebo_sigue_directo_al_monitor(panel, monkeypatch):
+    monkeypatch.setenv("JARVIS_SUPERADMINS", CARLOS.id)
+    tickets.crear(CARLOS, "Prueba", "Esto es una prueba.", "baja")
+    assert [str(p.url) for p in panel["pedidos"]] == [tickets.URL_POR_DEFECTO]
+
+
+def test_las_cuentas_que_no_son_del_panel_van_directo(panel):
+    ana = _org()
+    tickets.crear(ana, "Otra cosa", "Detalle.")
+    assert [str(p.url) for p in panel["pedidos"]] == [tickets.URL_POR_DEFECTO]
+
+
+def test_sin_el_panel_configurado_va_directo(monitor, monkeypatch):
+    monkeypatch.delenv("JARVIS_TICKETS_PANEL_URL", raising=False)
+    monkeypatch.setenv("JARVIS_TICKETS_PANEL_CLAVE", CLAVE_PANEL)
+    assert tickets.va_por_el_panel(CARLOS) is False
+    tickets.crear(CARLOS, "Algo", "Detalle.")
+    assert [str(p.url) for p in monitor["pedidos"]] == [tickets.URL_POR_DEFECTO]

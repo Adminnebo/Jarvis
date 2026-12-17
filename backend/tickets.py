@@ -17,6 +17,13 @@ Cuidados:
 - Tope de TOPE_DIARIO por persona al dia y, si el mismo titulo ya salio hace menos de
   VENTANA_DUPLICADO, se devuelve ese en vez de mandar otro.
 - Sin JARVIS_TICKETS_CLAVE no se manda nada: la herramienta dice que no esta configurado.
+
+Por el panel de JH: si estan JARVIS_TICKETS_PANEL_URL y JARVIS_TICKETS_PANEL_CLAVE, los tickets
+de quienes entran desde los paneles (ids sb-...) salen por POST /api/tickets/externo del panel de
+JH en vez de ir directo al Monitor. El panel lo guarda con el usuario de esa persona (lo ven en
+su pestana Tickets, con estado y respuestas) y lo reenvia al Monitor por el mismo camino que los
+tickets creados en el panel. El equipo de Nebo (JARVIS_SUPERADMINS) sigue yendo directo. Si el
+panel falla, el ticket sale directo al Monitor como antes: nunca se queda sin mandar.
 """
 
 import os
@@ -29,7 +36,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
-from . import basedatos, confirmacion
+from . import basedatos, claves_propias, confirmacion, supabase_sesion
 
 URL_POR_DEFECTO = "https://monitor.neboaiconsulting.com/hooks/tickets"
 TIEMPO = 10.0              # segundos: corto, que la voz no se quede colgada esperando
@@ -78,6 +85,24 @@ def _clave() -> str:
 
 def configurado() -> bool:
     return bool(_clave())
+
+
+def url_panel() -> str:
+    return os.getenv("JARVIS_TICKETS_PANEL_URL", "").strip()
+
+
+def _clave_panel() -> str:
+    return os.getenv("JARVIS_TICKETS_PANEL_CLAVE", "").strip()
+
+
+def va_por_el_panel(usuario) -> bool:
+    """Si el ticket de esa persona sale por el panel de JH (para que lo vea alli)."""
+    if not (url_panel() and _clave_panel()):
+        return False
+    id_usuario = getattr(usuario, "id", "") or ""
+    if not id_usuario.startswith(supabase_sesion.PREFIJO):
+        return False
+    return not claves_propias.es_superadmin(id_usuario)
 
 
 NO_CONFIGURADO = ("El soporte de Nebo no esta configurado en este Jarvis todavia, asi que no pude abrir "
@@ -272,6 +297,28 @@ def _motivo(respuesta: httpx.Response) -> str:
     return (respuesta.text or f"HTTP {respuesta.status_code}")[:200]
 
 
+def _por_el_panel(http: httpx.Client, usuario, datos: dict) -> tuple[bool, str]:
+    """(lo acepto, id de la tarea en el Monitor). Si no lo acepto, se manda directo."""
+    try:
+        respuesta = http.post(url_panel(), json={**datos, "userId": usuario.id, "origin": "jarvis"},
+                              headers={"x-api-key": _clave_panel()})
+    except httpx.HTTPError as error:
+        print(f"  Ticket: el panel de JH no respondio ({type(error).__name__}); va directo al Monitor.")
+        return False, ""
+    leido: dict = {}
+    if respuesta.status_code < 300:
+        try:
+            cuerpo = respuesta.json()
+        except ValueError:
+            cuerpo = None
+        leido = cuerpo if isinstance(cuerpo, dict) else {}
+    if not leido.get("ok"):
+        print(f"  Ticket: el panel de JH no lo acepto ({respuesta.status_code}: {_motivo(respuesta)}); "
+              "va directo al Monitor.")
+        return False, ""
+    return True, str(leido.get("externalId") or "")
+
+
 def crear(usuario, titulo: str, descripcion: str, prioridad_: str = "medium", categoria: str = "",
           canal: str = "chat (web)") -> dict:
     """Manda el ticket al Monitor. {id_local, id_monitor, titulo, prioridad, duplicado}.
@@ -302,6 +349,14 @@ def crear(usuario, titulo: str, descripcion: str, prioridad_: str = "medium", ca
     correo = correo_de(usuario)
     if correo:
         datos["email"] = correo
+
+    if va_por_el_panel(usuario):
+        with _cliente() as http:
+            aceptado, id_monitor = _por_el_panel(http, usuario, datos)
+        if aceptado:
+            id_local = _anotar(usuario.id, titulo, prioridad_, categoria, canal, "enviado", id_monitor=id_monitor)
+            return {"id_local": id_local, "id_monitor": id_monitor, "titulo": titulo, "prioridad": prioridad_,
+                    "duplicado": False}
 
     try:
         with _cliente() as http:
