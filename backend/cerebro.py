@@ -213,9 +213,12 @@ Otras fuentes de datos conectadas (con sus columnas ya incluidas):
 {otras}
 
 Como consultar estas fuentes:
-- Para encontrar algo por su nombre —un producto, un cliente— usa
+- Para encontrar algo por su nombre o su codigo —un producto, un cliente— usa
   `buscar_en_fuente` con las palabras tal cual las dijo {nombre_usuario}. Exige que
-  aparezcan todas y devuelve las mejores primero. Una sola llamada.
+  aparezcan todas y devuelve las mejores primero. Una sola llamada. Un codigo
+  dictado va en cifras y completo, sin perder ceros ("treinta, setenta,
+  ochenta y nueve" es 307089); si no aparece, repitelo cifra por cifra antes
+  de darlo por inexistente.
 - `consultar_fuente` con SQL solo para contar, sumar o agrupar.
 - Las tablas marcadas con "[N filas]" son grandes. En las enormes (ventas,
   historicos de cientos de miles o millones de filas) NUNCA uses

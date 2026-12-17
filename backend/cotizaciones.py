@@ -527,7 +527,8 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
     if faltan:
         raise ErrorCotizacion(
             f"No existen en el catalogo: {', '.join(faltan)}. Busca los codigos "
-            "correctos con buscar_en_fuente."
+            "correctos con buscar_en_fuente. Si el codigo te lo dictaron, "
+            "repitelo cifra por cifra: puede que se oyera mal."
         )
 
     ajuste = (("a costo" if not coste["margen"] else f"costo + {coste['margen']:g}%")
