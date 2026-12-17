@@ -71,7 +71,8 @@ def _lineas(codigo: str, desde: str, hasta: str) -> list[dict]:
         "SELECT nfactura, MIN(fecha) AS fecha, MAX(clientenombre) AS cliente, "
         "MAX(CASE WHEN confirmada = 1 THEN 1 ELSE 0 END) AS confirmada, "
         "MAX(CASE WHEN nulo = 1 THEN 1 ELSE 0 END) AS nulo "
-        "FROM dbo.iCotizacionesWebIA GROUP BY nfactura) h ON h.nfactura = d.nfactura "
+        "FROM dbo.iCotizacionesWebIA WHERE ISNULL(Fuente, '') <> 'Jarvis' "
+        "GROUP BY nfactura) h ON h.nfactura = d.nfactura "
         f"WHERE {' AND '.join(filtros)} ORDER BY h.fecha DESC, d.nfactura DESC",
         limite=MAX_FILAS,
     )
@@ -237,7 +238,8 @@ def referencias(codigos: list[str], cliente: str = "", excluir: int | None = Non
         "h.cliente_codigo FROM dbo.dCotizacionesWebIA d JOIN ("
         "SELECT nfactura, MIN(fecha) AS fecha, MAX(clientenombre) AS cliente, "
         "MAX(cliente) AS cliente_codigo, MAX(CASE WHEN nulo = 1 THEN 1 ELSE 0 END) AS nulo "
-        "FROM dbo.iCotizacionesWebIA GROUP BY nfactura) h ON h.nfactura = d.nfactura "
+        "FROM dbo.iCotizacionesWebIA WHERE ISNULL(Fuente, '') <> 'Jarvis' "
+        "GROUP BY nfactura) h ON h.nfactura = d.nfactura "
         f"WHERE LTRIM(RTRIM(d.codigo)) IN ({lista}) AND h.nulo = 0 AND d.precio > 0{sin_esa} "
         f"AND h.fecha >= DATEADD(day, -{DIAS_REFERENCIA}, GETDATE()) "
         "ORDER BY h.fecha DESC, d.nfactura DESC",

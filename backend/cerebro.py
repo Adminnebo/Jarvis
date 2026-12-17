@@ -22,6 +22,7 @@ from . import (
     consumo,
     continuidad,
     cotizaciones,
+    cotizaciones_jh,
     esquema,
     fuentes,
     gmail,
@@ -275,9 +276,19 @@ Imagenes y fichas tecnicas de productos:
   de mandar."""
 
     if cotizaciones.configurado():
+        if cotizaciones_jh.modo_para(usuario.id, nombre_usuario) == cotizaciones_jh.ENCENDIDO:
+            numeracion = f"""Cotizaciones (de Jarvis): cada una que emites queda guardada tambien
+en la base de JH, aparte de las de Camila, con un numero de la serie de Jarvis
+({cotizaciones_jh.base() + 1} en adelante). Ese numero, tal cual y sin prefijo, es el del PDF y el
+que se busca en el panel de JH. Las viejas de Jarvis (JV-00012) siguen valiendo
+para buscarlas y mandarlas. Si emitir falla al guardar en JH, no se emitio:
+dilo y no la des por hecha. Si dice que quedo guardada pero fallo el PDF, NO la
+emitas otra vez: el PDF se rehace al pedirla o mandarla por su numero."""
+        else:
+            numeracion = "Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):"
         texto += f"""
 
-Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):
+{numeracion}
 - Si {nombre_usuario} pide una cotizacion, consigue el Codigo de cada producto
   (buscar_en_fuente), las cantidades y el cliente (nombre, RNC o codigo), y
   llama a `preparar_cotizacion`. Los precios los pone esa herramienta segun el
@@ -296,9 +307,9 @@ Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):
   herramienta, nunca tu.
 - **Retomar una cotizacion existente**: si {nombre_usuario} pide "jalame la
   cotizacion 3807", "la ultima de un cliente" o "la ultima en general", llama a
-  `buscar_cotizacion` (sin cliente trae la ultima real de JH). Busca tanto las
-  de JH (numero tipo 3807) como las JV de Jarvis; no inventes datos, salen de
-  ahi. Esa queda como la ORIGINAL de la mesa, con sus precios, costos y margen.
+  `buscar_cotizacion` (sin cliente trae la ultima real de JH, de Camila). Busca
+  tanto las de JH (numero tipo 3807) como las de Jarvis (JV-00012 o 1000001);
+  no inventes datos, salen de ahi. Esa queda como la ORIGINAL de la mesa, con sus precios, costos y margen.
 - **Variantes**: si pide esos mismos productos a otro precio ("generame una a
   costo y otra al costo con 20 de margen", "a precio 7", "precio 5 con 6"), llama
   a `crear_variantes` con todas en UNA llamada; despues di total y margen de
@@ -336,7 +347,7 @@ Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):
 
 Enviar por WhatsApp:
 - Si {nombre_usuario} pide mandar a un numero la foto o ficha de un producto, o una
-  cotizacion (JV de Jarvis o una real de JH como la 3813), llama a
+  cotizacion (de Jarvis, JV- o 1000001, o una real de JH como la 3813), llama a
   `preparar_envio_whatsapp`. Si dice a quien por su nombre ("mandasela a Jonas"),
   pasa el nombre en `numero` y no pidas el numero: se busca en los contactos y
   chats de su WhatsApp. Pregunta el numero solo si no dio ni numero ni nombre, o

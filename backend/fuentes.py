@@ -465,42 +465,60 @@ def _login_fallido(error: Exception) -> bool:
     return "20002" in str(error)
 
 
-def consultar_mssql(config: dict, sql: str, limite: int,
-                    id_fuente: str | None = None, parametros: dict | None = None) -> list[dict]:
+_AISLAMIENTOS = {None, "READ UNCOMMITTED", "READ COMMITTED"}
+
+
+def abrir_mssql(config: dict, aislamiento: str | None = "READ UNCOMMITTED", **extra):
+    """Abre una conexion a SQL Server con los datos de una fuente.
+
+    Es la de siempre de las consultas (con el truco de TDS 7.0 para los
+    servidores viejos). `aislamiento` es el nivel de la sesion: las lecturas van
+    con READ UNCOMMITTED; quien escribe (cotizaciones_jh.py) pasa el suyo.
+    `extra` va tal cual a pymssql.connect (por ejemplo autocommit).
+    """
     import pymssql
 
-    def abrir():
-        servidor = config["host"]
-        if config.get("instancia"):
-            servidor = f"{servidor}\\{config['instancia']}"
-        puerto = str(config.get("puerto") or 1433)
-        datos = dict(
-            server=servidor,
-            port=puerto,
-            user=config["usuario"],
-            password=config.get("password", ""),
-            database=config["base"],
-            # Por defecto 30 s por consulta y 15 s para entrar; quien necesita
-            # rendirse antes (el puente de Camila, que tiene respaldo) los baja.
-            timeout=int(config.get("espera_consulta") or 30),
-            login_timeout=int(config.get("espera_login") or 15),
-            as_dict=True,
-        )
-        if (servidor, puerto) in _tds_viejo:
+    if aislamiento not in _AISLAMIENTOS:
+        raise ValueError(f"Nivel de aislamiento desconocido: {aislamiento!r}.")
+    servidor = config["host"]
+    if config.get("instancia"):
+        servidor = f"{servidor}\\{config['instancia']}"
+    puerto = str(config.get("puerto") or 1433)
+    datos = dict(
+        server=servidor,
+        port=puerto,
+        user=config["usuario"],
+        password=config.get("password", ""),
+        database=config["base"],
+        # Por defecto 30 s por consulta y 15 s para entrar; quien necesita
+        # rendirse antes (el puente de Camila, que tiene respaldo) los baja.
+        timeout=int(config.get("espera_consulta") or 30),
+        login_timeout=int(config.get("espera_login") or 15),
+        as_dict=True,
+        **extra,
+    )
+    if (servidor, puerto) in _tds_viejo:
+        conexion = pymssql.connect(**datos, tds_version="7.0")
+    else:
+        try:
+            conexion = pymssql.connect(**datos)
+        except pymssql.OperationalError as error:
+            if not _login_fallido(error):
+                raise
             conexion = pymssql.connect(**datos, tds_version="7.0")
-        else:
-            try:
-                conexion = pymssql.connect(**datos)
-            except pymssql.OperationalError as error:
-                if not _login_fallido(error):
-                    raise
-                conexion = pymssql.connect(**datos, tds_version="7.0")
-                _tds_viejo.add((servidor, puerto))
+            _tds_viejo.add((servidor, puerto))
+    if aislamiento:
         cursor = conexion.cursor()
-        # Evita bloquear al resto de la base mientras leemos.
-        cursor.execute("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;")
+        # Las lecturas, con READ UNCOMMITTED: no bloquean al resto de la base.
+        cursor.execute(f"SET TRANSACTION ISOLATION LEVEL {aislamiento};")
         cursor.close()
-        return conexion
+    return conexion
+
+
+def consultar_mssql(config: dict, sql: str, limite: int,
+                    id_fuente: str | None = None, parametros: dict | None = None) -> list[dict]:
+    def abrir():
+        return abrir_mssql(config)
 
     def ejecutar(conexion):
         with conexion.cursor(as_dict=True) as cursor:

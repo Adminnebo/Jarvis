@@ -88,7 +88,7 @@ def catalogo(entorno_limpio, monkeypatch):
         if "iCotizacionesWebIA" in sql:            # cabecera de JH
             if "nfactura = 3807" in sql or "cliente = 6177" in sql:
                 return [HEADER_JH]
-            if "WHERE" not in sql:                 # la ultima en general de JH
+            if "WHERE ISNULL(Fuente, '') <> 'Jarvis' ORDER BY" in sql:   # la ultima en general de JH
                 return [HEADER_JH]
             return []
         if "dCotizacionesWebIA" in sql:            # lineas de JH

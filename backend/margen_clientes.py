@@ -42,7 +42,8 @@ def _lineas(desde: str, hasta: str) -> list[dict]:
         "SELECT nfactura, MIN(fecha) AS fecha, MAX(clientenombre) AS cliente, "
         "MAX(cliente) AS cliente_codigo, MAX(CASE WHEN confirmada = 1 THEN 1 ELSE 0 END) AS confirmada, "
         "MAX(CASE WHEN nulo = 1 THEN 1 ELSE 0 END) AS nulo "
-        "FROM dbo.iCotizacionesWebIA GROUP BY nfactura) h ON h.nfactura = d.nfactura "
+        "FROM dbo.iCotizacionesWebIA WHERE ISNULL(Fuente, '') <> 'Jarvis' "
+        "GROUP BY nfactura) h ON h.nfactura = d.nfactura "
         f"WHERE {' AND '.join(filtros)}",
         limite=MAX_LINEAS,
     )
