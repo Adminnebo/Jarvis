@@ -38,9 +38,17 @@ def configurado(entorno_limpio, monkeypatch):
         return f"id{len(enviados)}"
 
     monkeypatch.setattr(whatsapp, "_enviar_media", enviar)
+    # Desde 2026-12-17 sale del WhatsApp de quien manda (su instancia de Evolution).
+    from backend import integraciones, whatsapp_chats
+
+    monkeypatch.setattr(whatsapp_chats, "_instancia", lambda uid: PROPIA)
+    monkeypatch.setattr(integraciones, "instancia_evolution", lambda uid: {"numero": "18495057268"})
     whatsapp._pendientes.clear()
     whatsapp._enviados.clear()
     return enviados
+
+
+PROPIA = "jarvis-sb-carlos"
 
 
 def _preparar(usuario="admin", **argumentos):
@@ -140,14 +148,14 @@ def test_si_falla_uno_se_dice_y_queda_anotado(configurado, monkeypatch, entorno_
     resultado = _confirmar()
 
     assert "Enviado por WhatsApp" in resultado and "imagen de 306714" in resultado
-    assert ("No se pudo enviar: ficha tecnica de 306714 (por el numero principal, ese numero "
-            "no tiene WhatsApp; por el de respaldo, ese numero no tiene WhatsApp)") in resultado
+    assert ("No se pudo enviar: ficha tecnica de 306714 (por su WhatsApp, ese numero "
+            "no tiene WhatsApp)") in resultado
     assert "{" not in resultado   # nada de JSON crudo para leer en voz alta
     registros = [json.loads(l) for l in (entorno_limpio / "envios_whatsapp.jsonl").read_text().splitlines()]
     assert [(r["tipo"], r["ok"]) for r in registros] == [("imagen", True), ("ficha", False)]
     assert registros[0]["numero"] == "18095551234" and registros[0]["id"] == "id-ok"
-    assert registros[0]["instancia"] == "nebo-wa"
-    assert len(registros[1]["errores"]) == 2
+    assert registros[0]["instancia"] == PROPIA
+    assert len(registros[1]["errores"]) == 1
 
 
 def test_sin_evolution_no_se_ofrece(entorno_limpio, monkeypatch):
@@ -156,42 +164,17 @@ def test_sin_evolution_no_se_ofrece(entorno_limpio, monkeypatch):
     assert not {"preparar_envio_whatsapp", "confirmar_envio_whatsapp"} & nombres
 
 
-def test_si_la_principal_falla_sale_por_el_respaldo_y_el_resto_va_directo(configurado, monkeypatch):
-    intentos = []
 
+
+def test_si_falla_lo_explica_y_se_puede_reintentar(configurado, monkeypatch):
     def enviar(cuerpo, instancia):
-        intentos.append(instancia)
-        if instancia == "nebo-wa":
-            raise RuntimeError('Evolution respondio 500: {"error": "Internal Server Error", "message": "Connection Closed"}')
-        return "id-respaldo"
-
-    monkeypatch.setattr(whatsapp, "_enviar_media", enviar)
-    _preparar(numero="8095551234", codigos="306714", cotizacion="JV-00002")
-    resultado = _confirmar()
-
-    # Tres archivos: el primero prueba la principal y cae al respaldo; los
-    # siguientes ya van directo por el respaldo.
-    assert intentos == ["nebo-wa", "nebo-wa (Respaldo)", "nebo-wa (Respaldo)", "nebo-wa (Respaldo)"]
-    assert "Enviado por WhatsApp a +1 809-555-1234" in resultado
-    assert "Salio por el numero de respaldo" in resultado
-    assert "desconectado y hay que volver a vincularlo" in resultado
-    assert "No se pudo enviar" not in resultado
-
-
-def test_si_fallan_las_dos_lo_explica_y_se_puede_reintentar(configurado, monkeypatch):
-    import httpx
-
-    def enviar(cuerpo, instancia):
-        if instancia == "nebo-wa":
-            raise RuntimeError('Evolution respondio 500: {"message": "Connection Closed"}')
-        raise httpx.ReadTimeout("timed out")
+        raise RuntimeError('Evolution respondio 500: {"message": "Connection Closed"}')
 
     monkeypatch.setattr(whatsapp, "_enviar_media", enviar)
     _preparar(numero="8095551234", cotizacion="JV-00002")
     resultado = _confirmar()
 
-    assert ("por el numero principal, ese WhatsApp esta desconectado y hay que volver a "
-            "vincularlo; por el de respaldo, WhatsApp no respondio a tiempo") in resultado
+    assert "por su WhatsApp, ese WhatsApp esta desconectado y hay que volver a vincularlo" in resultado
     assert "Dilo con calma" in resultado and "sigue preparado" in resultado
 
     # Vuelven a conectar y dicen "intentalo de nuevo": sin preparar otra vez.
@@ -200,19 +183,29 @@ def test_si_fallan_las_dos_lo_explica_y_se_puede_reintentar(configurado, monkeyp
     assert "No hay un envio pendiente" in _confirmar()
 
 
-def test_sin_respaldo_configurado_solo_usa_la_principal(configurado, monkeypatch):
-    monkeypatch.delenv("EVOLUTION_INSTANCIA_RESPALDO")
-    intentos = []
+def test_sale_del_whatsapp_de_quien_manda_nunca_del_central(configurado):
+    texto = _preparar(numero="8095551234", codigos="306714", cotizacion="JV-00002")
+    assert "Sale del WhatsApp de la persona (+1 849-505-7268)" in texto
+    _confirmar()
+    assert configurado and {c["_instancia"] for c in configurado} == {PROPIA}
 
-    def enviar(cuerpo, instancia):
-        intentos.append(instancia)
-        raise RuntimeError("Evolution respondio 404: instance not found")
 
-    monkeypatch.setattr(whatsapp, "_enviar_media", enviar)
-    _preparar(numero="8095551234", codigos="306714", tipo="imagen")
-    resultado = _confirmar()
-    assert intentos == ["nebo-wa"]
-    assert "esa instancia no existe" in resultado
+def test_sin_su_whatsapp_conectado_no_se_prepara_ni_sale(configurado, monkeypatch):
+    from backend import whatsapp_chats
+
+    monkeypatch.setattr(whatsapp_chats, "_instancia", lambda uid: None)
+    texto = _preparar(numero="8095551234", codigos="306714")
+    assert "No tienes tu WhatsApp conectado en Jarvis" in texto and "Integraciones" in texto
+    assert whatsapp._pendientes == {} and configurado == []
+
+
+def test_si_se_desconecta_antes_del_si_no_sale_del_central(configurado, monkeypatch):
+    from backend import whatsapp_chats
+
+    _preparar(numero="8095551234", codigos="306714")
+    monkeypatch.setattr(whatsapp_chats, "_instancia", lambda uid: None)
+    assert "No tienes tu WhatsApp conectado en Jarvis" in _confirmar()
+    assert configurado == []
 
 
 def test_el_nombre_de_la_instancia_va_codificado_en_la_url(configurado, monkeypatch):
@@ -236,42 +229,6 @@ def test_el_nombre_de_la_instancia_va_codificado_en_la_url(configurado, monkeypa
                         "https://evo.test/chat/findMessages/nebo-wa%20%28Respaldo%29"]
 
 
-def test_si_whatsapp_lo_rechaza_despues_cuenta_como_fallo_y_va_al_respaldo(configurado, monkeypatch):
-    import httpx
-
-    monkeypatch.setattr(whatsapp, "CADA", 0)
-    enviados = []
-
-    class Respuesta:
-        status_code = 201
-
-        def __init__(self, datos):
-            self.datos = datos
-
-        def json(self):
-            return self.datos
-
-        def raise_for_status(self):
-            return self
-
-    def post(url, **kw):
-        instancia = "respaldo" if "Respaldo" in url else "principal"
-        if "/message/sendMedia/" in url:
-            enviados.append(instancia)
-            return Respuesta({"key": {"id": f"id-{instancia}"}, "status": "PENDING"})
-        # findMessages: la principal termina en ERROR, el respaldo se entrega.
-        estado = "ERROR" if instancia == "principal" else "DELIVERY_ACK"
-        return Respuesta({"messages": {"records": [{"MessageUpdate": [{"status": estado}]}]}})
-
-    monkeypatch.setattr(httpx, "post", post)
-    monkeypatch.setattr(whatsapp, "_enviar_media", ENVIAR_REAL)
-    _preparar(numero="8095551234", codigos="306714", tipo="imagen")
-    resultado = _confirmar()
-
-    assert enviados == ["principal", "respaldo"]
-    assert "Enviado por WhatsApp" in resultado
-    assert "Salio por el numero de respaldo" in resultado
-    assert "WhatsApp rechazo el envio desde ese numero" in resultado
 
 
 def test_si_sigue_pendiente_al_tope_se_da_por_enviado(configurado, monkeypatch):
@@ -386,7 +343,7 @@ def contactos(monkeypatch):
 def test_por_nombre_va_al_numero_del_contacto(configurado, contactos):
     texto = _preparar(numero="Jonás", cotizacion="JV-00002")
     assert "aun NO enviado" in texto and "Jonás Pérez (+1 809-803-9601" in texto
-    assert "no por el WhatsApp personal" in texto
+    assert "Sale del WhatsApp de la persona" in texto
     assert "Enviado por WhatsApp a Jonás Pérez (+1 809-803-9601)" in _confirmar()
     assert configurado[0]["number"] == "18098039601"
 
