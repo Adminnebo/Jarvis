@@ -347,11 +347,16 @@ def usar_acceso_directo(nombre: str, parametros: str = "{}") -> str:
     "Busca filas por texto en una tabla de una fuente conectada. Es tu via "
     "preferida para encontrar un producto, un cliente o cualquier registro a "
     "partir de como lo nombra el usuario: exige que aparezcan todas las "
-    "palabras y devuelve las mejores coincidencias primero. Usala en vez de "
+    "palabras y devuelve las mejores coincidencias primero. Tambien encuentra "
+    "por codigo, referencia o codigo de barras: si el usuario da un codigo, "
+    "buscalo aqui antes de decir que no existe. Usala en vez de "
     "escribir SQL con LIKE.",
     fuente="El id de la fuente",
     tabla="Nombre de la tabla donde buscar",
-    texto="Las palabras del usuario, tal cual las dijo",
+    texto="Las palabras del usuario, tal cual las dijo. Si dicta un codigo, "
+          "pasalo en cifras y con todos sus grupos, sin perder ceros: "
+          "'tres cero siete cero ocho nueve' y 'treinta, setenta, ochenta y "
+          "nueve' son 307089.",
 )
 def buscar_en_fuente(fuente: str, tabla: str, texto: str) -> str:
     from . import fuentes
@@ -374,6 +379,10 @@ def buscar_en_fuente(fuente: str, tabla: str, texto: str) -> str:
         return f"Error al buscar: {fuentes.explicar(error)}"
 
     if not filas:
+        if fuentes.codigos_de(texto)[1]:
+            return (f"Ningun registro de {tabla} tiene el codigo '{texto}'. Repitele "
+                    "el codigo cifra por cifra para confirmarlo (puede que se oyera "
+                    "mal) o pidele el nombre del producto.")
         return (f"Nada coincide con '{texto}' en {tabla}. "
                 "Prueba con menos palabras o solo la marca.")
     return json.dumps(filas, ensure_ascii=False, default=str)[:6000]

@@ -919,14 +919,101 @@ def vocabulario_de(id_fuente: str, tabla: str, columnas: list[str],
     return vocabulario
 
 
+# --------------------------------------------------------------------------
+# Busqueda por codigo
+# --------------------------------------------------------------------------
+
+# Donde vive el codigo de una fila. 'und' y 'um' tambien son identificadoras
+# para ordenar, pero una unidad ('PIES', 'UND') no es un codigo.
+CODIFICADAS = ("codigo", "code", "codbar", "barra", "barcode", "ean", "upc", "sku",
+               "referencia", "ref")
+
+# Palabras que acompañan a un codigo dictado y no lo cambian.
+ACOMPANAN_CODIGO = {
+    "codigo", "código", "cod", "producto", "articulo", "artículo", "item",
+    "referencia", "ref", "numero", "número", "num", "no", "nro", "el", "la", "del",
+    "de", "un", "una", "es", "con", "sku", "barra", "barras",
+}
+
+# Las cifras dichas una a una: 'tres cero siete' es 307.
+CIFRAS_DICHAS = {
+    "cero": "0", "uno": "1", "una": "1", "dos": "2", "tres": "3", "cuatro": "4",
+    "cinco": "5", "seis": "6", "siete": "7", "ocho": "8", "nueve": "9",
+}
+
+
+def columnas_de_codigo(columnas: list[str]) -> list[str]:
+    """Las columnas de texto que guardan un codigo (Codigo, Referencia, CodBar)."""
+    return [c for c in columnas if any(p in c.lower() for p in CODIFICADAS)]
+
+
+def codigos_de(texto: str) -> tuple[list[str], bool]:
+    """Los codigos que puede haber en lo que se dijo, y si no habia nada mas.
+
+    Un codigo llega de muchas formas: '307089', '307 089', '307-089', '30.70.89',
+    'codigo 307089', 'tres cero siete cero ocho nueve' o metido en una frase
+    ('alambre 307089'). Se devuelve cada forma a probar, sin espacios, puntos ni
+    guiones, y tambien sin ceros a la izquierda.
+
+    El segundo valor dice si el texto era solo el codigo: entonces, si aparece,
+    no hace falta buscar por descripcion.
+    """
+    palabras = [p.strip(".,;:#") for p in texto.lower().replace("#", " ").split()]
+    palabras = [CIFRAS_DICHAS.get(p, p) for p in palabras if p]
+
+    candidatos: list[str] = []
+
+    def agregar(valor: str) -> None:
+        valor = limpiar_termino(valor).upper()
+        for forma in (valor, re.sub(r"[\s.\-]", "", valor)):
+            if forma and forma not in candidatos:
+                candidatos.append(forma)
+        sin_ceros = re.sub(r"[\s.\-]", "", valor).lstrip("0")
+        if sin_ceros.isdigit() and len(sin_ceros) >= 3 and sin_ceros not in candidatos:
+            candidatos.append(sin_ceros)
+
+    resto = [p for p in palabras if p not in ACOMPANAN_CODIGO]
+    solo_codigo = bool(resto) and all(re.fullmatch(r"[\d.\-]+", p) for p in resto)
+    if solo_codigo:
+        # Todo lo que queda son cifras: es un codigo dicho por grupos.
+        junto = re.sub(r"[.\-]", "", "".join(resto))
+        if len(junto) >= 3:
+            agregar(junto)
+        else:
+            solo_codigo = False
+
+    # Dentro de una frase solo cuenta lo que parece codigo: al menos cuatro
+    # caracteres y alguna cifra. 'THHN 12' no es un codigo; '307089' si.
+    for palabra in palabras:
+        limpio = palabra.strip(".-/")
+        if len(re.sub(r"[.\-]", "", limpio)) >= 4 and re.search(r"\d", limpio) \
+                and re.fullmatch(r"[\w./-]+", limpio):
+            agregar(limpio)
+
+    return candidatos, solo_codigo and bool(candidatos)
+
+
+def _buscar_por_codigo(fuente: dict, id_fuente: str, tabla: str, columnas: list[str],
+                       codigos: list[str], limite: int) -> list[dict]:
+    """Filas cuyo codigo es exactamente uno de `codigos` (sin espacios ni mayusculas)."""
+    lista = ", ".join(f"'{c}'" for c in codigos)
+    donde = " or ".join(f"upper(ltrim(rtrim({c}))) in ({lista})" for c in columnas)
+    if fuente["tipo"] == "mssql":
+        sql = f"select top {limite} * from {tabla} where {donde}"
+    else:
+        sql = f"select * from {tabla} where {donde} limit {limite}"
+    return MOTORES[fuente["tipo"]](fuente["config"], sql, limite, id_fuente)
+
+
 def buscar_en_tabla(id_fuente: str, tabla: str, texto: str,
                     limite: int = 8) -> list[dict]:
-    """Busca por texto y devuelve las mejores coincidencias primero.
+    """Primero por codigo, despues por descripcion.
 
-    No exige que aparezcan todas las palabras: puntua cada fila por cuantas
-    encuentra y ordena por esa puntuacion. Exigirlas todas era demasiado
-    estricto —'letra LB tres cuartos' no encontraba 'LETRA LB IMC 3/4'— y
-    exigir una sola devuelve basura. Puntuar da lo mejor de ambas.
+    La busqueda por palabras se queda con las ocho columnas mas utiles y en un
+    catalogo esas son las descriptivas: Codigo, Referencia y CodBar quedaban
+    fuera. Pedir '307089' no encontraba el producto 307089 (JH, 2026-12-17).
+    Por eso, si en el texto hay algo con forma de codigo, se busca antes tal
+    cual en las columnas de codigo y esas filas van primero.
     """
     fuente = obtener(id_fuente)
     if fuente is None:
@@ -936,16 +1023,59 @@ def buscar_en_tabla(id_fuente: str, tabla: str, texto: str,
     if not columnas:
         raise ValueError(f"La tabla '{nombre_real}' no tiene columnas de texto.")
 
+    n = _no_es_enorme(id_fuente, nombre_real)
+
+    por_codigo: list[dict] = []
+    codigos, solo_codigo = codigos_de(texto)
+    de_codigo = columnas_de_codigo(columnas)
+    if codigos and de_codigo:
+        por_codigo = _buscar_por_codigo(fuente, id_fuente, nombre_real, de_codigo,
+                                        codigos, limite)
+        for fila in por_codigo:
+            fila["_coincide"] = "codigo"
+        if por_codigo and solo_codigo:
+            return por_codigo
+
+    try:
+        por_texto = _buscar_por_palabras(fuente, id_fuente, nombre_real, columnas,
+                                         texto, limite, n)
+    except ValueError:
+        if por_codigo:
+            return por_codigo
+        raise
+
+    if not por_codigo:
+        return por_texto
+    vistas = [{c: f.get(c) for c in de_codigo} for f in por_codigo]
+    resto = [f for f in por_texto if {c: f.get(c) for c in de_codigo} not in vistas]
+    return (por_codigo + resto)[:limite]
+
+
+def _no_es_enorme(id_fuente: str, tabla: str) -> int | None:
     # En tablas enormes el LIKE escanea millones de filas y cuelga la sesion.
     # Cortamos antes y le decimos al modelo que cambie a SQL con filtro.
-    n = contar_filas(id_fuente, nombre_real)
+    n = contar_filas(id_fuente, tabla)
     if n is not None and n > UMBRAL_TABLA_GRANDE:
         raise ValueError(
-            f"'{nombre_real}' tiene {n:,} filas: demasiadas para buscar por "
+            f"'{tabla}' tiene {n:,} filas: demasiadas para buscar por "
             "texto. Usa consultar_fuente con SQL, filtrando con WHERE (por fecha, "
             "codigo o vendedor) y agrupando con SUM/GROUP BY. No la escanees entera."
         )
+    return n
 
+
+def _buscar_por_palabras(fuente: dict, id_fuente: str, nombre_real: str,
+                         columnas: list[str], texto: str, limite: int,
+                         n: int | None) -> list[dict]:
+    """Busca por texto y devuelve las mejores coincidencias primero.
+
+    No exige que aparezcan todas las palabras: puntua cada fila por cuantas
+    encuentra y ordena por esa puntuacion. Exigirlas todas era demasiado
+    estricto —'letra LB tres cuartos' no encontraba 'LETRA LB IMC 3/4'— y
+    exigir una sola devuelve basura. Puntuar da lo mejor de ambas.
+
+    `n` son las filas de la tabla (None si no se pudieron contar).
+    """
     terminos = terminos_de(texto)
     if not terminos:
         raise ValueError("Hace falta algo que buscar.")
