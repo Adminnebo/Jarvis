@@ -32,7 +32,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import confirmacion, rutas
+from . import confirmacion, pipeline_jh, rutas
 
 MAX_POR_HORA = 20
 VIGENCIA_PENDIENTE = 10 * 60
@@ -207,7 +207,7 @@ def _archivo_de_cotizacion(numero: str) -> dict:
         raise ErrorEnvio(str(error)) from None
     # La URL se firma al enviar: el enlace dura poco y el "si" puede tardar.
     return {"tipo": "cotizacion", "referencia": datos["referencia"], "titulo": datos["titulo"],
-            "ruta": datos["ruta"], "archivo": datos["ruta"]}
+            "ruta": datos["ruta"], "archivo": datos["ruta"], "total": datos.get("total")}
 
 
 def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
@@ -483,6 +483,11 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
                 continue
             registro.update(ok=True, instancia=instancia)
             enviados.append(_descripcion(archivo))
+            if archivo["tipo"] == "cotizacion":
+                # Si es de la serie de Jarvis en JH, su tarjeta del panel pasa a "Cotizacion
+                # Enviada". En segundo plano; si el panel falla, solo queda en el log.
+                pipeline_jh.enviada(archivo["referencia"], pendiente.numero, archivo.get("titulo") or "",
+                                    archivo.get("total"))
             if instancia != orden[0]:
                 # La principal esta fallando: el resto del envio va primero por
                 # la que si funciono, sin esperar otro error.
