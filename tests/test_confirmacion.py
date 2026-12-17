@@ -69,6 +69,33 @@ def test_el_prompt_no_prohibe_hacerlo_sin_un_si_aparte():
     assert "SOLO despues de un si claro" not in _prompt()
 
 
+def test_perfecto_y_esta_bien_asi_cuentan_como_si():
+    """2026-12-17: Ed dijo «dale, perfecto, esta bien asi» y Jarvis seguia repitiendo."""
+    assert "«perfecto», «esta bien asi»" in confirmacion.SI
+    assert '"perfecto", "esta bien asi"' in _prompt()
+
+
+@pytest.mark.parametrize("modo", ["encendido", "apagado"])
+def test_elegir_y_aprobar_un_producto_prepara_la_cotizacion(monkeypatch, modo):
+    """Con producto y cantidad elegidos, el «dale» prepara de una; emitir sigue con su pregunta."""
+    from backend import cotizaciones, cotizaciones_jh
+
+    monkeypatch.setattr(cotizaciones, "configurado", lambda: True)
+    monkeypatch.setattr(cotizaciones_jh, "modo_para", lambda *a, **k: modo)
+    texto = _prompt()
+    assert "**Elegir y aprobar ya es pedirla.**" in texto
+    assert "llama a\n  `preparar_cotizacion` en ese mismo turno" in texto
+    assert 'no preguntes "¿la armo?"' in texto
+    # Lo que falta se pregunta junto, una vez.
+    assert "en UNA sola pregunta antes de\n  preparar" in texto
+    assert "¿para que cliente, o va de contado?" in texto
+    # La pregunta antes de emitir no se toca.
+    assert "pregunta una vez si\n  la emites" in texto
+    descripcion = herramientas.REGISTRO["preparar_cotizacion"]["esquema"]["description"]
+    assert "en cuanto el usuario apruebe el producto y la cantidad" in descripcion
+    assert "una sola pregunta" in herramientas.REGISTRO["emitir_cotizacion"]["esquema"]["description"]
+
+
 def test_la_voz_lleva_la_misma_regla(monkeypatch):
     monkeypatch.setattr(cerebro, "_donde_quedaron", lambda usuario: "")
     sesion = cerebro.configuracion_de_sesion(acceso.por_defecto())

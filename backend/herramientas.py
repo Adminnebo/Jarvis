@@ -494,7 +494,10 @@ def _cotizaciones_disponibles() -> bool:
     "Prepara el BORRADOR de una cotizacion (no la emite): busca al cliente y "
     "pone los precios del catalogo segun su nivel, o desde el costo si lo "
     "piden (al_costo y margen). Devuelve un resumen para confirmarlo una sola "
-    "vez. Nunca calcules ni inventes precios tu: salen de aqui. "
+    "vez. Llamala en cuanto el usuario apruebe el producto y la cantidad que "
+    "le diste («dale», «perfecto», «esta bien asi»), sin preguntar antes si la "
+    "armas ni repetirle el producto. "
+    "Nunca calcules ni inventes precios tu: salen de aqui. "
     "Necesita el Codigo exacto de cada producto; si no lo tienes, buscalo "
     "antes con buscar_en_fuente.",
     disponible=_cotizaciones_disponibles,
