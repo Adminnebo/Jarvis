@@ -311,3 +311,18 @@ def test_la_reunion_vieja_no_va_al_telefono():
     with basedatos.conexion() as con:
         con.execute("UPDATE avisos SET creado = '2026-01-01T00:00:00+00:00' WHERE usuario_id = 'u1'")
     assert avisos_telefono.pendientes("u1") == []
+
+
+def test_los_lentes_por_el_telefono_y_cuando_se_vieron():
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "registrado", "lentes_cerca": True,
+                                                   "lentes_voz": False})
+    (a,) = avisos_telefono.aparatos("u1")
+    assert a["lentes_registro"] == "registrado" and a["lentes_cerca"] and a["lentes_minutos"] == 0
+    visto = a["lentes_visto"]
+    # despues sin lentes cerca: se queda cuando se vieron
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "registrado", "lentes_cerca": False})
+    (a,) = avisos_telefono.aparatos("u1")
+    assert a["lentes_cerca"] is False and a["lentes_visto"] == visto
+    # un valor inventado no se guarda
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "hackeado"})
+    assert "lentes_registro" not in avisos_telefono.aparatos("u1")[0]

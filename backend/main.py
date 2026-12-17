@@ -1728,7 +1728,7 @@ def desvincularme(peticion: Request):
     aparato = getattr(peticion.state, "aparato", None)
     if not aparato:
         return JSONResponse(status_code=400, content={"error": "Esto es solo para un aparato vinculado."})
-    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, aparato["id"])}
+    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, aparato["id"], origen="aparato")}
 
 
 class PeticionDeVinculo(BaseModel):
@@ -1749,12 +1749,15 @@ def vincular_dispositivo(peticion: PeticionDeVinculo):
 
 @app.get("/api/dispositivos")
 def listar_dispositivos(peticion: Request):
-    return {"dispositivos": dispositivos.dispositivos_de(peticion.state.usuario.id)}
+    """Los aparatos vinculados (con su ultimo contacto) y los ultimos vinculos y desvinculos."""
+    uid = peticion.state.usuario.id
+    return {"dispositivos": dispositivos.dispositivos_de(uid), "historial": dispositivos.historial(uid)}
 
 
 @app.delete("/api/dispositivos/{id_dispositivo}")
 def borrar_dispositivo(id_dispositivo: str, peticion: Request):
-    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, id_dispositivo)}
+    return {"borrado": dispositivos.revocar(peticion.state.usuario.id, id_dispositivo, origen="app",
+                                            actor=peticion.state.usuario.id)}
 
 
 def _consumido_para_el_cliente(organizacion_id: str) -> dict:
@@ -1826,8 +1829,13 @@ def listar_cuentas(peticion: Request):
         telefonos = avisos_telefono.diagnosticos()
     except Exception:  # noqa: BLE001 - sin esto la lista igual sirve
         telefonos = {}
+    try:
+        historiales = dispositivos.historiales()
+    except Exception:  # noqa: BLE001 - sin esto la lista igual sirve
+        historiales = {}
     for cuenta in datos.get("cuentas", []):
         cuenta["telefono"] = telefonos.get(cuenta.get("id"))
+        cuenta["historial_aparatos"] = historiales.get(cuenta.get("id"), [])
     return datos
 
 

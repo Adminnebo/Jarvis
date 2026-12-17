@@ -509,7 +509,8 @@ def quitar_dispositivo(actor, id_usuario: str, id_dispositivo: str) -> bool:
     f = fila(id_usuario)
     nombre_aparato = next((d["nombre"] for d in dispositivos.dispositivos_de(id_usuario)
                            if d["id"] == id_dispositivo), None)
-    if nombre_aparato is None or not dispositivos.revocar(id_usuario, id_dispositivo):
+    if nombre_aparato is None or not dispositivos.revocar(id_usuario, id_dispositivo, origen="cuentas",
+                                                          actor=getattr(actor, "id", None)):
         return False
     auditar(actor, "quitar_dispositivo", id_usuario, f["nombre"] if f else id_usuario,
             f"Aparato quitado: {nombre_aparato}.")
@@ -603,9 +604,12 @@ def listado() -> dict:
         reglas = {f["organizacion_id"]: f["desde"] for f in con.execute("SELECT * FROM claves_organizacion")}
         aparatos: dict[str, list] = {}
         for d in con.execute("SELECT id, usuario_id, nombre, COALESCE(tipo, 'reloj') AS tipo, creado, "
-                             "ultimo_uso FROM dispositivos ORDER BY creado"):
+                             "ultimo_uso, version_code, version_nombre FROM dispositivos ORDER BY creado"):
+            # Con «minutos» y «conectado» (dispositivos._con_estado): el medidor de la pestaña Cuentas.
+            completo = dispositivos._con_estado(d)
             aparatos.setdefault(d["usuario_id"], []).append(
-                {k: d[k] for k in ("id", "nombre", "tipo", "creado", "ultimo_uso")})
+                {k: completo[k] for k in ("id", "nombre", "tipo", "creado", "ultimo_uso", "version_nombre",
+                                          "minutos", "conectado")})
 
     from . import supabase_sesion
     personas = []

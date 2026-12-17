@@ -30,7 +30,7 @@ import java.util.UUID;
  *
  * Solo esto: avisos encendidos, permiso de notificaciones (y de cada canal), batería sin
  * restricciones, conectado ahora, permiso de micrófono, versión de la app, versión de Android,
- * fabricante y modelo. «aparato» es un id al azar que crea la app (para distinguir dos
+ * fabricante y modelo, y cómo están los lentes (lentes/EstadoLentes). «aparato» es un id al azar que crea la app (para distinguir dos
  * teléfonos de la misma persona); nada de IMEI, número de serie ni otros identificadores.
  */
 final class EstadoTelefono {
@@ -67,6 +67,11 @@ final class EstadoTelefono {
         o.put("android", Build.VERSION.SDK_INT);
         o.put("fabricante", corto(Build.MANUFACTURER));
         o.put("modelo", corto(Build.MODEL));
+        try {
+            com.neboai.jarvis.lentes.EstadoLentes.agregar(c, o, AvisosServicio.prefs(c));
+        } catch (Throwable t) {
+            // sin lo de los lentes: el resto del reporte sirve igual
+        }
         return o;
     }
 

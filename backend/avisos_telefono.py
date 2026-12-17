@@ -37,7 +37,10 @@ ANOTAR_CADA = 300.0   # mientras la conexion sigue abierta, cada cuanto se anota
 SIN_CONTACTO = timedelta(hours=1)   # mas que esto sin saber del telefono: algo lo frena
 COMO = {"conectado", "en_linea", "consulta"}
 # Lo que el APK v15 dice de sus permisos (EstadoTelefono.java): solo estas claves.
-ESTADO_SI_NO = ("avisos", "notificaciones", "canal_jarvis", "canal_whatsapp", "bateria", "conectado", "microfono")
+ESTADO_SI_NO = ("avisos", "notificaciones", "canal_jarvis", "canal_whatsapp", "bateria", "conectado", "microfono",
+                "lentes_cerca", "lentes_voz")
+# Los lentes (por el telefono, lentes/EstadoLentes.kt): si la app esta registrada en Meta AI.
+LENTES_REGISTRO = {"registrado", "conectando", "desconectando", "sin_conectar", "no_disponible"}
 APARATO = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MAX_APARATOS = 5   # por persona: los mas viejos se borran
 
@@ -218,6 +221,8 @@ def limpiar_estado(datos: dict) -> dict:
         texto = _texto(datos.get(clave))
         if texto:
             estado[clave] = texto
+    if datos.get("lentes_registro") in LENTES_REGISTRO:
+        estado["lentes_registro"] = datos["lentes_registro"]
     return estado
 
 
@@ -230,6 +235,19 @@ def guardar_estado(usuario_id: str, aparato: str, datos: dict) -> dict:
     estado = limpiar_estado(datos)
     cuando = _ahora().isoformat(timespec="seconds")
     with basedatos.conexion() as con:
+        # Cuando se vieron los lentes conectados al telefono por ultima vez: si ahora no estan,
+        # se queda el momento de antes (para decir «lentes: sin contacto hace 2 h»).
+        anterior = con.execute("SELECT estado FROM telefono_aparatos WHERE usuario_id = ? AND aparato = ?",
+                               (usuario_id, aparato)).fetchone()
+        if estado.get("lentes_cerca"):
+            estado["lentes_visto"] = cuando
+        elif anterior:
+            try:
+                visto = json.loads(anterior["estado"]).get("lentes_visto")
+            except ValueError:
+                visto = None
+            if visto:
+                estado["lentes_visto"] = visto
         con.execute("INSERT INTO telefono_aparatos (usuario_id, aparato, estado, reportado) VALUES (?, ?, ?, ?) "
                     "ON CONFLICT (usuario_id, aparato) DO UPDATE SET estado = excluded.estado, "
                     "reportado = excluded.reportado", (usuario_id, aparato, json.dumps(estado), cuando))
@@ -253,7 +271,10 @@ def _aparato(fila) -> dict:
         estado = json.loads(fila["estado"])
     except ValueError:
         estado = {}
-    return {**estado, "reportado": fila["reportado"], "minutos": _minutos_desde(fila["reportado"])}
+    salida = {**estado, "reportado": fila["reportado"], "minutos": _minutos_desde(fila["reportado"])}
+    if estado.get("lentes_visto"):
+        salida["lentes_minutos"] = _minutos_desde(estado["lentes_visto"])
+    return salida
 
 
 def aparatos(usuario_id: str) -> list[dict]:

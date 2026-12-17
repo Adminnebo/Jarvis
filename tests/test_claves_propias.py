@@ -485,3 +485,19 @@ def test_cuentas_muestra_cuando_se_supo_del_telefono(panel, monkeypatch):
     assert telefono["aparatos"][0]["modelo"] == "SM-S942B" and telefono["aparatos"][0]["bateria"] is False
     assert cuentas_[f"sb-{ED}"]["telefono"] is None
     assert avisos_telefono.contacto(f"sb-{CARLOS}")["consulta"]
+
+
+def test_cuentas_muestra_el_medidor_y_el_historial_de_aparatos(panel, monkeypatch):
+    from backend import dispositivos
+
+    _entrar(PERSONAS[CARLOS]["email"], PERSONAS[CARLOS]["password"])
+    dispositivos.vincular(dispositivos.generar_codigo(f"sb-{CARLOS}")["codigo"], "Reloj de Carlos")
+    dispositivos.vincular(dispositivos.generar_codigo(f"sb-{CARLOS}")["codigo"], "Reloj viejo")
+    viejo = next(d for d in dispositivos.dispositivos_de(f"sb-{CARLOS}") if d["nombre"] == "Reloj viejo")
+    dispositivos.revocar(f"sb-{CARLOS}", viejo["id"], origen="aparato")
+    ed = _ed(monkeypatch)
+    cuenta = next(c for c in ed.get("/api/cuentas").json()["cuentas"] if c["id"] == f"sb-{CARLOS}")
+    (reloj,) = cuenta["dispositivos"]
+    assert reloj["conectado"] is True and reloj["minutos"] == 0
+    assert (cuenta["historial_aparatos"][0]["accion"], cuenta["historial_aparatos"][0]["origen"]) == (
+        "desvinculado", "aparato")

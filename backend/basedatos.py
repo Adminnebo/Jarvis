@@ -49,6 +49,23 @@ _ESQUEMA = """
         ultimo_uso TEXT
     );
 
+    -- Cuando se vinculo y desvinculo cada aparato (dispositivos.py, 2026-12-17): para saber que
+    -- paso si un reloj aparece desvinculado. origen: 'aparato' (desde el propio reloj o lentes),
+    -- 'app' (Integraciones, en el telefono o la web) o 'cuentas' (un superadmin).
+    CREATE TABLE IF NOT EXISTS dispositivos_historial (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        usuario_id TEXT NOT NULL,
+        dispositivo_id TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        accion TEXT NOT NULL,
+        origen TEXT NOT NULL,
+        actor TEXT,
+        cuando TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dispositivos_historial ON dispositivos_historial (usuario_id, cuando);
+
     CREATE TABLE IF NOT EXISTS codigos_vinculo (
         codigo TEXT PRIMARY KEY,
         usuario_id TEXT NOT NULL,

@@ -100,3 +100,55 @@ export function resumenDelAparato(a) {
   partes.push(`micrófono ${si(a.microfono)}`);
   return partes.join(" · ");
 }
+
+// ---------------------------------------------------------------- medidor de reloj y lentes
+
+/** «17 dic 9:05» en la hora de quien mira. */
+export function fechaCorta(iso) {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return iso || "";
+  return d.toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const DESDE = { aparato: "desde el propio aparato", app: "desde Integraciones", cuentas: "desde Cuentas (superadmin)" };
+
+/** «Reloj desvinculado desde el reloj · 17 dic 9:05» (dispositivos_historial). */
+export function textoDelHistorial(e) {
+  const tipo = e.tipo === "lentes" ? "Lentes" : "Reloj";
+  const desde = e.origen === "aparato" ? `desde ${e.tipo === "lentes" ? "los lentes" : "el reloj"}` : DESDE[e.origen] || "";
+  return `${tipo} «${e.nombre}» ${e.accion}${e.accion === "desvinculado" ? ` ${desde}` : ""} · ${fechaCorta(e.cuando)}`;
+}
+
+/** 🟢 conectado (contacto hace menos de 10 min) · 🟡 sin contacto hace X. El reloj solo habla
+    con Jarvis cuando se usa: 🟡 no siempre es un problema, 🔴 (desvinculado) sí. */
+export function medidorDelAparato(d) {
+  const tipo = d.tipo === "lentes" ? "Lentes" : "Reloj";
+  const version = d.version_nombre ? ` · Jarvis ${d.version_nombre}` : "";
+  const contacto = d.conectado ? "🟢 conectado" : d.minutos == null ? "🟡 todavía sin contacto" : `🟡 sin contacto ${haceCuanto(d.minutos)}`;
+  return `${tipo} «${d.nombre}» · vinculado ✅ · ${contacto}${version}`;
+}
+
+/** 🔴 para los que ya no están: el último desvinculo de cada aparato que no sigue en la lista. */
+export function desvinculados(historial, vinculados) {
+  const siguen = new Set((vinculados || []).map((d) => d.id));
+  const vistos = new Set();
+  const salida = [];
+  for (const e of historial || []) {
+    if (vistos.has(e.dispositivo_id)) continue;
+    vistos.add(e.dispositivo_id);
+    if (e.accion === "desvinculado" && !siguen.has(e.dispositivo_id)) salida.push(`🔴 ${textoDelHistorial(e)}`);
+  }
+  return salida;
+}
+
+/** Los lentes vistos desde el teléfono (reporte de la app v15). "" si ese teléfono no dijo nada. */
+export function medidorDeLentes(a) {
+  if (!a || !("lentes_registro" in a || "lentes_cerca" in a)) return "";
+  if (a.lentes_registro !== "registrado") {
+    return a.lentes_registro ? "Lentes: 🔴 sin conectar a Jarvis (Integraciones › Lentes › Conectar)" : "";
+  }
+  if (a.lentes_voz) return "Lentes: vinculados ✅ · 🟢 hablando con Jarvis ahora";
+  if (a.lentes_cerca) return `Lentes: vinculados ✅ · 🟢 conectados al teléfono (${haceCuanto(a.minutos)})`;
+  const visto = a.lentes_minutos != null ? `vistos por última vez ${haceCuanto(a.lentes_minutos)}` : "no conectados al teléfono";
+  return `Lentes: vinculados ✅ · 🟡 ${visto}`;
+}

@@ -20,6 +20,9 @@ from datetime import datetime, timedelta, timezone
 from . import acceso, basedatos, cuentas, supabase_sesion
 
 VIGENCIA_CODIGO = timedelta(minutes=10)
+ANOTAR_USO_CADA = timedelta(seconds=60)   # ultimo_uso: no se escribe en cada pedido
+CONECTADO = timedelta(minutes=10)         # menos que esto desde el ultimo contacto: «conectado»
+ORIGENES = {"aparato", "app", "cuentas"}
 
 # Lo que se puede vincular, con el nombre que lleva si no se le pone otro.
 TIPOS = {"reloj": "Reloj", "lentes": "Lentes"}
@@ -78,18 +81,15 @@ def vincular(codigo: str, nombre: str = "") -> tuple[str, str] | None:
         usuario_id = fila["usuario_id"]
         tipo = fila["tipo"] if fila["tipo"] in TIPOS else "reloj"
         token = secrets.token_urlsafe(32)
+        id_dispositivo = secrets.token_hex(8)
+        nombre_final = (nombre or "").strip()[:60] or TIPOS[tipo]
+        ahora = _ahora().isoformat()
         con.execute(
-            "INSERT INTO dispositivos (id, usuario_id, nombre, token_hash, creado, tipo) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                secrets.token_hex(8),
-                usuario_id,
-                (nombre or "").strip()[:60] or TIPOS[tipo],
-                _hash_token(token),
-                _ahora().isoformat(),
-                tipo,
-            ),
+            "INSERT INTO dispositivos (id, usuario_id, nombre, token_hash, creado, tipo, ultimo_uso) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (id_dispositivo, usuario_id, nombre_final, _hash_token(token), ahora, tipo, ahora),
         )
+        _anotar(con, usuario_id, id_dispositivo, nombre_final, tipo, "vinculado", "aparato", None)
 
     return usuario_id, token
 
@@ -103,15 +103,15 @@ def aparato_de_token(token: str) -> tuple[acceso.Usuario, dict] | None:
     hash_token = _hash_token(token)
     with basedatos.conexion() as con:
         fila = con.execute(
-            "SELECT id, usuario_id, nombre, tipo, version_code, version_nombre FROM dispositivos "
+            "SELECT id, usuario_id, nombre, tipo, version_code, version_nombre, ultimo_uso FROM dispositivos "
             "WHERE token_hash = ?", (hash_token,)
         ).fetchone()
         if fila is None:
             return None
-        con.execute(
-            "UPDATE dispositivos SET ultimo_uso = ? WHERE token_hash = ?",
-            (_ahora().isoformat(), hash_token),
-        )
+        # El ultimo contacto (Integraciones y Cuentas lo muestran): como mucho una escritura por minuto.
+        ahora = _ahora()
+        if not fila["ultimo_uso"] or fila["ultimo_uso"] < (ahora - ANOTAR_USO_CADA).isoformat():
+            con.execute("UPDATE dispositivos SET ultimo_uso = ? WHERE token_hash = ?", (ahora.isoformat(), hash_token))
 
     usuario = _usuario_para(fila["usuario_id"])
     if usuario is None:
@@ -151,6 +151,23 @@ def usuario_para(usuario_id: str) -> acceso.Usuario | None:
     return _usuario_para(usuario_id)
 
 
+def _minutos_desde(momento: str | None) -> int | None:
+    if not momento:
+        return None
+    try:
+        return max(0, int((_ahora() - datetime.fromisoformat(momento)).total_seconds() // 60))
+    except ValueError:
+        return None
+
+
+def _con_estado(fila) -> dict:
+    """La fila con «minutos» desde el ultimo contacto y «conectado» (menos de 10 min)."""
+    d = dict(fila)
+    d["minutos"] = _minutos_desde(d.get("ultimo_uso"))
+    d["conectado"] = d["minutos"] is not None and d["minutos"] * 60 < CONECTADO.total_seconds()
+    return d
+
+
 def dispositivos_de(usuario_id: str) -> list[dict]:
     with basedatos.conexion() as con:
         filas = con.execute(
@@ -159,13 +176,51 @@ def dispositivos_de(usuario_id: str) -> list[dict]:
             "WHERE usuario_id = ? ORDER BY creado",
             (usuario_id,),
         ).fetchall()
-    return [dict(fila) for fila in filas]
+    return [_con_estado(fila) for fila in filas]
 
 
-def revocar(usuario_id: str, id_dispositivo: str) -> bool:
+def _anotar(con, usuario_id: str, id_dispositivo: str, nombre: str, tipo: str, accion: str, origen: str,
+            actor: str | None) -> None:
+    con.execute(
+        "INSERT INTO dispositivos_historial (usuario_id, dispositivo_id, nombre, tipo, accion, origen, actor, cuando) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (usuario_id, id_dispositivo, nombre, tipo, accion, origen, actor, _ahora().isoformat()))
+
+
+def revocar(usuario_id: str, id_dispositivo: str, origen: str = "app", actor: str | None = None) -> bool:
+    """Lo borra y anota quien: origen «aparato» (el propio reloj), «app» (Integraciones) o
+    «cuentas» (un superadmin, actor = su id)."""
+    origen = origen if origen in ORIGENES else "app"
     with basedatos.conexion() as con:
+        fila = con.execute("SELECT nombre, COALESCE(tipo, 'reloj') AS tipo FROM dispositivos WHERE id = ? AND usuario_id = ?",
+                           (id_dispositivo, usuario_id)).fetchone()
         cursor = con.execute(
             "DELETE FROM dispositivos WHERE id = ? AND usuario_id = ?",
             (id_dispositivo, usuario_id),
         )
+        if cursor.rowcount > 0 and fila is not None:
+            _anotar(con, usuario_id, id_dispositivo, fila["nombre"], fila["tipo"], "desvinculado", origen, actor)
     return cursor.rowcount > 0
+
+
+def historial(usuario_id: str, limite: int = 10) -> list[dict]:
+    """Los ultimos vinculos y desvinculos de esta persona, el mas nuevo primero."""
+    with basedatos.conexion() as con:
+        filas = con.execute(
+            "SELECT dispositivo_id, nombre, tipo, accion, origen, actor, cuando FROM dispositivos_historial "
+            "WHERE usuario_id = ? ORDER BY cuando DESC, id DESC LIMIT ?", (usuario_id, limite)).fetchall()
+    return [dict(f) for f in filas]
+
+
+def historiales(limite: int = 5) -> dict[str, list[dict]]:
+    """Los de todos (pestana Cuentas): los ultimos `limite` de cada persona."""
+    with basedatos.conexion() as con:
+        filas = con.execute(
+            "SELECT usuario_id, dispositivo_id, nombre, tipo, accion, origen, actor, cuando FROM dispositivos_historial "
+            "ORDER BY cuando DESC, id DESC").fetchall()
+    salida: dict[str, list[dict]] = {}
+    for f in filas:
+        lista = salida.setdefault(f["usuario_id"], [])
+        if len(lista) < limite:
+            lista.append({k: f[k] for k in f.keys() if k != "usuario_id"})
+    return salida

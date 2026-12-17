@@ -6,7 +6,7 @@
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import {
   abrirAjustes, abrirAjustesDeLaMarca, activar, avisosNativos, contactoDelTelefono, desactivar, estado as estadoDeAvisos,
-  haceCuanto, pedirBateria, probarAviso, resumenDelAparato,
+  desvinculados, haceCuanto, medidorDeLentes, medidorDelAparato, pedirBateria, probarAviso, resumenDelAparato,
 } from "./notificaciones.js";
 import { bloqueDeLentes } from "./lentes.js";
 import { bloque as bloqueDeNotificacionesWeb } from "/push.js";
@@ -299,12 +299,15 @@ async function tarjetaAparatos() {
       + "tu WhatsApp, tu calendario y tu memoria. Lo que gasten se anota a tu nombre.",
   });
   let aparatos = [];
+  let historial = [];     // vínculos y desvínculos (quién y cuándo): para el 🔴 de los que ya no están
   let publicada = null;   // la última versión de la app del reloj que publica Jarvis
+  let telefono = null;    // lo que dijo el teléfono (app v15+), con los lentes
   await Promise.all([
-    fetch("/api/dispositivos").then((r) => r.json()).then((d) => { aparatos = d.dispositivos || []; })
+    fetch("/api/dispositivos").then((r) => r.json()).then((d) => { aparatos = d.dispositivos || []; historial = d.historial || []; })
       .catch(() => { /* sin red: la tarjeta sale igual, sin la lista */ }),
     fetch("/api/reloj/version").then((r) => (r.ok ? r.json() : null)).then((v) => { publicada = v; })
       .catch(() => {}),
+    contactoDelTelefono().then((c) => { telefono = c; }).catch(() => {}),
   ]);
   // Relojes con una versión más vieja que la publicada (los de antes de la 2.3 no dicen cuál).
   const viejos = publicada
@@ -318,18 +321,32 @@ async function tarjetaAparatos() {
     : "Reloj: ninguno vinculado.";
   tarjeta.appendChild(estado);
 
+  // 🔴 los que se desvincularon (y desde dónde), y los lentes vistos desde el teléfono.
+  const extra = [...desvinculados(historial, aparatos), medidorDeLentes(telefono?.aparatos?.[0])].filter(Boolean);
+  if (extra.length) {
+    const nota = document.createElement("p");
+    nota.className = "fuente-estado";
+    extra.forEach((linea, i) => { if (i) nota.append(document.createElement("br")); nota.append(linea); });
+    tarjeta.appendChild(nota);
+  }
+  if (aparatos.some((a) => a.tipo === "reloj" && !a.conectado)) {
+    const ayuda = document.createElement("p");
+    ayuda.className = "fuente-destino";
+    ayuda.textContent = "El reloj solo habla con Jarvis cuando lo usas: «sin contacto» no siempre es un problema. Si no responde, ábrelo y toca para reconectar; no hace falta desvincularlo.";
+    tarjeta.appendChild(ayuda);
+  }
+
   for (const a of aparatos) {
     const fila = document.createElement("div");
     fila.className = "fuente-acciones aparato";
     const texto = document.createElement("span");
     texto.className = "fuente-destino";
-    const uso = a.ultimo_uso ? `último uso ${new Date(a.ultimo_uso).toLocaleString("es")}` : "todavía sin usar";
-    let version = "";
-    if (a.tipo === "reloj") {
-      version = a.version_nombre ? ` · Jarvis ${a.version_nombre}` : " · versión anterior a la 2.3";
-      if (viejos.includes(a)) version += ` (hay la ${publicada.versionName})`;
-    }
-    texto.textContent = `${a.nombre} (${APARATOS[a.tipo] || a.tipo}) · ${uso}${version}`;
+    // Medidor: vinculado ✅ · 🟢 conectado (contacto hace < 10 min) o 🟡 sin contacto hace X.
+    let texto_ = medidorDelAparato(a);
+    if (a.tipo === "reloj" && !a.version_nombre) texto_ += " · versión anterior a la 2.3";
+    if (viejos.includes(a)) texto_ += ` (hay la ${publicada.versionName})`;
+    if (a.ultimo_uso) texto_ += ` · último contacto ${new Date(a.ultimo_uso).toLocaleString("es")}`;
+    texto.textContent = texto_;
     const quitar = document.createElement("button");
     quitar.className = "boton-mini peligro";
     quitar.textContent = "Desvincular";
