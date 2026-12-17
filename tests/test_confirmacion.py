@@ -69,10 +69,11 @@ def test_el_prompt_no_prohibe_hacerlo_sin_un_si_aparte():
     assert "SOLO despues de un si claro" not in _prompt()
 
 
-def test_perfecto_y_esta_bien_asi_cuentan_como_si():
-    """2026-12-17: Ed dijo «dale, perfecto, esta bien asi» y Jarvis seguia repitiendo."""
-    assert "«perfecto», «esta bien asi»" in confirmacion.SI
-    assert '"perfecto", "esta bien asi"' in _prompt()
+def test_perfecto_cuenta_como_si_solo_al_cotizar():
+    """2026-12-17: Ed dijo «dale, perfecto, esta bien asi» y Jarvis seguia repitiendo. Ed: que
+    «perfecto» apruebe la cotizacion, pero no un WhatsApp, un correo o un ticket."""
+    assert "perfecto" not in confirmacion.SI
+    assert '"si", "dale", "mandalo"' in _prompt()
 
 
 @pytest.mark.parametrize("modo", ["encendido", "apagado"])

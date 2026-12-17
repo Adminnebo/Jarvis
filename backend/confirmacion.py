@@ -22,7 +22,7 @@ hacerlo, asi que un «si» repetido no manda ni crea dos veces.
 import time
 
 # Lo que cuenta como «si» al confirmar. Va en el prompt y en las herramientas.
-SI = "«si», «dale», «perfecto», «esta bien asi», «mandalo», «envialo», «creala», «hazlo», «ok»"
+SI = "«si», «dale», «mandalo», «envialo», «creala», «hazlo», «ok»"
 
 
 def al_preparar(confirmar: str, preguntar_siempre: str = "") -> str:
