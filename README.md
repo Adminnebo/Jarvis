@@ -597,10 +597,11 @@ recibe cuando se piden por voz.
 
 ## Cotizaciones
 
-Jarvis arma cotizaciones con el mismo PDF que las de Camila, pero **aparte de
-JH**: numeración propia (`JV-00001`), sin tocar la Base JH, la numeración de
-Camila ni el panel. Se pueden conectar con JH más adelante: la tabla guarda
-cliente, líneas y totales completos.
+Jarvis arma cotizaciones con el mismo PDF que las de Camila. Con el
+interruptor `JARVIS_COTIZ_JH` apagado (por defecto) van **aparte de JH**:
+numeración propia (`JV-00001`), sin tocar la Base JH, la numeración de Camila ni
+el panel. Encendido, cada una se guarda **también en la Base JH** con una serie
+propia (ver [Guardadas en la Base JH](#guardadas-en-la-base-jh)).
 
 Siempre en dos pasos:
 
@@ -667,7 +668,8 @@ abre por `/api/cotizaciones/JV-00001.pdf`, que exige sesión y firma un enlace d
 5 minutos; a la app de los lentes le llega uno de 24 horas.
 
 Si falla el PDF, la fila queda con `estado = 'fallida'` y el borrador sigue
-disponible para reintentar (con otro número).
+disponible para reintentar (con otro número). Con el interruptor encendido es
+distinto: ver [Guardadas en la Base JH](#guardadas-en-la-base-jh).
 
 | Variable | |
 |---|---|
@@ -696,6 +698,59 @@ alter table public.jarvis_cotizaciones enable row level security;
 insert into storage.buckets (id, name, public)
 values ('jarvis_cotizaciones', 'jarvis_cotizaciones', false);
 ```
+
+### Guardadas en la Base JH
+
+Con `JARVIS_COTIZ_JH=encendido`, cada cotización que se emite se guarda también
+en las tablas de Camila (`iCotizacionesWebIA` y `dCotizacionesWebIA`), con
+[backend/cotizaciones_jh.py](backend/cotizaciones_jh.py), lo único de Jarvis que
+escribe en la Base JH:
+
+- **Se separan de las de Camila** por `Fuente = 'Jarvis'` en la cabecera (en las
+  de Camila está vacía) y por el número: una serie propia desde **1000001**. El
+  número va limpio en la base, en el PDF y en lo que dice Jarvis. En
+  `jarvis_cotizaciones` queda en `nfactura_jh`.
+- **El número lo da la Base JH**, en la misma transacción que guarda cabecera y
+  líneas (`sp_getapplock` + `XACT_ABORT`): o se guarda todo o nada, y no se
+  repite. Si la numeración de Camila llegara a 900.000, Jarvis se niega y lo dice.
+- **Igual que las de Camila**: vendedor 93, usuario 439, empresa 16, nivel 0,
+  `tdocumento 'f'`, costo 0 en las líneas (el de verdad queda en Jarvis). De
+  contado: `CONTADO` y el nombre en Contacto. En `comentarios`, «Jarvis · persona
+  · variante».
+- **Lo de Camila no cambia** dentro de Jarvis: «la última», las del cliente, los
+  precios dados y los márgenes leen solo las de Camila (`Fuente <> 'Jarvis'`).
+  Las de la serie de Jarvis se buscan y se mandan desde `jarvis_cotizaciones`,
+  con su PDF guardado.
+- **PDF**: en el bucket privado como `jh-<número>.pdf` y una copia en el bucket
+  público `Lucas` como `cotizacion_<número>.pdf`, donde el panel de JH lo busca.
+- **Si la Base JH falla**, no se emite y la variante vuelve a la mesa. Si lo que
+  falla es el PDF después de guardar, la variante **no** vuelve (quedaría
+  repetida en JH): la fila queda `sin_pdf` y el PDF se rehace al pedirla.
+- No crea oportunidades en el panel (no entra al seguimiento automático). Las
+  `JV-` viejas se quedan solo en Jarvis y se siguen buscando igual.
+
+Usa la credencial de la fuente del catálogo (`JARVIS_FUENTE_CATALOGO`) con una
+conexión propia y un solo lote SQL fijo con parámetros. El filtro de solo lectura
+de las consultas no cambia.
+
+| Variable | |
+|---|---|
+| `JARVIS_COTIZ_JH` | `apagado` (por defecto: todo como antes), `prueba` (corre el lote con `SET NOEXEC ON`: SQL Server lo compila sin escribir nada, y la cotización sale con `JV-`) o `encendido` |
+| `JARVIS_COTIZ_JH_USUARIOS` | Opcional. Ids o nombres de Jarvis, separados por coma, a los que se les aplica el interruptor; los demás, apagado |
+| `JARVIS_COTIZ_JH_BASE` | Opcional, por defecto `1000000`: la serie empieza en el siguiente. Nunca por debajo de 900000 |
+
+Antes de encender, en Supabase:
+
+```sql
+alter table public.jarvis_cotizaciones
+  add column nfactura_jh bigint unique,
+  add column sec_jh bigint,
+  add column estado_jh text;   -- guardada | fallida
+```
+
+Y en el panel de JH, el vigilante de huecos (`cotizaciones/quoteGaps.js`) tiene
+que filtrar `ISNULL(Fuente,'') <> 'Jarvis'` **antes** de la primera: si no, ve
+casi un millón de huecos entre la última de Camila y la 1000001.
 
 ## Enviar por WhatsApp
 

@@ -528,7 +528,8 @@ def preparar_cotizacion(productos: str, cliente: str = "", contado: str = "no",
 
 @herramienta(
     "Emite cotizaciones sin emitir de la mesa (de preparar_cotizacion, crear_variantes "
-    "o ajustar_precios): le da numero (JV-...) a cada una, genera el PDF y lo manda al "
+    "o ajustar_precios): le da numero a cada una (JV-..., o de la serie de Jarvis en la "
+    "base de JH, desde 1000001, donde tambien queda guardada), genera el PDF y lo manda al "
     "chat. Usala en cuanto el usuario diga que si al resumen (una sola pregunta), o de una "
     "si ya pidio emitirla; no vuelvas a preparar ni repitas el resumen.",
     disponible=_cotizaciones_disponibles,
@@ -552,26 +553,30 @@ def emitir_cotizacion(cuales: str = "", usuario: str = ""):
     texto = f"Emitida(s) y enviada(s) al chat: {emitidas}." if adjuntos else ""
     if errores:
         texto += " No se pudieron emitir: " + "; ".join(errores) + ". Dilo."
+    avisos = [a["aviso"] for a in adjuntos if a.get("aviso")]
+    if avisos:
+        texto += " " + " ".join(avisos) + " Dilo en una frase."
     texto += (" Confirmalo en una frase; no leas el numero completo ni enlaces salvo que "
               "lo pidan.")
-    # El nombre de la variante es para el texto: el adjunto va tal cual a la web
-    # y a los puentes.
-    return ConAdjuntos(texto.strip(), [{k: v for k, v in a.items() if k != "variante"}
+    # El nombre de la variante y los avisos son para el texto: el adjunto va tal
+    # cual a la web y a los puentes.
+    return ConAdjuntos(texto.strip(), [{k: v for k, v in a.items() if k not in ("variante", "aviso")}
                                        for a in adjuntos])
 
 
 @herramienta(
     "Busca una cotizacion YA EMITIDA para mostrarla y recordarla, tanto las reales "
-    "de JH (numero tipo 3807) como las de Jarvis (numero JV-). Dale lo que diga el "
+    "de JH (numero tipo 3807) como las de Jarvis (JV-00012, o 1000001 en adelante las que "
+    "Jarvis guarda en la base de JH). Dale lo que diga el "
     "usuario (numero de cotizacion, codigo de cliente, RNC/cedula, nombre o telefono) "
     "y trae la ultima de ese cliente. Si no dicen cliente ni numero ('la ultima en "
     "general', 'la ultima que hicieron'), pasa la consulta tal cual y trae la ultima "
-    "REAL de JH (las JV de Jarvis no se cuelan ahi). Usala cuando pidan 'jalame/dame/busca "
+    "REAL de JH, de Camila (las de Jarvis no se cuelan ahi). Usala cuando pidan 'jalame/dame/busca "
     "la cotizacion'. Devuelve sus productos con precio, costo y margen, y la deja como "
     "ORIGINAL en la mesa para sacarle variantes, ajustarla o analizarla. Buscar otra "
     "reemplaza la mesa.",
     disponible=_cotizaciones_disponibles,
-    consulta="Lo que dijo el usuario: numero (3807 o JV-00012), codigo/RNC/nombre/telefono del cliente, o 'la ultima en general'",
+    consulta="Lo que dijo el usuario: numero (3807, 1000001 o JV-00012), codigo/RNC/nombre/telefono del cliente, o 'la ultima en general'",
 )
 def buscar_cotizacion(consulta: str, usuario: str = "") -> str:
     from . import cotizaciones
@@ -730,7 +735,7 @@ def _whatsapp_disponible() -> bool:
 @herramienta(
     "Prepara el envio por WhatsApp (no lo manda) de la imagen o ficha tecnica "
     "de productos y/o de una cotizacion a un numero. La cotizacion puede ser de "
-    "Jarvis (JV-) o una real de JH (numero tipo 3813), que se arma en PDF tal "
+    "Jarvis (JV-00002 o 1000001) o una real de JH (numero tipo 3813), que se arma en PDF tal "
     "cual. Devuelve el resumen para confirmarlo una sola vez. Usala solo cuando pidan mandar "
     "algo a un numero de WhatsApp. Los productos van por su Codigo del catalogo.",
     disponible=_whatsapp_disponible,
@@ -739,7 +744,7 @@ def _whatsapp_disponible() -> bool:
     codigos="Opcional: codigos de productos separados por coma",
     tipo="Para productos: 'imagen', 'ficha' o 'ambas'. Solo lo que pidieron",
     nombres="Opcional: descripcion de cada producto, en el mismo orden y separadas por '|'",
-    cotizacion="Opcional: numero de cotizacion a mandar: JV- de Jarvis (JV-00002) o de JH (3813)",
+    cotizacion="Opcional: numero de cotizacion a mandar: de Jarvis (JV-00002 o 1000001) o de JH (3813)",
 )
 def preparar_envio_whatsapp(numero: str, codigos: str = "", tipo: str = "ambas",
                             nombres: str = "", cotizacion: str = "", usuario: str = "") -> str:

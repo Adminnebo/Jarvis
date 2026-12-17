@@ -1431,10 +1431,12 @@ def pdf_de_cotizacion(numero: str):
     Aqui, con la sesion de Jarvis ya comprobada, se firma un enlace de pocos
     minutos: el del historial nunca caduca y nunca queda publico.
     """
-    if not cotizaciones.configurado() or not cotizaciones.NUMERO.match(numero):
+    # JV-00007 (las de antes) o 1000001 (las que Jarvis guarda en la Base JH).
+    ruta = cotizaciones.ruta_pdf(numero) if cotizaciones.configurado() else None
+    if not ruta:
         return JSONResponse(status_code=404, content={"error": "No existe."})
     try:
-        return RedirectResponse(cotizaciones.firmar(f"{numero}.pdf", cotizaciones.FIRMA_WEB), status_code=302)
+        return RedirectResponse(cotizaciones.firmar(ruta, cotizaciones.FIRMA_WEB), status_code=302)
     except Exception:  # noqa: BLE001
         return JSONResponse(status_code=404, content={"error": "No existe."})
 

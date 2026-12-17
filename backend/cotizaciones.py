@@ -1,10 +1,14 @@
 """Cotizaciones de Jarvis, en paralelo a las de JH.
 
-Van aparte a proposito: numeracion propia (JV-00001), guardadas en la tabla
-jarvis_cotizaciones de Supabase y con el PDF en un bucket privado. No tocan la
-Base JH ni la numeracion de Camila, asi que no pueden pisar una cotizacion real
-ni disparar la alerta de salto de secuencia. La tabla guarda cliente, lineas y
-totales completos para poder conectarlas con JH mas adelante.
+Se guardan en la tabla jarvis_cotizaciones de Supabase (cliente, lineas con su
+costo y totales) y el PDF va a un bucket privado. Segun el interruptor
+JARVIS_COTIZ_JH (ver cotizaciones_jh.py):
+- apagado: numeracion propia JV-00001, sin tocar la Base JH. Asi eran todas
+  hasta ahora, y la serie JV vieja sigue valiendo para buscarlas y mandarlas.
+- encendido: cada una se guarda tambien en las tablas de Camila en la Base JH,
+  con `Fuente = 'Jarvis'` y una serie propia desde 1000001. Ese numero, limpio,
+  es el que lleva el PDF; en jarvis_cotizaciones queda en `nfactura_jh`. Hay una
+  copia del PDF en el bucket publico Lucas para el panel de JH.
 
 Dos pasos, siempre:
   1. preparar() / crear_variantes(): busca cliente y productos en el catalogo y
@@ -27,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from . import consumo, continuidad, cotizacion_html, margenes, mesa
+from . import consumo, continuidad, cotizacion_html, cotizaciones_jh, margenes, mesa
 
 PREFIJO = "JV-"
 NIVELES = tuple(f"P{i}" for i in range(1, 8))
@@ -102,6 +106,26 @@ def configurado() -> bool:
 
 def formato(numero: int) -> str:
     return f"{PREFIJO}{int(numero):05d}"
+
+
+def numero_visible(fila: dict) -> str:
+    """El numero de una fila de jarvis_cotizaciones tal como se dice y se
+    imprime: el de JH si se guardo alla (1000001), si no el JV."""
+    if fila.get("nfactura_jh"):
+        return str(int(fila["nfactura_jh"]))
+    return formato(int(fila["numero"]))
+
+
+def ruta_pdf(numero: str) -> str | None:
+    """Donde esta, en el bucket privado, el PDF de una cotizacion de Jarvis:
+    "JV-00007" -> "JV-00007.pdf"; "1000001" -> "jh-1000001.pdf". None si el
+    numero no es de Jarvis."""
+    texto = (numero or "").strip()
+    if NUMERO.match(texto):
+        return f"{texto}.pdf"
+    if re.fullmatch(r"\d{1,18}", texto) and cotizaciones_jh.es_de_jarvis(int(texto)):
+        return f"jh-{int(texto)}.pdf"
+    return None
 
 
 def nombre_de_archivo(cliente: str, texto_numero: str) -> str:
@@ -668,6 +692,16 @@ def _subir(ruta: str, contenido: bytes) -> None:
     respuesta.raise_for_status()
 
 
+def _subir_al_panel(ruta: str, contenido: bytes) -> None:
+    """Copia al bucket publico donde el panel de JH busca los PDF (como Camila)."""
+    respuesta = httpx.post(
+        f"{_supabase()}/storage/v1/object/{cotizaciones_jh.BUCKET_PANEL}/{quote(ruta)}",
+        headers={**_cabeceras(), "Content-Type": "application/pdf", "x-upsert": "true"},
+        content=contenido, timeout=60,
+    )
+    respuesta.raise_for_status()
+
+
 def firmar(ruta: str, segundos: int) -> str:
     respuesta = httpx.post(
         f"{_supabase()}/storage/v1/object/sign/{bucket()}/{quote(ruta)}",
@@ -746,6 +780,12 @@ def emitir(id_usuario: str, nombre_usuario: str, cual: str = "") -> dict:
         _devolver_a_la_mesa(id_usuario, variante)
         raise ErrorCotizacion(f"No se pudo registrar la cotizacion: {error}") from None
 
+    modo_jh = cotizaciones_jh.modo_para(id_usuario, nombre_usuario)
+    if modo_jh == cotizaciones_jh.ENCENDIDO:
+        return _emitir_en_jh(id_usuario, nombre_usuario, variante, borrador, numero)
+    if modo_jh == cotizaciones_jh.PRUEBA:
+        _probar_en_jh(borrador, nombre_usuario, variante["nombre"])
+
     texto_numero = formato(numero)
     try:
         fecha = fecha_de_documento(datetime.now(ZONA))
@@ -770,7 +810,12 @@ def emitir(id_usuario: str, nombre_usuario: str, cual: str = "") -> dict:
         _devolver_a_la_mesa(id_usuario, variante)
         raise ErrorCotizacion(f"No se pudo generar el PDF de la cotizacion: {error}") from None
 
-    return {
+    return _adjunto(texto_numero, ruta, url, borrador, variante["nombre"])
+
+
+def _adjunto(texto_numero: str, ruta: str, url: str, borrador: Borrador, variante: str,
+             aviso: str = "") -> dict:
+    adjunto = {
         "tipo": "cotizacion",
         "numero": texto_numero,
         "titulo": f"Cotización {texto_numero} · {borrador.cliente['nombre']}",
@@ -778,8 +823,111 @@ def emitir(id_usuario: str, nombre_usuario: str, cual: str = "") -> dict:
         "url": url,
         "enlace": f"/api/cotizaciones/{texto_numero}.pdf",
         "total": borrador.totales["total"],
-        "variante": variante["nombre"],
+        "variante": variante,
     }
+    if aviso:
+        adjunto["aviso"] = aviso
+    return adjunto
+
+
+# --- Guardado en la Base JH (interruptor JARVIS_COTIZ_JH, ver cotizaciones_jh.py) ---
+
+def _mayor_nfactura_jh() -> int:
+    """El mayor numero de JH que Jarvis ya entrego, segun jarvis_cotizaciones
+    (0 si ninguno). Si alguien borra la ultima en JH, no se vuelve a usar."""
+    filas = _filas_emitidas({
+        "select": "nfactura_jh", "nfactura_jh": "not.is.null",
+        "order": "nfactura_jh.desc", "limit": "1",
+    })
+    return int(filas[0]["nfactura_jh"]) if filas and filas[0].get("nfactura_jh") else 0
+
+
+def _probar_en_jh(borrador: Borrador, persona: str, variante: str) -> None:
+    """Modo prueba: el lote se compila en JH (SET NOEXEC ON) sin escribir nada.
+    Pase lo que pase, la cotizacion sigue como antes (JV-)."""
+    try:
+        cotizaciones_jh.guardar(borrador.cliente, borrador.lineas, borrador.totales, persona,
+                                variante, minimo=0, prueba=True)
+        print(f"  [cotizaciones_jh] prueba: el lote compila ({len(borrador.lineas)} lineas)",
+              flush=True)
+    except Exception as error:  # noqa: BLE001
+        print(f"  [cotizaciones_jh] prueba: el lote NO compila: {error}", flush=True)
+
+
+def _pdf_de_jarvis(texto_numero: str, fecha: str, cliente: dict, lineas: list[dict],
+                   totales: dict) -> tuple[str, str]:
+    """Arma el PDF de una de la serie de JH, lo sube al bucket privado y copia
+    al publico del panel de JH. Devuelve (ruta privada, aviso). La copia del
+    panel no frena nada: si falla, se avisa y se reintenta al mandarla."""
+    html = cotizacion_html.generar(
+        texto_numero, fecha, cliente, lineas, totales,
+        USUARIO_DOCUMENTO, _imagenes([l["codigo"] for l in lineas]),
+    )
+    contenido = _pdf(html, nombre_de_archivo(cliente.get("nombre") or "", texto_numero))
+    ruta = f"jh-{texto_numero}.pdf"
+    _subir(ruta, contenido)
+    try:
+        _subir_al_panel(cotizaciones_jh.ruta_panel(int(texto_numero)), contenido)
+    except Exception as error:  # noqa: BLE001
+        print(f"  [cotizaciones_jh] sin copia del PDF {texto_numero} para el panel: {error}",
+              flush=True)
+        return ruta, (f"El PDF de la {texto_numero} no se pudo copiar al panel de JH; se "
+                      "vuelve a intentar al mandarla por su numero.")
+    return ruta, ""
+
+
+def _emitir_en_jh(id_usuario: str, nombre_usuario: str, variante: dict, borrador: Borrador,
+                  numero: int) -> dict:
+    """La emision con el interruptor encendido: primero la Base JH, despues el PDF.
+
+    Si JH falla, no se emite y la variante vuelve a la mesa. Si lo que falla
+    viene despues de guardar en JH, la variante NO vuelve: emitirla otra vez la
+    dejaria repetida en JH. Queda `sin_pdf` y el PDF se rehace al pedirla.
+    """
+    try:
+        with cotizaciones_jh.candado:
+            guardada = cotizaciones_jh.guardar(
+                borrador.cliente, borrador.lineas, borrador.totales, nombre_usuario,
+                variante["nombre"], minimo=_mayor_nfactura_jh() + 1,
+            )
+    except Exception as error:  # noqa: BLE001
+        try:
+            _actualizar(numero, {"estado": "fallida", "estado_jh": "fallida"})
+        except Exception:  # noqa: BLE001
+            pass
+        _devolver_a_la_mesa(id_usuario, variante)
+        motivo = str(error) if isinstance(error, cotizaciones_jh.ErrorJH) else (
+            f"no se pudo preparar el numero ({type(error).__name__})")
+        raise ErrorCotizacion(
+            f"No se pudo guardar en la base de JH, asi que no se emitio: {motivo}. "
+            "La cotizacion sigue en la mesa."
+        ) from None
+
+    nfactura = guardada["nfactura"]
+    texto_numero = str(nfactura)
+    datos_jh = {"nfactura_jh": nfactura, "sec_jh": guardada["sec"], "estado_jh": "guardada"}
+    try:
+        _actualizar(numero, {**datos_jh, "estado": "guardada_jh"})
+        ruta, aviso = _pdf_de_jarvis(texto_numero, fecha_de_documento(datetime.now(ZONA)),
+                                     borrador.cliente, borrador.lineas, borrador.totales)
+        url = firmar(ruta, FIRMA_APP)
+        _actualizar(numero, {**datos_jh, "pdf_ruta": ruta, "estado": "emitida"})
+    except Exception as error:  # noqa: BLE001
+        try:
+            _actualizar(numero, {**datos_jh, "estado": "sin_pdf"})
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"  [cotizaciones_jh] la {nfactura} quedo en JH sin PDF: {error}", flush=True)
+        raise ErrorCotizacion(
+            f"La cotizacion quedo guardada en la base de JH con el numero {nfactura}, pero "
+            f"fallo el PDF: {error}. NO la emitas otra vez (quedaria repetida en JH). Para "
+            f"tener el PDF, pide abrirla o mandarla por su numero, {nfactura}, y se rehace."
+        ) from None
+
+    continuidad.anotar_emision(
+        id_usuario, texto_numero, borrador.cliente["nombre"], borrador.totales["total"],
+    )
+    return _adjunto(texto_numero, ruta, url, borrador, variante["nombre"], aviso)
 
 
 def emitir_todas(id_usuario: str, nombre_usuario: str) -> tuple[list[dict], list[str]]:
@@ -821,7 +969,9 @@ def buscar_emitida(texto_numero: str) -> dict | None:
 # Buscar una cotizacion emitida para trabajar sobre ella
 # --------------------------------------------------------------------------
 
-_SELECT_ENCONTRADA = "numero,creada_at,cliente,productos,total"
+# Todas las columnas: asi viene nfactura_jh cuando existe, sin romper si
+# todavia no se agrego a la tabla.
+_SELECT_ENCONTRADA = "*"
 
 
 def _filas_emitidas(params: dict) -> list[dict]:
@@ -1054,7 +1204,7 @@ def _resumen(id_usuario: str, encontrada: Encontrada, fecha: str = "",
 def _guardar_y_resumir(id_usuario: str, fila: dict, nota: str = "") -> str:
     encontrada = Encontrada(
         cliente=fila["cliente"], productos=fila["productos"],
-        numero=formato(int(fila["numero"])), total=float(fila["total"]), fuente="jv",
+        numero=numero_visible(fila), total=float(fila["total"]), fuente="jv",
         cuando=str(fila.get("creada_at") or ""),
     )
     return _resumen(id_usuario, encontrada, _fecha_corta(fila.get("creada_at")), nota=nota)
@@ -1066,6 +1216,9 @@ _COLUMNAS_COTIZ_JH = (
     "nfactura, cliente, clientenombre, RTRIM(RNC) AS RNC, Telefono, Direccion, "
     "Correo, Ciudad, Sector, Contacto, fecha, total, confirmada, pago"
 )
+# "De JH" son las de Camila: las que Jarvis guarda alla (Fuente = 'Jarvis') se
+# buscan en jarvis_cotizaciones, con su PDF guardado.
+_SOLO_CAMILA = f"ISNULL(Fuente, '') <> '{cotizaciones_jh.FUENTE}'"
 
 
 def _cotiz_jh_por_numero(nfactura: int) -> dict | None:
@@ -1079,7 +1232,7 @@ def _cotiz_jh_por_numero(nfactura: int) -> dict | None:
 def _cotiz_jh_de_cliente(codigo: int, limite: int = 5) -> list[dict]:
     return _consultar(
         f"SELECT TOP {int(limite)} {_COLUMNAS_COTIZ_JH} FROM dbo.iCotizacionesWebIA "
-        f"WHERE cliente = {int(codigo)} ORDER BY fecha DESC, nfactura DESC"
+        f"WHERE cliente = {int(codigo)} AND {_SOLO_CAMILA} ORDER BY fecha DESC, nfactura DESC"
     )
 
 
@@ -1126,7 +1279,7 @@ def _estado_jh(header: dict) -> str:
 def _ultima_jh() -> dict | None:
     filas = _consultar(
         f"SELECT TOP 1 {_COLUMNAS_COTIZ_JH} FROM dbo.iCotizacionesWebIA "
-        "ORDER BY fecha DESC, nfactura DESC"
+        f"WHERE {_SOLO_CAMILA} ORDER BY fecha DESC, nfactura DESC"
     )
     return filas[0] if filas else None
 
@@ -1146,13 +1299,44 @@ def _ultima_general(id_usuario: str) -> str:
     header = _ultima_jh()
     jv = _ultima_jv()
     if header:
-        otra = f" La mas reciente de Jarvis es la {formato(int(jv['numero']))}." if jv else ""
+        otra = f" La mas reciente de Jarvis es la {numero_visible(jv)}." if jv else ""
         enc = _encontrada_desde_jh(header)
         return _resumen(id_usuario, enc, _fecha_corta(header.get("fecha")), _estado_jh(header),
                         nota=f"La ultima en general es de JH.{otra} ")
     if jv:
         return _guardar_y_resumir(id_usuario, jv, nota="Solo hay cotizaciones de Jarvis. ")
     raise ErrorCotizacion("No encontre ninguna cotizacion emitida todavia.")
+
+
+# --- Las de Jarvis guardadas en JH (serie desde 1000001), por su numero ---
+
+def _fila_por_nfactura(nfactura: int) -> dict | None:
+    """La fila de jarvis_cotizaciones con ese numero de JH, o None. Si la
+    columna todavia no existe (interruptor nunca encendido), None."""
+    try:
+        filas = _filas_emitidas({
+            "nfactura_jh": f"eq.{int(nfactura)}", "estado": "in.(emitida,sin_pdf,guardada_jh)",
+            "select": "*", "limit": "1",
+        })
+    except Exception as error:  # noqa: BLE001 - se sigue buscando en JH
+        print(f"  [cotizaciones] no se pudo buscar la {nfactura} en jarvis_cotizaciones: "
+              f"{type(error).__name__}")
+        return None
+    return filas[0] if filas else None
+
+
+def _archivo_de_fila_jh(fila: dict) -> dict:
+    """El PDF de una de la serie de JH. Si quedo sin PDF, se rehace con lo que
+    guardo Jarvis (no se vuelve a guardar en JH)."""
+    texto_numero = numero_visible(fila)
+    nombre = (fila.get("cliente") or {}).get("nombre") or ""
+    if fila.get("estado") == "emitida" and fila.get("pdf_ruta"):
+        return {"referencia": texto_numero, "titulo": nombre, "ruta": fila["pdf_ruta"]}
+    totales = {k: round(float(fila.get(k) or 0), 2) for k in ("subtotal", "itbis", "total")}
+    ruta, _ = _pdf_de_jarvis(texto_numero, _fecha_corta(fila.get("creada_at")),
+                             fila.get("cliente") or {}, fila.get("productos") or [], totales)
+    _actualizar(int(fila["numero"]), {"pdf_ruta": ruta, "estado": "emitida"})
+    return {"referencia": texto_numero, "titulo": nombre, "ruta": ruta}
 
 
 # --- PDF de una cotizacion de JH, para mandarla tal cual por WhatsApp ---
@@ -1210,6 +1394,16 @@ def archivo_para_envio(numero: str) -> dict:
     """El PDF a mandar por WhatsApp: {referencia, titulo, ruta}. Resuelve tanto
     las JV de Jarvis (ya tienen PDF) como las reales de JH (lo genera al vuelo)."""
     texto = (numero or "").strip().upper()
+
+    cifras = re.sub(r"\D", "", texto)
+    if cifras and len(cifras) <= 18 and cotizaciones_jh.es_de_jarvis(int(cifras)) and (
+            texto.isdigit() or "JV" in texto):
+        # De la serie de Jarvis en JH: el PDF que guardo Jarvis. Si no esta en
+        # jarvis_cotizaciones, se arma desde JH como cualquier otra.
+        fila = _fila_por_nfactura(int(cifras))
+        if fila is not None:
+            return _archivo_de_fila_jh(fila)
+        texto = str(int(cifras))
 
     if "JV" in texto:
         jv = _normalizar_jv(texto)
@@ -1290,10 +1484,13 @@ def buscar(id_usuario: str, consulta: str) -> str:
     if not texto:
         raise ErrorCotizacion("Dime de que cliente o que numero de cotizacion busco.")
 
-    # 1. Numero JV explicito -> cotizaciones de Jarvis.
+    # 1. Numero JV explicito -> cotizaciones de Jarvis. Si es de la serie que
+    # Jarvis guarda en JH ("JV 1000001"), se busca como numero suelto.
     numero_jv = _normalizar_jv(texto)
-    if numero_jv:
+    if numero_jv and not cotizaciones_jh.es_de_jarvis(int(numero_jv[len(PREFIJO):])):
         return _jv_por_numero(id_usuario, numero_jv)
+    if numero_jv:
+        texto = str(int(numero_jv[len(PREFIJO):]))
 
     # 2. "La ultima en general" (sin cliente ni numero) -> la mas reciente de todas.
     if _es_general(texto):
@@ -1302,6 +1499,12 @@ def buscar(id_usuario: str, consulta: str) -> str:
     # 3. Numero suelto -> cotizacion real de JH por su nfactura.
     consulta_cliente = texto
     numero = _numero_suelto(texto)
+    if numero is not None and cotizaciones_jh.es_de_jarvis(numero):
+        # De la serie de Jarvis en JH: la guardada en jarvis_cotizaciones, con
+        # su costo. Si no esta alli, se sigue a JH como cualquier numero.
+        fila = _fila_por_nfactura(numero)
+        if fila is not None:
+            return _guardar_y_resumir(id_usuario, fila)
     if numero is not None:
         header = _cotiz_jh_por_numero(numero)
         if header:
@@ -1337,7 +1540,7 @@ def buscar(id_usuario: str, consulta: str) -> str:
             raise ErrorCotizacion(
                 f"{no_existe}{nombre_cli} tiene cotizaciones en los dos lados: la {int(h['nfactura'])} de JH "
                 f"({_fecha_corta(h.get('fecha'))}, RD$ {_num(float(h.get('total') or 0))}) y la "
-                f"{formato(int(v['numero']))} de Jarvis ({_fecha_corta(v.get('creada_at'))}, "
+                f"{numero_visible(v)} de Jarvis ({_fecha_corta(v.get('creada_at'))}, "
                 f"RD$ {_num(float(v['total']))}). Dime con cual sigo, por el numero."
             )
         if jh:
