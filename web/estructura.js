@@ -10,6 +10,7 @@ import { elegir } from "/dialogo.js";
 import { iniciar as iniciarUbicacion } from "/ubicacion.js";
 import { reportarVersion } from "/app-movil.js";
 import * as cajon from "/cajon.js";
+import { iniciar as iniciarTeclado } from "/teclado.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -607,6 +608,7 @@ if (new URLSearchParams(location.search).has("chat")) {
 }
 
 async function arrancar() {
+  iniciarTeclado();   // en el celular, con el teclado abierto se esconde la barra de abajo
   pintarRiel();
   cajon.iniciar({
     elementos: elementosDelMenu(), porDefecto: BARRA_POR_DEFECTO, ajustes: cuadritosDeAjustes,
