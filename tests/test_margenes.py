@@ -1,4 +1,4 @@
-"""Margenes sobre el costo: por producto, general y precio minimo."""
+"""Margenes: cotizar sobre la venta (ERP de JH), analizar sobre el costo."""
 
 import pytest
 
@@ -9,11 +9,34 @@ def _linea(precio, costo, cantidad=1, tasa=18):
     return margenes.con_precio({"cantidad": cantidad, "TipoItbis": tasa, "costo": costo}, precio)
 
 
-def test_el_margen_es_sobre_el_costo():
-    # Decision del 2026-10-29: costo 100 con 50% sale a 150, no a 200.
+def test_el_analisis_da_el_margen_sobre_el_costo():
+    # Decision del 2026-10-29 para analizar: a 150 con costo 100 deja 50% sobre el costo.
     assert margenes.margen(150, 100) == 50
-    assert margenes.precio_con_margen(100, 50) == 150
     assert margenes.margen(150, None) is None
+
+
+def test_cotizar_con_margen_es_sobre_la_venta_como_el_erp():
+    # 2026-12-17: el ERP de JH cuenta el margen sobre el precio de venta. La
+    # 88060 (307089, costo 12.81, 10%) salio a 14.23 = 12.81 / 0.90, no 14.09.
+    assert margenes.precio_con_margen(12.81, 10) == 14.23
+    assert margenes.precio_con_margen(100, 50) == 200
+    assert margenes.precio_con_margen(100, 0) == 100
+    assert margenes.margen_sobre_venta(14.23, 12.81) == pytest.approx(9.98, abs=0.01)
+    assert margenes.margen_sobre_venta(200, 100) == 50
+    assert margenes.margen_sobre_venta(150, None) is None
+
+
+@pytest.mark.parametrize("por_ciento", [100, 150, -1])
+def test_un_margen_sobre_la_venta_de_100_o_mas_no_existe(por_ciento):
+    with pytest.raises(ValueError):
+        margenes.precio_con_margen(100, por_ciento)
+
+
+def test_el_general_tambien_sale_sobre_la_venta():
+    lineas = [_linea(200, 100, cantidad=2), _linea(80, None)]
+    analisis = margenes.analizar(lineas)
+    assert analisis["margen"] == 100 and analisis["margen_venta"] == 50
+    assert margenes.analizar([_linea(80, None)])["margen_venta"] is None
 
 
 def test_con_precio_recalcula_itbis_y_subtotal():

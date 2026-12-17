@@ -504,8 +504,10 @@ def _cotizaciones_disponibles() -> bool:
     ciudad="Opcional: ciudad del cliente, si la dijeron",
     contacto="Opcional: persona de contacto, si la dijeron",
     al_costo="'si' solo si piden cotizar desde el costo en vez del nivel del cliente",
-    margen="El margen SOBRE EL COSTO que pidieron ('al costo mas 30' es 30: costo 100 "
-           "sale a 130). Solo con al_costo. Vacio o 0 cotiza al costo pelado.",
+    margen="El % de margen que pidieron, el numero tal cual ('al costo con 10 de margen' "
+           "o 'al costo mas 10' es 10). La herramienta lo cuenta como el ERP de JH, sobre "
+           "el precio de venta (costo / (1 - 10%): costo 12.81 sale a 14.23); no hagas tu la "
+           "cuenta. Solo con al_costo. Vacio o 0 cotiza al costo pelado.",
 )
 def preparar_cotizacion(productos: str, cliente: str = "", contado: str = "no",
                         ciudad: str = "", contacto: str = "", al_costo: str = "no",
@@ -531,7 +533,7 @@ def preparar_cotizacion(productos: str, cliente: str = "", contado: str = "no",
     "si ya pidio emitirla; no vuelvas a preparar ni repitas el resumen.",
     disponible=_cotizaciones_disponibles,
     cuales="Vacio para la que se esta trabajando; 'todas' para emitir todas las "
-           "variantes; o el nombre de una ('a costo', 'costo + 50%', 'P5').",
+           "variantes; o el nombre de una ('a costo', 'costo con margen 20%', 'P5').",
 )
 def emitir_cotizacion(cuales: str = "", usuario: str = ""):
     from . import cotizaciones
@@ -583,13 +585,14 @@ def buscar_cotizacion(consulta: str, usuario: str = "") -> str:
 @herramienta(
     "Arma una o varias cotizaciones nuevas (variantes, sin emitir) con los mismos "
     "productos y cantidades de la cotizacion traida con buscar_cotizacion (o del "
-    "borrador en curso): a costo, a costo + X %, a un nivel P1..P7, o la misma con un "
-    "descuento. Ej.: 'generame una a costo y otra con 50 % sobre el costo' -> dos "
+    "borrador en curso): a costo, al costo con X % de margen, a un nivel P1..P7, o la "
+    "misma con un descuento. Ej.: 'generame una a costo y otra al costo con 20 de margen' -> dos "
     "variantes en UNA llamada. Despues pregunta si las emite y usa emitir_cotizacion. "
     "Nunca calcules precios tu.",
     disponible=_cotizaciones_disponibles,
     variantes='JSON, una por variante. Formas: {"base": "costo", "margen": 50} '
-              '(margen SOBRE EL COSTO: costo 100 con 50 sale a 150; 0 o vacio = a costo), '
+              '(el % de margen tal cual lo dijeron; se cuenta como el ERP de JH, sobre el '
+              'precio de venta: costo 100 con 20 sale a 125; 0 o vacio = a costo), '
               '{"base": "nivel", "nivel": "P5", "utilidad": ""} (el nivel acepta la clave de '
               'JH pegada como "55"; pasala tal cual), {"base": "original", "descuento": 5}.',
     piso="Opcional: el % minimo de margen general que pidieron cuidar ('cuida un 18' es 18; "
@@ -612,7 +615,8 @@ def crear_variantes(variantes: str, piso: str = "", usuario: str = "") -> str:
     "perdida se aplica igual y se avisa.",
     disponible=_cotizaciones_disponibles,
     cambios='JSON, uno por producto: {"linea": "4", "precio": 45} (precio unitario en RD$ '
-            'con ITBIS), {"linea": "4", "margen": 12} (% sobre el costo), {"linea": "4", '
+            'con ITBIS), {"linea": "4", "margen": 12} (% de margen como el ERP de JH, '
+            'sobre el precio de venta), {"linea": "4", '
             '"nivel": "P5"}, {"linea": "4", "descuento": 5}, {"linea": "4", "original": "si"} '
             '(vuelve al precio con que nacio). "linea" es el numero del producto en la '
             'cotizacion, su codigo o parte de su descripcion.',
@@ -631,7 +635,8 @@ def ajustar_precios(cambios: str, cotizacion: str = "", piso: str = "",
 
 
 @herramienta(
-    "Dice el margen de ganancia (sobre el costo) de una cotizacion en curso, de un "
+    "Dice el margen de ganancia (sobre el costo, y el general tambien sobre la venta como "
+    "el ERP de JH) de una cotizacion en curso, de un "
     "producto dentro de ella, o compara todas, SIN cambiar nada. Ej.: 'cual es mi margen "
     "en la 1016', 'y el producto X en la original?', 'hasta donde puedo bajar el 4 sin "
     "bajar del 18 %', 'comparame las tres'.",
