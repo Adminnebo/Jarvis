@@ -4,6 +4,7 @@ import android.content.Context
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.types.RegistrationState
 import com.neboai.jarvis.lentes.audio.RuteoLentes
+import com.neboai.jarvis.lentes.camara.CamaraLentes
 import org.json.JSONObject
 
 /**
