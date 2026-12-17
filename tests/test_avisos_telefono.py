@@ -255,3 +255,59 @@ def test_diagnosticos_junta_contacto_y_aparatos():
     assert todos["u1"]["aparatos"] == [] and todos["u1"]["version"] == 13
     assert todos["u2"]["ultimo"] is None and todos["u2"]["aparatos"][0]["version"] == 15
     assert "u3" not in todos
+
+
+# --------------------------------------------------------------------------
+# Reuniones al telefono (2026-12-17): antes solo iban a la campanita
+# --------------------------------------------------------------------------
+
+def _reunion(usuario="u1", ref="reunion:e1@2026-12-17T12:30:00Z", app="outlook"):
+    return avisos.crear(usuario, ref, None, "Reunión con Lucas", "https://teams.example/x",
+                        "08:30 · Reunión con Lucas. Repasar el CRM.\nGrabar: https://jarvis/r/abc",
+                        con_whatsapp=False, tipo="reunion", app=app)
+
+
+def test_la_reunion_que_empieza_va_al_telefono_sin_enlaces():
+    assert _reunion()
+    lista = avisos_telefono.pendientes("u1")
+    assert len(lista) == 1
+    r = lista[0]
+    assert r["canal"] == "jarvis" and r["tipo"] == "reunion" and r["jid"] == ""
+    assert r["nombre"] == "📅 Reunión con Lucas"
+    assert "Repasar el CRM" in r["texto"] and "http" not in r["texto"]
+
+
+def test_la_reunion_vista_o_de_otro_no_va(monkeypatch):
+    _reunion(usuario="otro")
+    assert avisos_telefono.pendientes("u1") == []
+    _reunion()
+    [r] = avisos_telefono.pendientes("u1")
+    avisos.marcar_visto("u1", r["id"])
+    assert avisos_telefono.pendientes("u1") == []
+
+
+def test_sin_canal_del_telefono_la_reunion_no_va():
+    from backend import entrega
+
+    entrega.guardar_canales("u1", telefono=False)
+    _reunion(app="gmail")
+    assert avisos_telefono.pendientes("u1") == []
+
+
+def test_la_reunion_sale_por_web_push(monkeypatch):
+    from backend import push_web
+
+    mandados = []
+    monkeypatch.setattr(push_web, "avisar", lambda uid, carga, urgente=False: mandados.append((uid, carga, urgente)))
+    assert _reunion()
+    assert not _reunion()   # el mismo aviso dos veces no sale dos veces
+    [(uid, carga, urgente)] = mandados
+    assert uid == "u1" and urgente and carga["url"] == "/#calendario"
+    assert carga["titulo"] == "📅 Reunión con Lucas" and "http" not in carga["texto"]
+
+
+def test_la_reunion_vieja_no_va_al_telefono():
+    _reunion()
+    with basedatos.conexion() as con:
+        con.execute("UPDATE avisos SET creado = '2026-01-01T00:00:00+00:00' WHERE usuario_id = 'u1'")
+    assert avisos_telefono.pendientes("u1") == []
