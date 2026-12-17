@@ -48,6 +48,16 @@ def crear(usuario_id: str, ref: str, hilo: str | None, remitente: str, asunto: s
              resumen[:MAX_RESUMEN], tipo, _ahora().isoformat(timespec="seconds"),
              "pendiente" if con_whatsapp else "no_aplica"))
         nuevo = cursor.rowcount == 1
+    if nuevo and tipo == "reunion":
+        # La reunion que empieza: al iPhone y a los navegadores (en el APK la lee el servicio
+        # nativo, avisos_telefono.reuniones_para_el_telefono), si el canal del telefono esta
+        # encendido, como lo que entrega Jarvis (entrega.py).
+        from . import avisos_telefono, entrega, push_web
+
+        if entrega.canales(usuario_id)["telefono"]:
+            push_web.avisar(usuario_id, {"id": id_aviso, "titulo": f"📅 {remitente or 'Reunión'}",
+                                         "texto": avisos_telefono.texto_de_reunion(resumen),
+                                         "tag": f"reunion:{ref}"[:120], "url": "/#calendario"}, urgente=True)
     if nuevo and app == "whatsapp":
         # Los de WhatsApp son los que el APK pone en la barra (avisos_telefono.py); por Web Push
         # le llegan igual al iPhone con la app de inicio y a los navegadores suscritos.

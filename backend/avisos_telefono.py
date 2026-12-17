@@ -11,6 +11,9 @@ Decision de Ed (2026-12-08): solo los avisos importantes de WhatsApp, no cada me
 Jarvis pasivo (2026-12-16): tambien lo que Jarvis le entrega a la persona (entrega.py: el
 resumen «Al día», recordatorios) si ella dejo encendido el canal del telefono. Esos llevan
 "canal": "jarvis" y un id que empieza con «jv».
+Reuniones (2026-12-17): el aviso de una reunion que empieza (calendario.py, Google u Outlook)
+tambien va al telefono, con el mismo canal del telefono de entrega.py. Lleva "canal": "jarvis",
+"tipo": "reunion" y jid vacio: al tocarlo, la web abre el Calendario.
 """
 
 import asyncio
@@ -48,8 +51,30 @@ def pendientes(usuario_id: str) -> list[dict]:
         salida.append({"id": f["id"], "jid": f["hilo"], "nombre": nombre,
                        "texto": str(f["resumen"] or "")[:300], "creado": f["creado"]})
     salida += entrega.para_el_telefono(usuario_id, dias=DIAS, maximo=MAXIMO)
+    salida += reuniones_para_el_telefono(usuario_id)
     salida.sort(key=lambda a: a["creado"], reverse=True)
     return salida[:MAXIMO]
+
+
+def texto_de_reunion(resumen: str) -> str:
+    """El resumen de la campanita sin los enlaces (Grabar / No grabar): en la barra no se tocan."""
+    lineas = [l for l in str(resumen or "").splitlines() if "http" not in l]
+    return "\n".join(lineas).strip()[:300]
+
+
+def reuniones_para_el_telefono(usuario_id: str) -> list[dict]:
+    """Los avisos de reuniones sin ver, si la persona dejo encendido el canal del telefono."""
+    if not entrega.canales(usuario_id)["telefono"]:
+        return []
+    # Una reunion que ya empezo hace rato no sirve en la barra: solo las de las ultimas 3 horas.
+    desde = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
+    with basedatos.conexion() as con:
+        filas = con.execute(
+            "SELECT id, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
+            "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
+    return [{"id": f["id"], "jid": "", "nombre": f"📅 {f['remitente'] or 'Reunión'}",
+             "texto": texto_de_reunion(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
+             "tipo": "reunion"} for f in filas]
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:

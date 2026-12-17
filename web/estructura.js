@@ -166,6 +166,15 @@ async function abrirEntregaPorId(id) {
   }
 }
 
+/** Una notificacion del telefono sin chat: la de una reunion que empieza abre el Calendario. */
+async function abrirAvisoSinChat(id) {
+  try {
+    const { avisos } = await (await fetch("/api/avisos")).json();
+    if ((avisos || []).find((a) => a.id === id)?.tipo === "reunion") { ir("calendario"); return; }
+  } catch { /* sin lista: como antes */ }
+  abrirChatDeWhatsApp("");
+}
+
 /** Abre un chat de WhatsApp (o solo la vista, sin jid). Si el marco aun no existe, el chat
     va en su direccion (?chat=): un postMessage a un marco que recien carga se pierde. */
 function abrirChatDeWhatsApp(jid) {
@@ -608,7 +617,12 @@ async function arrancar() {
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   reportarVersion();   // en el APK: Jarvis sabe que version tiene y avisa si hay una nueva (app-movil.js)
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
-  alTocarUnAviso((jid, aviso) => { if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso); else abrirChatDeWhatsApp(jid); cargarAvisos(); });
+  alTocarUnAviso((jid, aviso) => {
+    if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso);
+    else if (!jid) abrirAvisoSinChat(aviso);
+    else abrirChatDeWhatsApp(jid);
+    cargarAvisos();
+  });
   // Web Push (fuera del APK): el service worker, abrir lo tocado y ofrecerlas en la app de inicio.
   push.registrar().then(() => push.sincronizar());
   push.alTocar(abrirDireccion);
