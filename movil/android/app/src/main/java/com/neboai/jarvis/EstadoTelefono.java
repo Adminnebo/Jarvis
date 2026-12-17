@@ -24,12 +24,12 @@ import java.util.UUID;
  * Cómo tiene este teléfono los permisos de Jarvis (APK v15), para verlo sin preguntarle a la
  * persona: en Integraciones › Avisos y, para los superadmins, en Cuentas.
  *
- * Se manda a POST /api/avisos/telefono/estado al abrir y al volver a la app, desde el servicio
- * de avisos al conectarse y desde el respaldo de cada 15 min. Como mucho una vez cada ~15 min,
+ * Se manda a POST /api/avisos/telefono/estado al abrir y al volver a la app y desde la
+ * revisión de cada 15 min. Como mucho una vez cada ~15 min,
  * salvo que algo haya cambiado (p. ej. acaba de dar «Batería sin restricciones»).
  *
  * Solo esto: avisos encendidos, permiso de notificaciones (y de cada canal), batería sin
- * restricciones, conectado ahora, permiso de micrófono, versión de la app, versión de Android,
+ * restricciones, alarmas exactas permitidas, permiso de micrófono, versión de la app, versión de Android,
  * fabricante y modelo, y cómo están los lentes (lentes/EstadoLentes). «aparato» es un id al azar que crea la app (para distinguir dos
  * teléfonos de la misma persona); nada de IMEI, número de serie ni otros identificadores.
  */
@@ -42,7 +42,7 @@ final class EstadoTelefono {
 
     /** Un id al azar de esta instalación (se crea la primera vez). */
     static String aparato(Context c) {
-        SharedPreferences p = AvisosServicio.prefs(c);
+        SharedPreferences p = Avisos.prefs(c);
         String id = p.getString("aparato", null);
         if (id == null) {
             id = UUID.randomUUID().toString();
@@ -56,11 +56,12 @@ final class EstadoTelefono {
         PowerManager pm = c.getSystemService(PowerManager.class);
         JSONObject o = new JSONObject();
         o.put("aparato", aparato(c));
-        o.put("avisos", AvisosServicio.activado(c));
+        o.put("avisos", Avisos.activado(c));
         o.put("notificaciones", NotificationManagerCompat.from(c).areNotificationsEnabled());
-        o.put("canal_jarvis", AvisosServicio.canalEncendido(nm, "avisos-jarvis"));
-        o.put("canal_whatsapp", AvisosServicio.canalEncendido(nm, "avisos-whatsapp"));
+        o.put("canal_jarvis", Avisos.canalEncendido(nm, "avisos-jarvis"));
+        o.put("canal_whatsapp", Avisos.canalEncendido(nm, "avisos-whatsapp"));
         o.put("bateria", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+        o.put("alarmas_exactas", Alarmas.exactasPermitidas(c));
         o.put("microfono", ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED);
         o.put("version", com.neboai.jarvis.actualizacion.Actualizador.versionInstalada(c));
@@ -68,7 +69,7 @@ final class EstadoTelefono {
         o.put("fabricante", corto(Build.MANUFACTURER));
         o.put("modelo", corto(Build.MODEL));
         try {
-            com.neboai.jarvis.lentes.EstadoLentes.agregar(c, o, AvisosServicio.prefs(c));
+            com.neboai.jarvis.lentes.EstadoLentes.agregar(c, o, Avisos.prefs(c));
         } catch (Throwable t) {
             // sin lo de los lentes: el resto del reporte sirve igual
         }
@@ -91,12 +92,8 @@ final class EstadoTelefono {
         synchronized (CANDADO) {
             try {
                 JSONObject estado = leer(c);
-                estado.put("conectado", AvisosServicio.viva());
-                // «conectado» va y viene con cada corte: solo lo demás cuenta como cambio.
-                JSONObject sinConexion = new JSONObject(estado.toString());
-                sinConexion.remove("conectado");
-                String firma = sinConexion.toString();
-                SharedPreferences p = AvisosServicio.prefs(c);
+                String firma = estado.toString();
+                SharedPreferences p = Avisos.prefs(c);
                 long ahora = System.currentTimeMillis();
                 if (!forzar && firma.equals(p.getString("estado_firma", ""))
                         && ahora - p.getLong("estado_enviado", 0) < CADA_MS) {
@@ -112,7 +109,7 @@ final class EstadoTelefono {
     }
 
     private static int enviar(Context c, JSONObject estado) throws Exception {
-        String base = AvisosServicio.prefs(c).getString("base", AvisosServicio.BASE);
+        String base = Avisos.prefs(c).getString("base", Avisos.BASE);
         String cookie = CookieManager.getInstance().getCookie(base);
         if (cookie == null || cookie.isEmpty()) return -1;   // sin sesión: nada que decir
         HttpURLConnection con = (HttpURLConnection) new URL(base + "/api/avisos/telefono/estado").openConnection();

@@ -166,14 +166,16 @@ def para_el_telefono(usuario_id: str, dias: int = 2, maximo: int = 20) -> list[d
     desde_prueba = _iso(ahora - PRUEBA_VIGENTE)
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT e.id, e.titulo, e.texto, e.creado, e.tipo, e.enlace FROM entregas e "
+            "SELECT e.id, e.titulo, e.texto, e.creado, e.tipo, e.enlace, e.ref FROM entregas e "
             "LEFT JOIN avisos a ON a.id = e.id AND a.usuario_id = e.usuario_id "
             "WHERE e.usuario_id = ? AND e.telefono = 1 AND e.visto = 0 AND COALESCE(a.visto, 0) = 0 "
             "AND e.creado >= ? AND (e.tipo != ? OR e.creado >= ?) ORDER BY e.creado DESC LIMIT ?",
             (usuario_id, desde, TIPO_PRUEBA, desde_prueba, maximo)).fetchall()
     # jid vacio: al tocarla, la web ve el id «jv…» y abre lo de Jarvis, no un chat.
+    # clave: la misma que lleva lo que el telefono ya aviso con una alarma (telefono_programados.py).
     return [{"id": f["id"], "jid": "", "nombre": f["titulo"], "texto": str(f["texto"] or "")[:300],
-             "creado": f["creado"], "canal": "jarvis", "tipo": f["tipo"]} for f in filas]
+             "creado": f["creado"], "canal": "jarvis", "tipo": f["tipo"], "clave": f"{f['tipo']}:{f['ref']}"}
+            for f in filas]
 
 
 # --------------------------------------------------------------------------

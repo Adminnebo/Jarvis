@@ -452,7 +452,7 @@ function pintarContacto(c, nodo) {
   let linea = `Último contacto del teléfono: ${c.ultimo ? haceCuanto(c.minutos) : "todavía ninguno"}`;
   if (c.alerta) {
     nodo.classList.add("mal");
-    linea += ". Hace más de una hora que Jarvis no sabe de tu teléfono: el ahorro de batería lo está frenando y los avisos pueden no llegar. Abre Jarvis en el teléfono y sigue los pasos de batería.";
+    linea += ". Hace más de 3 horas que tu teléfono no revisa: el ahorro de batería lo está frenando y los avisos pueden tardar. Abre Jarvis en el teléfono y sigue los pasos de batería.";
   } else {
     linea += ".";
   }
@@ -483,7 +483,7 @@ function bloqueDelTelefonoDesdeAfuera() {
   return caja;
 }
 
-function botonDeProbar(conectado = null) {
+function botonDeProbar() {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "boton-mini";
@@ -492,9 +492,8 @@ function botonDeProbar(conectado = null) {
     b.disabled = true;
     try {
       await probarAviso();
-      b.textContent = conectado === false
-        ? "Enviada: puede tardar hasta 15 min (la conexión está caída)"
-        : "Enviada: debería salir en unos segundos";
+      // Con la app abierta sale al instante; cerrada, en la próxima revisión (hasta 15 min).
+      b.textContent = "Enviada: sale enseguida con la app abierta, o en la próxima revisión (hasta 15 min)";
     } catch {
       b.textContent = "No se pudo enviar: prueba otra vez";
     } finally {
@@ -583,16 +582,21 @@ function bloqueDeNotificaciones() {
       });
       return;
     }
-    const v15 = Boolean(e.marca);   // la app v15+ dice su marca y trae el respaldo de cada 15 min
-    const conexion = e.conectado ? "conectadas ahora"
-      : v15 ? "reconectando; mientras tanto llegan igual, revisando cada 15 min" : "reconectando";
-    const partes = [`Notificaciones en este teléfono: encendidas (${conexion}).`];
+    // v15+: sin notificación fija. Revisa cada 15 min y pone alarmas para lo que tiene hora.
+    const v15 = Boolean(e.marca);
+    const partes = [v15
+      ? "Notificaciones en este teléfono: encendidas, sin notificación fija. Recordatorios, reuniones y el «Al día» salen a su hora; los WhatsApp importantes, en la próxima revisión (cada 15 min; con el teléfono quieto puede tardar más, y llegan al tomarlo)."
+      : `Notificaciones en este teléfono: encendidas (${e.conectado ? "conectadas ahora" : "reconectando"}).`];
+    if (v15 && e.revisadoHaceMin >= 0) partes.push(`Última revisión: ${haceCuanto(e.revisadoHaceMin)}.`);
+    if (v15 && e.alarmasExactas === false) {
+      partes.push("Android no deja poner alarmas a la hora justa: los recordatorios pueden salir unos minutos tarde (Ajustes de la app › Alarmas y recordatorios).");
+    }
     if (!e.permiso || e.notificacionesApp === false) {
       partes.push("Android tiene bloqueadas las notificaciones de Jarvis: toca «Ajustes de la app» › Notificaciones y actívalas.");
     } else if (e.canalJarvis === false) {
       partes.push("Está apagado el tipo «Resúmenes y recordatorios de Jarvis» (ahí llega el «Al día»): actívalo en «Ajustes de la app» › Notificaciones.");
     }
-    if (!e.bateria) partes.push("Para que el teléfono no las corte, toca «Batería sin restricciones» y acepta.");
+    if (!e.bateria) partes.push("Para que el teléfono no las frene, toca «Batería sin restricciones» y acepta.");
     else partes.push("Batería sin restricciones: lista.");
     const guia = GUIA_DE_MARCA[e.marca] || (v15 ? GUIA_DE_MARCA.otra : null);
     if (guia) partes.push(guia.texto);
@@ -606,7 +610,7 @@ function bloqueDeNotificaciones() {
       });
     }
     boton("Ajustes de la app", abrirAjustes);
-    acciones.appendChild(botonDeProbar(e.conectado));
+    acciones.appendChild(botonDeProbar());
     boton("Apagar notificaciones", desactivar, "peligro");
   }
   refrescar();

@@ -69,7 +69,7 @@ public class MainActivity extends BridgeActivity {
      * cuando hace falta. Si la persona dice que no, no se le vuelve a preguntar aqui.
      */
     private void pedirPermisosIniciales() {
-        SharedPreferences prefs = AvisosServicio.prefs(this);
+        SharedPreferences prefs = Avisos.prefs(this);
         if (prefs.getBoolean(PERMISOS_PEDIDOS, false)) {
             pedirBateriaUnaVez();
             return;
@@ -87,12 +87,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void trasLosPermisosIniciales(Map<String, Boolean> resultado) {
-        SharedPreferences prefs = AvisosServicio.prefs(this);
+        SharedPreferences prefs = Avisos.prefs(this);
         prefs.edit().putBoolean(PERMISOS_PEDIDOS, true).apply();
         boolean notificaciones = Build.VERSION.SDK_INT < 33 || concedido(Manifest.permission.POST_NOTIFICATIONS);
-        if (notificaciones && !AvisosServicio.activado(this)) {
-            prefs.edit().putBoolean("activo", true).putString("base", AvisosServicio.BASE).apply();
-            AvisosServicio.arrancar(this);
+        if (notificaciones && !Avisos.activado(this)) {
+            prefs.edit().putBoolean("activo", true).putString("base", Avisos.BASE).apply();
+            Avisos.arrancar(this);
         }
         pedirBateriaUnaVez();
     }
@@ -104,8 +104,8 @@ public class MainActivity extends BridgeActivity {
      * no, queda el botón «Batería sin restricciones» en Integraciones › Avisos.
      */
     private void pedirBateriaUnaVez() {
-        SharedPreferences prefs = AvisosServicio.prefs(this);
-        if (prefs.getBoolean(BATERIA_PEDIDA, false) || !AvisosServicio.activado(this)) return;
+        SharedPreferences prefs = Avisos.prefs(this);
+        if (prefs.getBoolean(BATERIA_PEDIDA, false) || !Avisos.activado(this)) return;
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) {
             prefs.edit().putBoolean(BATERIA_PEDIDA, true).apply();

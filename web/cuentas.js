@@ -235,14 +235,14 @@ function tarjetaDeCuenta(c) {
 }
 
 /** Cómo tiene el teléfono los permisos (APK v15+) y cuándo se supo de él (avisos_telefono.py):
-    «Samsung SM-S942B · app 15 · notificaciones ✅ · batería ⚠️ · micrófono ✅ · conectado hace 3 min». */
+    «Samsung SM-S942B · app 15 · notificaciones ✅ · batería ⚠️ · micrófono ✅ · revisó hace 3 min». */
 function lineasDelTelefono(t) {
   const caja = el("div", `fuente-estado${t?.alerta ? " mal" : ""}`);
   if (!t) {
     caja.textContent = "Teléfono: sin datos (nunca se conectó o app vieja)";
     return caja;
   }
-  const contacto = t.ultimo ? `conectado ${haceCuanto(t.minutos)}` : "sin contacto todavía";
+  const contacto = t.ultimo ? `revisó ${haceCuanto(t.minutos)}` : "sin contacto todavía";
   if (!t.aparatos?.length) {
     caja.textContent = `Teléfono: sin datos (app vieja)${t.version ? ` · app ${t.version}` : ""} · ${contacto}`;
     return caja;

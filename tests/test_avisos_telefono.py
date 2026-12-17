@@ -125,9 +125,13 @@ def test_contacto_sin_nada_y_con_cada_forma():
 def test_contacto_viejo_es_alerta():
     with basedatos.conexion() as con:
         con.execute("INSERT INTO telefono_contacto (usuario_id, conectado, consulta) VALUES ('u1', ?, ?)",
-                    (_hace(300), _hace(90)))
+                    (_hace(300), _hace(200)))
     c = avisos_telefono.contacto("u1")
-    assert c["ultimo"] == c["consulta"] and 89 <= c["minutos"] <= 91 and c["alerta"]
+    assert c["ultimo"] == c["consulta"] and 199 <= c["minutos"] <= 201 and c["alerta"]
+    avisos_telefono.anotar_contacto("u1", "consulta")   # el telefono quieto 1-2 h no es alerta
+    with basedatos.conexion() as con:
+        con.execute("UPDATE telefono_contacto SET consulta = ? WHERE usuario_id = 'u1'", (_hace(90),))
+    assert not avisos_telefono.contacto("u1")["alerta"]
 
 
 def test_el_flujo_anota_en_linea_mientras_sigue_abierto():
@@ -203,14 +207,15 @@ APARATO = "3f2b9c1e-aaaa-4bbb-8ccc-1234567890ab"
 
 
 def test_el_telefono_dice_sus_permisos_y_solo_se_guarda_lo_conocido(cliente):
-    datos = {"aparato": APARATO, "avisos": True, "notificaciones": True, "bateria": False, "conectado": True,
+    datos = {"aparato": APARATO, "avisos": True, "notificaciones": True, "bateria": False, "alarmas_exactas": True,
+             "conectado": True,
              "microfono": True, "canal_jarvis": True, "version": 15, "android": 36, "fabricante": "samsung",
              "modelo": "SM-S942B<script>", "imei": "123456789012345", "serial": "X", "notificaciones_extra": 1}
     r = cliente.post("/api/avisos/telefono/estado", json=datos)
     assert r.status_code == 200
     (a,) = cliente.get("/api/avisos/telefono/contacto").json()["aparatos"]
     assert {k: v for k, v in a.items() if k not in ("reportado", "minutos")} == {
-        "avisos": True, "notificaciones": True, "bateria": False, "conectado": True, "microfono": True,
+        "avisos": True, "notificaciones": True, "bateria": False, "alarmas_exactas": True, "microfono": True,
         "canal_jarvis": True, "version": 15, "android": 36, "fabricante": "samsung", "modelo": "SM-S942Bscript"}
     assert a["minutos"] == 0
     # el mismo aparato otra vez: se reemplaza, no se suma

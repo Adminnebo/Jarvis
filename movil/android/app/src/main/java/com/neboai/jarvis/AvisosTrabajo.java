@@ -22,22 +22,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
 /**
- * El respaldo de los avisos del teléfono (APK v15). Cada 15 minutos (lo mínimo de
- * WorkManager; con el teléfono dormido Android lo corre en sus ventanas de mantenimiento):
+ * La revisión de fondo de los avisos (v15, sin notificación fija ni servicio en primer plano).
  *
- *  - si la conexión en vivo de AvisosServicio está viva, no hace nada;
- *  - si no, trae los avisos de una vez (GET /api/avisos/telefono/pendientes, la misma lista
- *    que manda la conexión en vivo, con la cookie de la app) y los muestra con el mismo
- *    «mostrados»: nada sale dos veces;
- *  - y vuelve a arrancar el servicio. Android 12+ solo lo deja desde segundo plano si Jarvis
- *    tiene «Batería sin restricciones»; si no, el servicio vuelve al abrir la app y mientras
- *    tanto los avisos llegan por aquí, con hasta 15 min (o más, si el teléfono duerme) de
- *    atraso.
- *
- * Sin Firebase ni Google Play Services, a propósito.
+ * Trae de una vez (GET /api/avisos/telefono/pendientes?programados=1) la lista de avisos sin
+ * ver, que muestra Avisos.aplicar, y lo que tiene hora en las próximas horas, que queda en
+ * alarmas locales (Alarmas). La corren WorkManager cada 15 min (lo mínimo; con el teléfono
+ * quieto Android la junta en sus ventanas de mantenimiento), la alarma de revisión de cada
+ * 15 min (AvisosAlarma) y la app al abrirse. Sin Firebase ni Google Play Services.
  */
 public class AvisosTrabajo extends Worker {
     static final String NOMBRE = "jarvis-avisos";
+    private static final Object CANDADO = new Object();
 
     public AvisosTrabajo(@NonNull Context contexto, @NonNull WorkerParameters parametros) {
         super(contexto, parametros);
@@ -50,7 +45,7 @@ public class AvisosTrabajo extends Worker {
                     .build();
             WorkManager.getInstance(c).enqueueUniquePeriodicWork(NOMBRE, ExistingPeriodicWorkPolicy.KEEP, pedido);
         } catch (Exception e) {
-            // sin WorkManager (no debería pasar): queda la conexión en vivo
+            // sin WorkManager (no debería pasar): queda la alarma de revisión
         }
     }
 
@@ -66,32 +61,48 @@ public class AvisosTrabajo extends Worker {
     @Override
     public Result doWork() {
         Context c = getApplicationContext();
-        if (!AvisosServicio.activado(c)) {
+        if (!Avisos.activado(c)) {
             cancelar(c);
             return Result.success();
         }
-        EstadoTelefono.reportar(c, false);   // cómo están los permisos (como mucho cada ~15 min)
-        if (AvisosServicio.viva()) return Result.success();
-        AvisosServicio.arrancar(c);   // puede negarse en segundo plano: igual se traen los avisos
-        try {
-            JSONObject respuesta = traer(c);
-            if (respuesta != null) {
-                AvisosServicio.crearCanales(c);
-                AvisosServicio.aplicar(c, respuesta.optJSONArray("avisos"));
-            }
-        } catch (Exception e) {
-            // sin red o respuesta rota: la próxima vuelta
-        }
-        return Result.success();
+        Alarmas.programarRevision(c);   // por si Android borró la alarma (app forzada a cerrar)
+        revisar(c, 5 * 60 * 1000L);
+        return Result.success();   // un fallo de red se reintenta en la próxima vuelta
     }
 
-    /** La lista de avisos sin ver, o null si no hubo (sin sesión, sin red, otro error). */
+    /** Hace una revisión si la última fue hace más de `minimoMs` (0 = siempre). Bloqueante. */
+    static void revisar(Context c, long minimoMs) {
+        synchronized (CANDADO) {
+            long ahora = System.currentTimeMillis();
+            if (ahora - Avisos.prefs(c).getLong("ultima_revision", 0) < minimoMs) return;
+            try {
+                JSONObject respuesta = traer(c);
+                if (respuesta != null) {
+                    Avisos.crearCanales(c);
+                    Avisos.aplicar(c, respuesta.optJSONArray("avisos"));
+                    Alarmas.sincronizar(c, respuesta.optJSONArray("programados"));
+                    Avisos.prefs(c).edit().putLong("ultima_revision", ahora).apply();
+                }
+            } catch (Exception e) {
+                // sin red o respuesta rota: la próxima vuelta
+            }
+        }
+        EstadoTelefono.reportar(c, false);   // cómo están los permisos (como mucho cada ~15 min)
+    }
+
+    static void revisarEnOtroHilo(Context c, long minimoMs) {
+        Context app = c.getApplicationContext();
+        new Thread(() -> revisar(app, minimoMs), "avisos-revision").start();
+    }
+
+    /** La lista de avisos sin ver y lo programado, o null si no hubo (sin sesión, sin red, otro error). */
     static JSONObject traer(Context c) throws Exception {
-        String base = AvisosServicio.prefs(c).getString("base", AvisosServicio.BASE);
-        HttpURLConnection con = (HttpURLConnection) new URL(base + "/api/avisos/telefono/pendientes").openConnection();
+        String base = Avisos.prefs(c).getString("base", Avisos.BASE);
+        HttpURLConnection con = (HttpURLConnection) new URL(base + "/api/avisos/telefono/pendientes?programados=1")
+                .openConnection();
         try {
-            con.setConnectTimeout(15000);
-            con.setReadTimeout(20000);
+            con.setConnectTimeout(8000);   // al despertar por una alarma Android da ~10 s
+            con.setReadTimeout(15000);
             con.setInstanceFollowRedirects(false);   // la cookie de Jarvis no sale a ningún otro lado
             con.setRequestProperty("Accept", "application/json");
             String cookie = CookieManager.getInstance().getCookie(base);

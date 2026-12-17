@@ -22,9 +22,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Puente de web/notificaciones.js al servicio de avisos (AvisosServicio): encenderlo,
- * apagarlo, ver cómo está y pedir que la batería no lo mate. Al tocar una notificación
- * avisa a la página con el evento «abrir» ({aviso, jid}), también si la app estaba cerrada.
+ * Puente de web/notificaciones.js a los avisos del teléfono (Avisos, v15 sin notificación
+ * fija): encenderlos, apagarlos, ver cómo están y pedir que la batería no los frene. Con la
+ * app en pantalla abre la conexión en vivo (ConexionEnVivo) y la cierra al salir. Al tocar
+ * una notificación avisa a la página con el evento «abrir» ({aviso, jid, tipo}), también si
+ * la app estaba cerrada.
  */
 @CapacitorPlugin(name = "Avisos", permissions = {
         @Permission(alias = "notificaciones", strings = { Manifest.permission.POST_NOTIFICATIONS }) })
@@ -32,17 +34,31 @@ public class AvisosPlugin extends Plugin {
 
     @Override
     public void load() {
-        if (AvisosServicio.activado(getContext())) AvisosServicio.arrancar(getContext());
+        Avisos.crearCanales(getContext());   // también borra el canal de la notificación fija de antes
+        if (Avisos.activado(getContext())) Avisos.arrancar(getContext());
         EstadoTelefono.reportarEnOtroHilo(getContext());
         if (getActivity() != null) revisar(getActivity().getIntent());
     }
 
-    /** Al volver a la app: si el ahorro de batería mató la conexión, se levanta (en primer plano Android deja). */
+    /** Al volver a la app: conexión en vivo mientras está en pantalla y una revisión (trae lo
+        programado y vuelve a poner las alarmas por si Android las borró). */
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
-        if (AvisosServicio.activado(getContext()) && !AvisosServicio.viva()) AvisosServicio.arrancar(getContext());
-        EstadoTelefono.reportarEnOtroHilo(getContext());   // p. ej. volvió de dar «Batería sin restricciones»
+        if (Avisos.activado(getContext())) {
+            Avisos.arrancar(getContext());
+            ConexionEnVivo.iniciar(getContext());
+            AvisosTrabajo.revisarEnOtroHilo(getContext(), 60 * 1000L);   // también reporta los permisos
+        } else {
+            EstadoTelefono.reportarEnOtroHilo(getContext());
+        }
+    }
+
+    /** Al salir de la app: sin conexión en vivo (lo de fondo lo llevan la revisión y las alarmas). */
+    @Override
+    protected void handleOnPause() {
+        ConexionEnVivo.detener();
+        super.handleOnPause();
     }
 
     @Override
@@ -52,10 +68,11 @@ public class AvisosPlugin extends Plugin {
     }
 
     private void revisar(Intent intent) {
-        if (intent == null || !AvisosServicio.ABRIR.equals(intent.getAction())) return;
+        if (intent == null || !Avisos.ABRIR.equals(intent.getAction())) return;
         JSObject o = new JSObject();
         o.put("aviso", intent.getStringExtra("aviso"));
         o.put("jid", intent.getStringExtra("jid"));
+        o.put("tipo", intent.getStringExtra("tipo"));
         notifyListeners("abrir", o, true);   // se guarda hasta que la página escuche
         intent.setAction(Intent.ACTION_MAIN);   // que girar la pantalla no lo repita
     }
@@ -76,17 +93,18 @@ public class AvisosPlugin extends Plugin {
     }
 
     private void encender(PluginCall call) {
-        String base = call.getString("base", AvisosServicio.BASE);
-        AvisosServicio.prefs(getContext()).edit().putBoolean("activo", true).putString("base", base).apply();
-        AvisosServicio.arrancar(getContext());
-        EstadoTelefono.reportarEnOtroHilo(getContext());
+        String base = call.getString("base", Avisos.BASE);
+        Avisos.prefs(getContext()).edit().putBoolean("activo", true).putString("base", base).apply();
+        Avisos.arrancar(getContext());
+        ConexionEnVivo.iniciar(getContext());
+        AvisosTrabajo.revisarEnOtroHilo(getContext(), 0);
         call.resolve(estadoActual());
     }
 
     @PluginMethod
     public void desactivar(PluginCall call) {
-        AvisosServicio.prefs(getContext()).edit().putBoolean("activo", false).apply();
-        AvisosServicio.detener(getContext());
+        Avisos.prefs(getContext()).edit().putBoolean("activo", false).apply();
+        Avisos.detener(getContext());
         EstadoTelefono.reportarEnOtroHilo(getContext());
         call.resolve(estadoActual());
     }
@@ -181,9 +199,11 @@ public class AvisosPlugin extends Plugin {
 
     private JSObject estadoActual() {
         JSObject o = new JSObject();
-        o.put("activo", AvisosServicio.activado(getContext()));
-        o.put("conectado", AvisosServicio.conectado);
-        o.put("situacion", AvisosServicio.situacion);
+        o.put("activo", Avisos.activado(getContext()));
+        o.put("conectado", ConexionEnVivo.viva());   // solo con la app en pantalla
+        long revision = Avisos.prefs(getContext()).getLong("ultima_revision", 0);
+        o.put("revisadoHaceMin", revision == 0 ? -1 : (System.currentTimeMillis() - revision) / 60000);
+        o.put("alarmasExactas", Alarmas.exactasPermitidas(getContext()));
         o.put("permiso", Build.VERSION.SDK_INT < 33 || getPermissionState("notificaciones") == PermissionState.GRANTED);
         PowerManager pm = getContext().getSystemService(PowerManager.class);
         o.put("bateria", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
@@ -194,9 +214,9 @@ public class AvisosPlugin extends Plugin {
         androidx.core.app.NotificationManagerCompat nmc = androidx.core.app.NotificationManagerCompat.from(getContext());
         o.put("notificacionesApp", nmc.areNotificationsEnabled());
         android.app.NotificationManager nm = getContext().getSystemService(android.app.NotificationManager.class);
-        o.put("canalJarvis", AvisosServicio.canalEncendido(nm, "avisos-jarvis"));
-        o.put("canalWhatsapp", AvisosServicio.canalEncendido(nm, "avisos-whatsapp"));
-        o.put("respaldo", true);   // v15+: la consulta de cada 15 min (AvisosTrabajo)
+        o.put("canalJarvis", Avisos.canalEncendido(nm, "avisos-jarvis"));
+        o.put("canalWhatsapp", Avisos.canalEncendido(nm, "avisos-whatsapp"));
+        o.put("respaldo", true);   // v15+: revisión cada 15 min y alarmas, sin notificación fija
         return o;
     }
 }

@@ -32,6 +32,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     claves_propias,
     avisos,
     avisos_telefono,
+    telefono_programados,
     higgsfield,
     accesos,
     redactor,
@@ -2306,11 +2307,16 @@ def avisos_del_telefono(peticion: Request):
 
 
 @app.get("/api/avisos/telefono/pendientes")
-def avisos_del_telefono_de_una_vez(peticion: Request):
-    """La misma lista que el primer evento de /api/avisos/telefono, sin quedarse conectado:
-    la consulta de respaldo del APK v15 (cada 15 min si la conexion en vivo esta caida)."""
-    avisos_telefono.anotar_desde(peticion.state.usuario.id, "consulta", peticion.headers)
-    return {"avisos": avisos_telefono.pendientes(peticion.state.usuario.id)}
+def avisos_del_telefono_de_una_vez(peticion: Request, programados: int = 0):
+    """La misma lista que el primer evento de /api/avisos/telefono, sin quedarse conectado: la
+    revision del APK v15 (cada 15 min). Con programados=1, tambien lo que tiene hora en las
+    proximas horas (telefono_programados.py) para las alarmas del telefono."""
+    uid = peticion.state.usuario.id
+    avisos_telefono.anotar_desde(uid, "consulta", peticion.headers)
+    respuesta = {"avisos": avisos_telefono.pendientes(uid)}
+    if programados:
+        respuesta["programados"] = telefono_programados.programados(uid)
+    return respuesta
 
 
 @app.get("/api/avisos/telefono/contacto")

@@ -1,9 +1,10 @@
 /* Notificaciones del teléfono para los avisos importantes de WhatsApp (solo en el APK v6+).
 
-   El plugin nativo Avisos (movil/, AvisosPlugin + AvisosServicio) queda conectado a
-   /api/avisos/telefono y pone en la barra los avisos de WhatsApp sin ver; se quitan solos
-   al leer el chat (en el WhatsApp del teléfono o en Jarvis). Aquí: encenderlo y apagarlo
-   desde Integraciones, y abrir el chat al tocar una notificación (estructura.js). */
+   El plugin nativo Avisos (movil/, AvisosPlugin + Avisos) pone en la barra los avisos sin
+   ver; se quitan solos al leer el chat (en el WhatsApp del teléfono o en Jarvis). Desde la
+   v15 sin notificación fija: revisa cada 15 min, pone alarmas para lo que tiene hora y, con
+   la app abierta, queda conectado a /api/avisos/telefono. Aquí: encenderlo y apagarlo desde
+   Integraciones, y abrir lo tocado en una notificación (estructura.js). */
 
 // Como en agenda.js: Capacitor solo atiende los plugins que pide el marco principal.
 function capacitor() {
@@ -97,6 +98,7 @@ export function resumenDelAparato(a) {
   if (a.notificaciones && a.canal_jarvis === false) notificaciones = "⚠️ (Al día apagado)";
   partes.push(`notificaciones ${notificaciones}`);
   partes.push(`batería ${si(a.bateria)}`);
+  if (a.alarmas_exactas === false) partes.push("alarmas a la hora ⚠️");
   partes.push(`micrófono ${si(a.microfono)}`);
   return partes.join(" · ");
 }
@@ -151,4 +153,15 @@ export function medidorDeLentes(a) {
   if (a.lentes_cerca) return `Lentes: vinculados ✅ · 🟢 conectados al teléfono (${haceCuanto(a.minutos)})`;
   const visto = a.lentes_minutos != null ? `vistos por última vez ${haceCuanto(a.lentes_minutos)}` : "no conectados al teléfono";
   return `Lentes: vinculados ✅ · 🟡 ${visto}`;
+}
+
+/** Al tocar una notificación: el aviso queda visto y se abre lo suyo. Solo en el marco de arriba.
+    tipo (v15): lo que salió por una alarma del teléfono (recordatorio, reunion, al_dia) llega sin id. */
+export function alTocarUnAviso(abrirChat) {
+  const avisos = avisosNativos();
+  if (!avisos || window.top !== window) return;
+  avisos.addListener("abrir", ({ aviso, jid, tipo }) => {
+    if (aviso) fetch(`/api/avisos/${encodeURIComponent(aviso)}/visto`, { method: "POST" }).catch(() => {});
+    abrirChat(jid || null, aviso || null, tipo || null);   // aviso «jv…»: lo de Jarvis (entrega.py), no un chat
+  });
 }

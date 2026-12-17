@@ -1,6 +1,6 @@
-"""Las notificaciones del telefono (APK v6, AvisosServicio): los avisos de WhatsApp sin ver.
+"""Las notificaciones del telefono (APK v6+, movil/.../Avisos.java): los avisos sin ver.
 
-El servicio de Android queda conectado a /api/avisos/telefono (Server-Sent Events) y
+El telefono se conecta a /api/avisos/telefono (Server-Sent Events) y
 recibe la lista entera de avisos de WhatsApp sin ver cada vez que cambia. Con esa lista
 muestra lo nuevo y quita de la barra lo que ya no esta: un aviso deja de estar cuando
 queda visto, y queda visto al leer ese chat (en el WhatsApp del telefono, que Evolution
@@ -12,10 +12,12 @@ Jarvis pasivo (2026-12-16): tambien lo que Jarvis le entrega a la persona (entre
 resumen «Al día», recordatorios) si ella dejo encendido el canal del telefono. Esos llevan
 "canal": "jarvis" y un id que empieza con «jv».
 
-APK v15: el ahorro de bateria corta la conexion en segundo plano (Xiaomi, Samsung). Por
-eso hay tambien una consulta suelta (/api/avisos/telefono/pendientes, la misma lista) que
-el telefono hace cada 15 min si no esta conectado, y se anota cuando se supo de cada
-telefono (telefono_contacto) para ver en Integraciones y en Cuentas si le estan llegando.
+APK v15, sin notificacion fija (Ed, 2026-12-17: nada permanente en la barra): la conexion en
+vivo solo queda abierta con la app en pantalla. Con la app cerrada el telefono revisa cada
+15 min con una consulta suelta (/api/avisos/telefono/pendientes, la misma lista, mas lo que
+tiene hora para sus alarmas: telefono_programados.py). Cada item lleva una «clave» (la misma
+de la alarma) para no mostrar dos veces lo mismo. Se anota cuando se supo de cada telefono
+(telefono_contacto) para ver en Integraciones y en Cuentas si le estan llegando.
 
 Reuniones (2026-12-17): el aviso de una reunion que empieza (calendario.py, Google u Outlook)
 tambien va al telefono, con el mismo canal del telefono de entrega.py. Lleva "canal": "jarvis",
@@ -34,11 +36,14 @@ MAXIMO = 20
 REVISAR_CADA = 3.0    # segundos entre miradas a la base
 LATIDO = 40.0         # el telefono corta si no oye nada en 100 s
 ANOTAR_CADA = 300.0   # mientras la conexion sigue abierta, cada cuanto se anota «en linea»
-SIN_CONTACTO = timedelta(hours=1)   # mas que esto sin saber del telefono: algo lo frena
+# Mas que esto sin saber del telefono: algo lo frena. Con el telefono quieto (Doze) Android
+# espacia la revision de cada 15 min; 3 h ya no es normal salvo de noche.
+SIN_CONTACTO = timedelta(hours=3)
 COMO = {"conectado", "en_linea", "consulta"}
 # Lo que el APK v15 dice de sus permisos (EstadoTelefono.java): solo estas claves.
-ESTADO_SI_NO = ("avisos", "notificaciones", "canal_jarvis", "canal_whatsapp", "bateria", "conectado", "microfono",
-                "lentes_cerca", "lentes_voz")
+# alarmas_exactas: si Android deja poner las alarmas a la hora justa (recordatorios, reuniones).
+ESTADO_SI_NO = ("avisos", "notificaciones", "canal_jarvis", "canal_whatsapp", "bateria", "alarmas_exactas",
+                "microfono", "lentes_cerca", "lentes_voz")
 # Los lentes (por el telefono, lentes/EstadoLentes.kt): si la app esta registrada en Meta AI.
 LENTES_REGISTRO = {"registrado", "conectando", "desconectando", "sin_conectar", "no_disponible"}
 APARATO = re.compile(r"^[A-Za-z0-9-]{8,64}$")
@@ -86,11 +91,11 @@ def reuniones_para_el_telefono(usuario_id: str) -> list[dict]:
     desde = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT id, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
+            "SELECT id, app, ref, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
             "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
     return [{"id": f["id"], "jid": "", "nombre": f"📅 {f['remitente'] or 'Reunión'}",
              "texto": texto_de_reunion(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
-             "tipo": "reunion"} for f in filas]
+             "tipo": "reunion", "clave": f"{f['app']}:{f['ref']}"} for f in filas]
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:
