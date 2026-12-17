@@ -1,9 +1,19 @@
 """Margenes de una cotizacion: por producto, general y precio minimo.
 
-Calculo puro, sin red ni estado. El margen es SOBRE EL COSTO (decision del
-2026-10-29): costo 100 con 50% sale a 150. El costo del catalogo de JH esta en
-la misma base que sus precios (los dos con ITBIS adentro), asi que se comparan
-directo.
+Calculo puro, sin red ni estado. Dos cuentas distintas, cada una con su uso:
+
+- COTIZAR al costo con un margen (precio_con_margen) usa la cuenta del ERP de
+  JH, sobre el precio de venta: precio = costo / (1 - margen). Costo 100 con
+  10% sale a 111.11, no a 110. Es la misma con que JH arma sus listas P1..P7
+  (P6 del 307089 = 12.81 / 0.90 = 14.23) y la de sus cotizaciones a mano
+  (la 88060 del 2026-12-17). Antes Jarvis sumaba el % al costo (100 + 10% =
+  110) y sus cotizaciones salian mas baratas que las del ERP.
+- ANALIZAR (margen, analizar, precio_minimo) sigue dando el margen sobre el
+  costo (decision del 2026-10-29), y ademas `margen_venta`, el de JH, para
+  poder decir los dos.
+
+El costo del catalogo de JH esta en la misma base que sus precios (los dos con
+ITBIS adentro), asi que se comparan directo.
 """
 
 import math
@@ -54,12 +64,24 @@ def margen(precio: float, costo: float | None) -> float | None:
     return (float(precio) - costo) / costo * 100
 
 
+def margen_sobre_venta(precio: float, costo: float | None) -> float | None:
+    """% sobre el precio de venta (la cuenta de JH), o None si no hay costo o precio."""
+    if not costo or not precio:
+        return None
+    return (float(precio) - costo) / float(precio) * 100
+
+
 def precio_con_margen(costo: float, por_ciento: float) -> float:
-    return round(costo * (1 + por_ciento / 100), 2)
+    """El precio que deja `por_ciento` de margen como lo cuenta el ERP de JH,
+    sobre el precio de venta: costo / (1 - %/100). 12.81 con 10% = 14.23."""
+    if not 0 <= por_ciento < 100:
+        raise ValueError("El margen sobre la venta tiene que ser de 0 a menos de 100.")
+    return round(costo / (1 - por_ciento / 100), 2)
 
 
 def analizar(lineas: list[dict]) -> dict:
-    """Costo, venta, ganancia y margen general (sobre el costo).
+    """Costo, venta, ganancia y margen general: `margen` sobre el costo y
+    `margen_venta` sobre la venta (el de JH).
 
     Las lineas sin costo no entran en el calculo: se devuelven aparte para
     decir cuantas son. `venta_total` si las incluye, porque es lo que se cobra.
@@ -84,6 +106,7 @@ def analizar(lineas: list[dict]) -> dict:
         "venta_total": sum(float(l["precio_unitario"]) * float(l["cantidad"]) for l in lineas),
         "ganancia": ganancia,
         "margen": ganancia / costo * 100 if costo else None,
+        "margen_venta": ganancia / venta * 100 if venta else None,
         "sin_costo": sin_costo,
         "a_perdida": a_perdida,
     }

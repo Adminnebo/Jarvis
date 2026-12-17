@@ -4,6 +4,9 @@
    Lo controla el servidor (403 a cualquier otro); esconder el botón es comodidad. */
 
 import { avisar, confirmar } from "./dialogo.js";
+import {
+  desvinculados, haceCuanto, medidorDeLentes, medidorDelAparato, resumenDelAparato, textoDelHistorial,
+} from "./notificaciones.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-cuentas");
@@ -173,7 +176,7 @@ function tarjetaDeCuenta(c) {
   const aparatos = el("div", "cuentas-aparatos");
   for (const d of c.dispositivos) {
     const fila = el("div", "cuentas-aparato");
-    fila.append(el("span", "", `${d.tipo === "lentes" ? "Lentes" : "Reloj"} · ${d.nombre} · usado ${fecha(d.ultimo_uso)}`));
+    fila.append(el("span", "", medidorDelAparato(d)));
     fila.append(boton("Quitar", async () => {
       const ok = await confirmar(`¿Quitar «${d.nombre}» de ${c.nombre}? El aparato deja de funcionar y habrá que vincularlo de nuevo.`,
         { si: "Quitar", peligro: true });
@@ -216,10 +219,39 @@ function tarjetaDeCuenta(c) {
     }));
   }
 
-  tarjeta.append(cabecera, destino, detalle);
+  const telefono = lineasDelTelefono(c.telefono);
+  if (c.telefono?.alerta) etiquetas.append(chip("Teléfono sin contacto", "chip-alerta"));
+  // Lentes (por el teléfono), 🔴 lo desvinculado y lo último que pasó con los aparatos.
+  const lentes = medidorDeLentes(c.telefono?.aparatos?.[0]);
+  if (lentes) telefono.append(el("br"), lentes);
+  for (const linea of desvinculados(c.historial_aparatos, c.dispositivos)) telefono.append(el("br"), linea);
+  const ultimo = (c.historial_aparatos || [])[0];
+  if (ultimo && ultimo.accion === "vinculado") telefono.append(el("br"), `Último cambio: ${textoDelHistorial(ultimo)}`);
+
+  tarjeta.append(cabecera, destino, detalle, telefono);
   if (c.dispositivos.length) tarjeta.append(aparatos);
   tarjeta.append(acciones);
   return tarjeta;
+}
+
+/** Cómo tiene el teléfono los permisos (APK v15+) y cuándo se supo de él (avisos_telefono.py):
+    «Samsung SM-S942B · app 15 · notificaciones ✅ · batería ⚠️ · micrófono ✅ · revisó hace 3 min». */
+function lineasDelTelefono(t) {
+  const caja = el("div", `fuente-estado${t?.alerta ? " mal" : ""}`);
+  if (!t) {
+    caja.textContent = "Teléfono: sin datos (nunca se conectó o app vieja)";
+    return caja;
+  }
+  const contacto = t.ultimo ? `revisó ${haceCuanto(t.minutos)}` : "sin contacto todavía";
+  if (!t.aparatos?.length) {
+    caja.textContent = `Teléfono: sin datos (app vieja)${t.version ? ` · app ${t.version}` : ""} · ${contacto}`;
+    return caja;
+  }
+  t.aparatos.forEach((a, i) => {
+    if (i) caja.append(el("br"));
+    caja.append(`${resumenDelAparato(a)} · ${i === 0 ? contacto : `revisado ${haceCuanto(a.minutos)}`}`);
+  });
+  return caja;
 }
 
 function pintarServidor() {

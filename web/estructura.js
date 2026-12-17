@@ -619,8 +619,10 @@ async function arrancar() {
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   reportarVersion();   // en el APK: Jarvis sabe que version tiene y avisa si hay una nueva (app-movil.js)
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
-  alTocarUnAviso((jid, aviso) => {
+  alTocarUnAviso((jid, aviso, tipo) => {
     if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso);
+    else if (!aviso && tipo === "reunion") ir("calendario");      // salió por una alarma del teléfono (v15)
+    else if (!aviso && tipo) abrirDeJarvis();                      // recordatorio o «Al día» por alarma
     else if (!jid) abrirAvisoSinChat(aviso);
     else abrirChatDeWhatsApp(jid);
     cargarAvisos();

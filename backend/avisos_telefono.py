@@ -1,6 +1,6 @@
-"""Las notificaciones del telefono (APK v6, AvisosServicio): los avisos de WhatsApp sin ver.
+"""Las notificaciones del telefono (APK v6+, movil/.../Avisos.java): los avisos sin ver.
 
-El servicio de Android queda conectado a /api/avisos/telefono (Server-Sent Events) y
+El telefono se conecta a /api/avisos/telefono (Server-Sent Events) y
 recibe la lista entera de avisos de WhatsApp sin ver cada vez que cambia. Con esa lista
 muestra lo nuevo y quita de la barra lo que ya no esta: un aviso deja de estar cuando
 queda visto, y queda visto al leer ese chat (en el WhatsApp del telefono, que Evolution
@@ -11,6 +11,14 @@ Decision de Ed (2026-12-08): solo los avisos importantes de WhatsApp, no cada me
 Jarvis pasivo (2026-12-16): tambien lo que Jarvis le entrega a la persona (entrega.py: el
 resumen «Al día», recordatorios) si ella dejo encendido el canal del telefono. Esos llevan
 "canal": "jarvis" y un id que empieza con «jv».
+
+APK v15, sin notificacion fija (Ed, 2026-12-17: nada permanente en la barra): la conexion en
+vivo solo queda abierta con la app en pantalla. Con la app cerrada el telefono revisa cada
+15 min con una consulta suelta (/api/avisos/telefono/pendientes, la misma lista, mas lo que
+tiene hora para sus alarmas: telefono_programados.py). Cada item lleva una «clave» (la misma
+de la alarma) para no mostrar dos veces lo mismo. Se anota cuando se supo de cada telefono
+(telefono_contacto) para ver en Integraciones y en Cuentas si le estan llegando.
+
 Reuniones (2026-12-17): el aviso de una reunion que empieza (calendario.py, Google u Outlook)
 tambien va al telefono, con el mismo canal del telefono de entrega.py. Lleva "canal": "jarvis",
 "tipo": "reunion" y jid vacio: al tocarlo, la web abre el Calendario.
@@ -27,6 +35,19 @@ DIAS = 2              # lo mas viejo que se notifica
 MAXIMO = 20
 REVISAR_CADA = 3.0    # segundos entre miradas a la base
 LATIDO = 40.0         # el telefono corta si no oye nada en 100 s
+ANOTAR_CADA = 300.0   # mientras la conexion sigue abierta, cada cuanto se anota «en linea»
+# Mas que esto sin saber del telefono: algo lo frena. Con el telefono quieto (Doze) Android
+# espacia la revision de cada 15 min; 3 h ya no es normal salvo de noche.
+SIN_CONTACTO = timedelta(hours=3)
+COMO = {"conectado", "en_linea", "consulta"}
+# Lo que el APK v15 dice de sus permisos (EstadoTelefono.java): solo estas claves.
+# alarmas_exactas: si Android deja poner las alarmas a la hora justa (recordatorios, reuniones).
+ESTADO_SI_NO = ("avisos", "notificaciones", "canal_jarvis", "canal_whatsapp", "bateria", "alarmas_exactas",
+                "microfono", "lentes_cerca", "lentes_voz")
+# Los lentes (por el telefono, lentes/EstadoLentes.kt): si la app esta registrada en Meta AI.
+LENTES_REGISTRO = {"registrado", "conectando", "desconectando", "sin_conectar", "no_disponible"}
+APARATO = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+MAX_APARATOS = 5   # por persona: los mas viejos se borran
 
 
 def pendientes(usuario_id: str) -> list[dict]:
@@ -70,11 +91,11 @@ def reuniones_para_el_telefono(usuario_id: str) -> list[dict]:
     desde = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT id, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
+            "SELECT id, app, ref, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
             "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
     return [{"id": f["id"], "jid": "", "nombre": f"📅 {f['remitente'] or 'Reunión'}",
              "texto": texto_de_reunion(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
-             "tipo": "reunion"} for f in filas]
+             "tipo": "reunion", "clave": f"{f['app']}:{f['ref']}"} for f in filas]
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:
@@ -86,10 +107,12 @@ def vistos_del_chat(usuario_id: str, jid: str) -> int:
                            "AND hilo = ? AND visto = 0", (usuario_id, jid)).rowcount
 
 
-async def flujo(usuario_id: str, peticion, revisar: float = REVISAR_CADA, latido: float = LATIDO):
+async def flujo(usuario_id: str, peticion, revisar: float = REVISAR_CADA, latido: float = LATIDO,
+                anotar: float = ANOTAR_CADA):
     """Server-Sent Events: la lista cada vez que cambia (y la primera vez siempre)."""
     anterior = None
     callado = 0.0
+    sin_anotar = 0.0
     while not await peticion.is_disconnected():
         lista = await asyncio.to_thread(pendientes, usuario_id)
         if lista != anterior:
@@ -99,5 +122,186 @@ async def flujo(usuario_id: str, peticion, revisar: float = REVISAR_CADA, latido
         elif callado >= latido:
             callado = 0.0
             yield ": latido\n\n"
+        if sin_anotar >= anotar:
+            sin_anotar = 0.0
+            await asyncio.to_thread(_anotar_sin_fallar, usuario_id, "en_linea")
         await asyncio.sleep(revisar)
         callado += revisar
+        sin_anotar += revisar
+
+
+# --------------------------------------------------------------------------
+# Cuando se supo del telefono de cada persona
+# --------------------------------------------------------------------------
+
+def _ahora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def anotar_contacto(usuario_id: str, como: str, version: int | None = None) -> None:
+    """El servicio del telefono abrio la conexion (conectado), sigue con ella abierta
+    (en_linea) o hizo la consulta de respaldo (consulta). version: la del APK si la dijo."""
+    if not usuario_id or como not in COMO:
+        return
+    cuando = _ahora().isoformat(timespec="seconds")
+    with basedatos.conexion() as con:
+        con.execute(f"INSERT INTO telefono_contacto (usuario_id, {como}, version) VALUES (?, ?, ?) "
+                    f"ON CONFLICT (usuario_id) DO UPDATE SET {como} = excluded.{como}, "
+                    "version = COALESCE(excluded.version, telefono_contacto.version)",
+                    (usuario_id, cuando, version))
+
+
+def anotar_desde(usuario_id: str, como: str, cabeceras) -> None:
+    """Lo mismo, leyendo la version de la app de la cabecera X-Jarvis-Movil-Version."""
+    from . import movil_version
+
+    _anotar_sin_fallar(usuario_id, como, movil_version.leer_cabecera(cabeceras))
+
+
+def _anotar_sin_fallar(usuario_id: str, como: str, version: int | None = None) -> None:
+    try:
+        anotar_contacto(usuario_id, como, version)
+    except Exception as error:  # noqa: BLE001 - anotar nunca corta los avisos
+        print(f"  AVISO: no pude anotar el contacto del telefono: {error}")
+
+
+def _resumen(fila) -> dict:
+    momentos = [m for m in (fila["conectado"], fila["en_linea"], fila["consulta"]) if m]
+    ultimo = max(momentos) if momentos else None
+    minutos = None
+    if ultimo:
+        try:
+            minutos = max(0, int((_ahora() - datetime.fromisoformat(ultimo)).total_seconds() // 60))
+        except ValueError:
+            minutos = None
+    return {"ultimo": ultimo, "minutos": minutos, "conectado": fila["conectado"], "en_linea": fila["en_linea"],
+            "consulta": fila["consulta"], "version": fila["version"],
+            "alerta": minutos is not None and minutos * 60 > SIN_CONTACTO.total_seconds()}
+
+
+def contacto(usuario_id: str) -> dict:
+    """Lo ultimo que se supo del telefono de esta persona. ultimo None: nunca (o APK < v15
+    que tampoco abrio la conexion desde que existe esta tabla)."""
+    with basedatos.conexion() as con:
+        fila = con.execute("SELECT * FROM telefono_contacto WHERE usuario_id = ?", (usuario_id,)).fetchone()
+    if fila is None:
+        return {"ultimo": None, "minutos": None, "conectado": None, "en_linea": None, "consulta": None,
+                "version": None, "alerta": False}
+    return _resumen(fila)
+
+
+def contactos() -> dict[str, dict]:
+    """El de todos (pestana Cuentas, solo superadmins)."""
+    with basedatos.conexion() as con:
+        filas = con.execute("SELECT * FROM telefono_contacto").fetchall()
+    return {f["usuario_id"]: _resumen(f) for f in filas}
+
+
+# --------------------------------------------------------------------------
+# Como tiene cada telefono los permisos (APK v15+)
+# --------------------------------------------------------------------------
+
+def _texto(valor, largo: int = 40) -> str | None:
+    limpio = re.sub(r"[^A-Za-z0-9 _.+()-]", "", str(valor or ""))[:largo].strip()
+    return limpio or None
+
+
+def _entero(valor, maximo: int) -> int | None:
+    if isinstance(valor, bool) or not isinstance(valor, int) or not 0 <= valor <= maximo:
+        return None
+    return valor
+
+
+def limpiar_estado(datos: dict) -> dict:
+    """Solo lo conocido y con el tipo esperado: lo demas se descarta (nada de identificadores)."""
+    estado = {}
+    for clave in ESTADO_SI_NO:
+        if isinstance(datos.get(clave), bool):
+            estado[clave] = datos[clave]
+    for clave, maximo in (("version", 10**6), ("android", 999)):
+        numero = _entero(datos.get(clave), maximo)
+        if numero is not None:
+            estado[clave] = numero
+    for clave in ("fabricante", "modelo"):
+        texto = _texto(datos.get(clave))
+        if texto:
+            estado[clave] = texto
+    if datos.get("lentes_registro") in LENTES_REGISTRO:
+        estado["lentes_registro"] = datos["lentes_registro"]
+    return estado
+
+
+def guardar_estado(usuario_id: str, aparato: str, datos: dict) -> dict:
+    """Lo que dijo un aparato de esta persona (reemplaza lo anterior de ese aparato)."""
+    if not usuario_id or not APARATO.match(str(aparato or "")):
+        raise ValueError("aparato invalido")
+    if not isinstance(datos, dict):
+        raise ValueError("estado invalido")
+    estado = limpiar_estado(datos)
+    cuando = _ahora().isoformat(timespec="seconds")
+    with basedatos.conexion() as con:
+        # Cuando se vieron los lentes conectados al telefono por ultima vez: si ahora no estan,
+        # se queda el momento de antes (para decir «lentes: sin contacto hace 2 h»).
+        anterior = con.execute("SELECT estado FROM telefono_aparatos WHERE usuario_id = ? AND aparato = ?",
+                               (usuario_id, aparato)).fetchone()
+        if estado.get("lentes_cerca"):
+            estado["lentes_visto"] = cuando
+        elif anterior:
+            try:
+                visto = json.loads(anterior["estado"]).get("lentes_visto")
+            except ValueError:
+                visto = None
+            if visto:
+                estado["lentes_visto"] = visto
+        con.execute("INSERT INTO telefono_aparatos (usuario_id, aparato, estado, reportado) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (usuario_id, aparato) DO UPDATE SET estado = excluded.estado, "
+                    "reportado = excluded.reportado", (usuario_id, aparato, json.dumps(estado), cuando))
+        con.execute("DELETE FROM telefono_aparatos WHERE usuario_id = ? AND aparato NOT IN ("
+                    "SELECT aparato FROM telefono_aparatos WHERE usuario_id = ? ORDER BY reportado DESC LIMIT ?)",
+                    (usuario_id, usuario_id, MAX_APARATOS))
+    return {**estado, "reportado": cuando}
+
+
+def _minutos_desde(momento: str | None) -> int | None:
+    if not momento:
+        return None
+    try:
+        return max(0, int((_ahora() - datetime.fromisoformat(momento)).total_seconds() // 60))
+    except ValueError:
+        return None
+
+
+def _aparato(fila) -> dict:
+    try:
+        estado = json.loads(fila["estado"])
+    except ValueError:
+        estado = {}
+    salida = {**estado, "reportado": fila["reportado"], "minutos": _minutos_desde(fila["reportado"])}
+    if estado.get("lentes_visto"):
+        salida["lentes_minutos"] = _minutos_desde(estado["lentes_visto"])
+    return salida
+
+
+def aparatos(usuario_id: str) -> list[dict]:
+    """Los aparatos de esta persona, el que reporto mas reciente primero. [] = app vieja (< v15)."""
+    with basedatos.conexion() as con:
+        filas = con.execute("SELECT * FROM telefono_aparatos WHERE usuario_id = ? ORDER BY reportado DESC",
+                            (usuario_id,)).fetchall()
+    return [_aparato(f) for f in filas]
+
+
+def diagnostico(usuario_id: str) -> dict:
+    """Ultimo contacto + como tiene los permisos cada aparato (Integraciones › Avisos)."""
+    return {**contacto(usuario_id), "aparatos": aparatos(usuario_id)}
+
+
+def diagnosticos() -> dict[str, dict]:
+    """El de todos los que alguna vez tuvieron telefono (pestana Cuentas, solo superadmins)."""
+    salida = {uid: {**c, "aparatos": []} for uid, c in contactos().items()}
+    with basedatos.conexion() as con:
+        filas = con.execute("SELECT * FROM telefono_aparatos ORDER BY reportado DESC").fetchall()
+    vacio = {"ultimo": None, "minutos": None, "conectado": None, "en_linea": None, "consulta": None,
+             "version": None, "alerta": False}
+    for f in filas:
+        salida.setdefault(f["usuario_id"], {**vacio, "aparatos": []})["aparatos"].append(_aparato(f))
+    return salida

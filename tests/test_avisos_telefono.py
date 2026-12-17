@@ -85,6 +85,184 @@ def test_el_flujo_manda_la_lista_cuando_cambia():
 
 
 # --------------------------------------------------------------------------
+# APK v15: consulta de respaldo, cuando se supo del telefono y «Probar aviso»
+# --------------------------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend import entrega  # noqa: E402
+from backend.main import app  # noqa: E402
+
+
+@pytest.fixture
+def cliente(monkeypatch):
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    c = TestClient(app)
+    c.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
+    return c
+
+
+def _hace(minutos):
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutos)).isoformat(timespec="seconds")
+
+
+def test_contacto_sin_nada_y_con_cada_forma():
+    assert avisos_telefono.contacto("u1")["ultimo"] is None
+    avisos_telefono.anotar_contacto("u1", "conectado", 15)
+    c = avisos_telefono.contacto("u1")
+    assert c["ultimo"] == c["conectado"] and c["minutos"] == 0 and c["version"] == 15 and not c["alerta"]
+    avisos_telefono.anotar_contacto("u1", "consulta")   # sin version: se queda la que habia
+    c = avisos_telefono.contacto("u1")
+    assert c["consulta"] and c["version"] == 15
+    avisos_telefono.anotar_contacto("u1", "otra-cosa")   # no se inventa columnas
+    assert set(avisos_telefono.contactos()) == {"u1"}
+
+
+def test_contacto_viejo_es_alerta():
+    with basedatos.conexion() as con:
+        con.execute("INSERT INTO telefono_contacto (usuario_id, conectado, consulta) VALUES ('u1', ?, ?)",
+                    (_hace(300), _hace(200)))
+    c = avisos_telefono.contacto("u1")
+    assert c["ultimo"] == c["consulta"] and 199 <= c["minutos"] <= 201 and c["alerta"]
+    avisos_telefono.anotar_contacto("u1", "consulta")   # el telefono quieto 1-2 h no es alerta
+    with basedatos.conexion() as con:
+        con.execute("UPDATE telefono_contacto SET consulta = ? WHERE usuario_id = 'u1'", (_hace(90),))
+    assert not avisos_telefono.contacto("u1")["alerta"]
+
+
+def test_el_flujo_anota_en_linea_mientras_sigue_abierto():
+    class Peticion:
+        vueltas = 0
+
+        async def is_disconnected(self):
+            Peticion.vueltas += 1
+            return Peticion.vueltas > 3
+
+    async def correr():
+        async for _ in avisos_telefono.flujo("u1", Peticion(), revisar=1, latido=100, anotar=1):
+            pass
+
+    real = asyncio.sleep
+
+    async def sin_esperar(_):
+        await real(0)
+
+    avisos_telefono.asyncio.sleep = sin_esperar
+    try:
+        asyncio.run(correr())
+    finally:
+        avisos_telefono.asyncio.sleep = real
+    assert avisos_telefono.contacto("u1")["en_linea"]
+
+
+def test_consulta_de_respaldo_da_la_misma_lista_y_se_anota(cliente):
+    aviso(usuario="admin")
+    r = cliente.get("/api/avisos/telefono/pendientes", headers={"X-Jarvis-Movil-Version": "15"})
+    assert r.status_code == 200
+    (a,) = r.json()["avisos"]
+    assert a["jid"] == JID
+    c = cliente.get("/api/avisos/telefono/contacto").json()
+    assert c["consulta"] and c["version"] == 15 and c["minutos"] == 0
+
+
+def test_sin_sesion_no_hay_lista(cliente):
+    for ruta in ("/api/avisos/telefono/pendientes", "/api/avisos/telefono/contacto"):
+        assert TestClient(app).get(ruta, follow_redirects=False).status_code in (401, 303, 307)
+    assert TestClient(app).post("/api/avisos/telefono/probar", follow_redirects=False).status_code in (401, 303, 307)
+
+
+def test_probar_aviso_va_solo_al_telefono_de_quien_lo_pide(cliente):
+    entrega.guardar_canales("admin", telefono=False)   # aun con el canal apagado: es para probar
+    r = cliente.post("/api/avisos/telefono/probar").json()
+    assert r["ok"] and r["nueva"] and r["id"].startswith(entrega.PREFIJO)
+    (t,) = avisos_telefono.pendientes("admin")
+    assert (t["id"], t["canal"], t["tipo"]) == (r["id"], "jarvis", entrega.TIPO_PRUEBA)
+    assert avisos.listar("admin") == []          # sin campanita
+    assert avisos_telefono.pendientes("u1") == []
+    # dos toques seguidos: la misma
+    assert cliente.post("/api/avisos/telefono/probar").json()["id"] == r["id"]
+    # tocarla la quita
+    assert cliente.post(f"/api/avisos/{r['id']}/visto").status_code == 200
+    assert avisos_telefono.pendientes("admin") == []
+
+
+def test_la_prueba_se_quita_sola_a_la_media_hora():
+    id_prueba, _ = entrega.prueba_telefono("u1")
+    assert len(avisos_telefono.pendientes("u1")) == 1
+    with basedatos.conexion() as con:
+        con.execute("UPDATE entregas SET creado = ? WHERE id = ?", (_hace(31), id_prueba))
+    assert avisos_telefono.pendientes("u1") == []
+    # una entrega normal de la misma hora sigue
+    entrega.entregar("u1", "al_dia", "Al día", "hola", ref="r1")
+    with basedatos.conexion() as con:
+        con.execute("UPDATE entregas SET creado = ? WHERE tipo = 'al_dia'", (_hace(31),))
+    assert len(avisos_telefono.pendientes("u1")) == 1
+
+
+APARATO = "3f2b9c1e-aaaa-4bbb-8ccc-1234567890ab"
+
+
+def test_el_telefono_dice_sus_permisos_y_solo_se_guarda_lo_conocido(cliente):
+    datos = {"aparato": APARATO, "avisos": True, "notificaciones": True, "bateria": False, "alarmas_exactas": True,
+             "conectado": True,
+             "microfono": True, "canal_jarvis": True, "version": 15, "android": 36, "fabricante": "samsung",
+             "modelo": "SM-S942B<script>", "imei": "123456789012345", "serial": "X", "notificaciones_extra": 1}
+    r = cliente.post("/api/avisos/telefono/estado", json=datos)
+    assert r.status_code == 200
+    (a,) = cliente.get("/api/avisos/telefono/contacto").json()["aparatos"]
+    assert {k: v for k, v in a.items() if k not in ("reportado", "minutos")} == {
+        "avisos": True, "notificaciones": True, "bateria": False, "alarmas_exactas": True, "microfono": True,
+        "canal_jarvis": True, "version": 15, "android": 36, "fabricante": "samsung", "modelo": "SM-S942Bscript"}
+    assert a["minutos"] == 0
+    # el mismo aparato otra vez: se reemplaza, no se suma
+    cliente.post("/api/avisos/telefono/estado", json={**datos, "bateria": True})
+    (a,) = cliente.get("/api/avisos/telefono/contacto").json()["aparatos"]
+    assert a["bateria"] is True
+
+
+def test_estado_con_tipos_malos_o_sin_aparato():
+    assert avisos_telefono.limpiar_estado({"bateria": 1, "version": True, "android": 5000, "modelo": 7}) == {
+        "modelo": "7"}
+    for malo in ("", "corto", "x" * 65, "tiene espacio aqui", None):
+        with pytest.raises(ValueError):
+            avisos_telefono.guardar_estado("u1", malo, {})
+    with pytest.raises(ValueError):
+        avisos_telefono.guardar_estado("u1", APARATO, ["no", "dict"])
+
+
+def test_estado_rechaza_cuerpos_raros(cliente):
+    assert cliente.post("/api/avisos/telefono/estado", content=b"no es json",
+                        headers={"Content-Type": "application/json"}).status_code == 400
+    assert cliente.post("/api/avisos/telefono/estado", json=[1, 2]).status_code == 400
+    assert cliente.post("/api/avisos/telefono/estado", json={"aparato": "x"}).status_code == 400
+
+
+def test_cada_aparato_por_separado_y_solo_los_ultimos_cinco():
+    for n in range(7):
+        avisos_telefono.guardar_estado("u1", f"aparato-{n:04d}", {"version": 15 + n})
+        with basedatos.conexion() as con:   # que se ordenen por cuando reportaron
+            con.execute("UPDATE telefono_aparatos SET reportado = ? WHERE aparato = ?", (_hace(100 - n), f"aparato-{n:04d}"))
+    avisos_telefono.guardar_estado("u2", APARATO, {"version": 14})
+    lista = avisos_telefono.aparatos("u1")
+    assert len(lista) == avisos_telefono.MAX_APARATOS
+    assert lista[0]["version"] == 21   # el mas reciente primero
+    assert [a["version"] for a in avisos_telefono.aparatos("u2")] == [14]
+
+
+def test_diagnosticos_junta_contacto_y_aparatos():
+    avisos_telefono.anotar_contacto("u1", "conectado", 13)   # app vieja: contacto sin aparatos
+    avisos_telefono.guardar_estado("u2", APARATO, {"version": 15})   # aparato sin contacto todavia
+    todos = avisos_telefono.diagnosticos()
+    assert todos["u1"]["aparatos"] == [] and todos["u1"]["version"] == 13
+    assert todos["u2"]["ultimo"] is None and todos["u2"]["aparatos"][0]["version"] == 15
+    assert "u3" not in todos
+
+
+# --------------------------------------------------------------------------
 # Reuniones al telefono (2026-12-17): antes solo iban a la campanita
 # --------------------------------------------------------------------------
 
@@ -138,3 +316,18 @@ def test_la_reunion_vieja_no_va_al_telefono():
     with basedatos.conexion() as con:
         con.execute("UPDATE avisos SET creado = '2026-01-01T00:00:00+00:00' WHERE usuario_id = 'u1'")
     assert avisos_telefono.pendientes("u1") == []
+
+
+def test_los_lentes_por_el_telefono_y_cuando_se_vieron():
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "registrado", "lentes_cerca": True,
+                                                   "lentes_voz": False})
+    (a,) = avisos_telefono.aparatos("u1")
+    assert a["lentes_registro"] == "registrado" and a["lentes_cerca"] and a["lentes_minutos"] == 0
+    visto = a["lentes_visto"]
+    # despues sin lentes cerca: se queda cuando se vieron
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "registrado", "lentes_cerca": False})
+    (a,) = avisos_telefono.aparatos("u1")
+    assert a["lentes_cerca"] is False and a["lentes_visto"] == visto
+    # un valor inventado no se guarda
+    avisos_telefono.guardar_estado("u1", APARATO, {"lentes_registro": "hackeado"})
+    assert "lentes_registro" not in avisos_telefono.aparatos("u1")[0]

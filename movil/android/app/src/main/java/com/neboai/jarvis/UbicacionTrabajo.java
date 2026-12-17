@@ -106,7 +106,7 @@ public class UbicacionTrabajo extends Worker {
 
     /** El código HTTP de la respuesta, o -1 si no hubo red. */
     static int enviar(Context c, Location l) {
-        String base = UbicacionPlugin.prefs(c).getString("base", AvisosServicio.BASE);
+        String base = UbicacionPlugin.prefs(c).getString("base", Avisos.BASE);
         HttpURLConnection con = null;
         try {
             JSONObject cuerpo = new JSONObject();

@@ -16,6 +16,10 @@ PRODUCTOS = {
              "P6": 0, "P7": 0, "TipoItbis": 18, "costo": 100.0},
     "5555": {"Codigo": "5555", "Referencia": "", "Descripcion": "SIN PRECIO", "Und": "UND",
              "P1": 0, "P2": 0, "P3": 0, "P4": 0, "P5": 0, "P6": 0, "P7": 0, "TipoItbis": 18, "costo": 0},
+    # Fila real de la Nueva Data JH (2026-12-17): costo con ITBIS, igual que los P1..P7.
+    "307089": {"Codigo": "307089", "Referencia": "", "Descripcion": "MIGUELEZ ALAMBRE THHN #12 ROJO",
+               "Und": "PIES      ", "P1": 16.01, "P2": 15.62, "P3": 15.25, "P4": 14.56, "P5": 14.39,
+               "P6": 14.23, "P7": 14.08, "TipoItbis": 18, "costo": 12.81},
 }
 CLIENTES = [
     {"codigo": 6177, "nombre": "FERRETERIA ELIAM MAX EIRL", "rnc": "131832334", "direccion": "C/ 1",
@@ -331,15 +335,47 @@ def test_el_costo_ya_trae_el_itbis_y_no_se_le_agrega(catalogo):
     assert round(linea["precio_bruto"], 2) == 84.75
 
 
-def test_el_margen_al_costo_es_sobre_el_costo(catalogo):
+def test_el_margen_al_costo_es_sobre_la_venta_como_el_erp(catalogo):
     _preparar(cliente="6177", al_costo="si", margen="30",
               productos=json.dumps([{"codigo": "3790", "cantidad": 2}]))
 
     borrador = cotizaciones.borrador_de("admin")
-    # Igual que las variantes: 100 con 30% sale a 130, no a 142.86.
-    assert borrador.lineas[0]["precio_unitario"] == 130.0
-    assert borrador.lineas[0]["ajuste"] == "costo + 30%"
-    assert borrador.totales["total"] == 260.0
+    # Como el ERP de JH: 100 / (1 - 30%) = 142.86, no 130.
+    assert borrador.lineas[0]["precio_unitario"] == 142.86
+    assert borrador.lineas[0]["ajuste"] == "costo con margen 30%"
+    assert borrador.totales["total"] == 285.72
+
+
+def test_al_costo_con_10_da_lo_mismo_que_la_88060_del_erp(servicios):
+    # 2026-12-17: Jarvis saco la JV-00095 en 14.09 (12.81 x 1.10) y Carlos hizo
+    # a mano en el ERP la 88060 en 14.23 (12.81 / 0.90), que es la correcta.
+    texto = _preparar(contado="si", al_costo="si", margen="10",
+                      productos=json.dumps([{"codigo": "307089", "cantidad": 1}]))
+    assert "con 10% de margen sobre el precio de venta" in texto
+
+    borrador = cotizaciones.borrador_de("admin")
+    linea = borrador.lineas[0]
+    assert linea["coste"] == 12.81
+    assert linea["precio_unitario"] == 14.23                 # Precio Neto del ERP
+    assert round(linea["precio_bruto"], 2) == 12.06          # P. Bruto del ERP
+    assert round(linea["itbis_linea"], 2) == 2.17            # ITBIS del ERP
+    assert borrador.totales == {"subtotal": 12.06, "itbis": 2.17, "total": 14.23}
+    # Es el mismo precio que JH ya tiene como P6 (su lista con 10% de margen).
+    assert linea["precio_unitario"] == PRODUCTOS["307089"]["P6"]
+
+    herramientas.ejecutar_completo("emitir_cotizacion", "{}", "admin")
+    fila = servicios["insertar"][0]
+    assert (fila["subtotal"], fila["itbis"], fila["total"]) == (12.06, 2.17, 14.23)
+    assert fila["productos"][0]["margen"] == pytest.approx(11.08, abs=0.01)   # sobre el costo
+
+
+@pytest.mark.parametrize("margen, precio", [
+    ("0", 12.81), ("5", 13.48), ("9", 14.08), ("10", 14.23), ("11", 14.39)])
+def test_al_costo_cuadra_con_las_listas_de_jh(catalogo, margen, precio):
+    # P7, P6 y P5 del 307089 son el costo con 9, 10 y 11% sobre la venta.
+    _preparar(contado="si", al_costo="si", margen=margen,
+              productos=json.dumps([{"codigo": "307089", "cantidad": 1}]))
+    assert cotizaciones.borrador_de("admin").lineas[0]["precio_unitario"] == precio
 
 
 def test_el_costo_manda_sobre_el_nivel_y_el_factor_del_cliente(catalogo):
@@ -353,7 +389,7 @@ def test_el_borrador_dice_sobre_que_se_calculo(catalogo):
     texto = _preparar(cliente="6177", al_costo="si", margen="30",
                       productos=json.dumps([{"codigo": "3790", "cantidad": 1}]))
 
-    assert "al costo + 30% sobre el costo" in texto
+    assert "al costo con 30% de margen sobre el precio de venta, como el ERP de JH" in texto
     assert "ITBIS incluido" in texto
     assert "(costo 100.00)" in texto
 
@@ -366,7 +402,7 @@ def test_un_producto_sin_costo_no_se_cotiza(catalogo):
     assert cotizaciones.borrador_de("admin") is None
 
 
-@pytest.mark.parametrize("margen", ["-10", "5000", "mucho"])
+@pytest.mark.parametrize("margen", ["-10", "100", "5000", "mucho"])
 def test_un_margen_que_no_sirve_no_deja_borrador(catalogo, margen):
     texto = _preparar(cliente="6177", al_costo="si", margen=margen,
                       productos=json.dumps([{"codigo": "3790", "cantidad": 1}]))
@@ -375,9 +411,9 @@ def test_un_margen_que_no_sirve_no_deja_borrador(catalogo, margen):
     assert cotizaciones.borrador_de("admin") is None
 
 
-def test_un_margen_de_mas_de_100_si_vale(catalogo):
-    # Sobre el costo, 150% es posible: 100 sale a 250.
-    _preparar(cliente="6177", al_costo="si", margen="150",
+def test_un_margen_alto_sobre_la_venta_si_vale(catalogo):
+    # Sobre la venta, 60% es posible: 100 sale a 250 (lo que antes era "150%").
+    _preparar(cliente="6177", al_costo="si", margen="60",
               productos=json.dumps([{"codigo": "3790", "cantidad": 1}]))
     assert cotizaciones.borrador_de("admin").lineas[0]["precio_unitario"] == 250.0
 
@@ -645,7 +681,9 @@ def test_recotizar_desde_jh_emite_jv(servicios_y_emitidas):
     assert fila["productos"][0]["precio_unitario"] == 14.0   # P2 del keyard
 
 
-# --- Mesa: variantes, ajustes y margenes (todo sobre el costo) ---
+# --- Mesa: variantes, ajustes y margenes ---
+# Cotizar "con X% de margen" va sobre la venta, como el ERP de JH; los analisis
+# dicen el margen sobre el costo y el general tambien sobre la venta.
 # La 3807 de JH: 100 KEYARD a 13 (costo 10, 30%) y 2 BREAKER a 150 (costo 100,
 # 50%). General: costo 1200, venta 1600 -> 33.3%.
 
@@ -662,14 +700,15 @@ def test_jalar_una_cotizacion_dice_sus_margenes(emitidas):
     assert "Cotizacion 3807" in texto
     assert "1. 100 PIES de KEYARD ALAMBRE THHN #12 ROJO" in texto and "margen 30.0%" in texto
     assert "2. 2 UND de BREAKER 2P 40AMP" in texto and "margen 50.0%" in texto
-    assert "Margen general: 33.3% sobre el costo" in texto
+    assert "Margen general: 33.3% sobre el costo (25.0% sobre la venta, como el ERP)" in texto
 
 
 def test_el_pedido_del_audio_dos_variantes_y_la_original_sigue(servicios_y_emitidas):
     _buscar("3807")
     texto = _variantes({"base": "costo"}, {"base": "costo", "margen": 50})
-    assert "'a costo'" in texto and "'costo + 50%'" in texto
-    assert "margen general 0.0%" in texto and "margen general 50.0%" in texto
+    assert "'a costo'" in texto and "'costo con margen 50%'" in texto
+    assert "margen general 0.0%" in texto
+    assert "margen general 100.0% sobre el costo (50.0% sobre la venta, como el ERP)" in texto
     assert servicios_y_emitidas["insertar"] == []           # nada emitido sin el si
 
     texto, adjuntos = herramientas.ejecutar_completo(
@@ -677,9 +716,9 @@ def test_el_pedido_del_audio_dos_variantes_y_la_original_sigue(servicios_y_emiti
     assert len(adjuntos) == 2 and all("variante" not in a for a in adjuntos)
     a_costo, con_50 = servicios_y_emitidas["insertar"]
     assert [l["precio_unitario"] for l in a_costo["productos"]] == [10.0, 100.0]
-    assert [l["precio_unitario"] for l in con_50["productos"]] == [15.0, 150.0]   # 100 -> 150
+    assert [l["precio_unitario"] for l in con_50["productos"]] == [20.0, 200.0]   # 100 / 0.5
     linea = con_50["productos"][0]
-    assert linea["costo"] == 10.0 and linea["margen"] == pytest.approx(50)
+    assert linea["costo"] == 10.0 and linea["margen"] == pytest.approx(100)    # sobre el costo
     assert "niveles" not in linea
     assert con_50["cliente"]["cotizacion_origen"] == "3807"
     assert cotizaciones.borrador_de("admin") is None
@@ -697,11 +736,12 @@ def test_ajustar_la_original_ajusta_una_copia_y_avisa_sin_bloquear(emitidas):
         {"linea": "1", "precio": 9}, {"linea": "breaker", "margen": 20}]))
     assert "'ajustada'" in texto
     assert "RD$ 13.00 -> RD$ 9.00" in texto and "A PERDIDA" in texto
-    assert "RD$ 150.00 -> RD$ 120.00" in texto
-    # Venta 900 + 240 contra costo 1200.
-    assert "33.3% -> -5.0%" in texto and "ROMPE EL PISO de 25%" in texto
-    # Con el breaker a 120 (gana 40), el keyard tiene que ganar 260 en 100: 12.60.
-    assert "lo mas bajo seria RD$ 12.60" in texto
+    # Margen 20 como el ERP: 100 / 0.80 = 125.
+    assert "RD$ 150.00 -> RD$ 125.00" in texto
+    # Venta 900 + 250 contra costo 1200.
+    assert "33.3% -> -4.2%" in texto and "ROMPE EL PISO de 25%" in texto
+    # Con el breaker a 125 (gana 50), el keyard tiene que ganar 250 en 100: 12.50.
+    assert "lo mas bajo seria RD$ 12.50" in texto
     assert cotizaciones.encontrada_de("admin").productos[0]["precio_unitario"] == 13.0
     borrador = cotizaciones.borrador_de("admin")
     assert borrador.nombre == "ajustada" and borrador.lineas[0]["precio_unitario"] == 9.0
@@ -724,7 +764,7 @@ def test_hasta_donde_puedo_bajar_sin_romper_el_piso(emitidas):
 def test_se_nombra_la_variante_por_lo_que_la_distingue(emitidas):
     _buscar("3807")
     _variantes({"base": "costo"}, {"base": "costo", "margen": 50})
-    assert "'costo + 50%'" in _herr("analizar_cotizacion", cotizacion="la del 50")
+    assert "'costo con margen 50%'" in _herr("analizar_cotizacion", cotizacion="la del 50")
     assert "'a costo'" in _herr("analizar_cotizacion", cotizacion="la de costo")
     assert "(original)" in _herr("analizar_cotizacion", cotizacion="la original")
     _variantes({"base": "nivel", "nivel": "150"})       # P1 + 50%
@@ -736,7 +776,7 @@ def test_comparar_todas(emitidas):
     _buscar("3807")
     _variantes({"base": "costo"}, {"base": "costo", "margen": 50})
     texto = _herr("analizar_cotizacion", cotizacion="todas")
-    assert "original 3807" in texto and "a costo" in texto and "costo + 50%" in texto
+    assert "original 3807" in texto and "a costo" in texto and "costo con margen 50%" in texto
 
 
 def test_producto_que_no_esta_en_la_cotizacion(emitidas):
@@ -831,8 +871,8 @@ def test_la_tabla_trae_la_original_y_las_variantes(web):
     breaker = original["lineas"][1]
     assert breaker["costo"] == 100.0 and breaker["costo_cotizado"] == 80.0
     assert round(breaker["margen_cotizado"], 1) == 87.5
-    assert variante["id"] == "costo + 50%" and variante["margen_cotizado"] is None
-    assert vista["activa"] == "costo + 50%"
+    assert variante["id"] == "costo con margen 50%" and variante["margen_cotizado"] is None
+    assert vista["activa"] == "costo con margen 50%"
 
 
 def test_un_precio_cambiado_a_mano(web):

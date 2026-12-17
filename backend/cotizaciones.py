@@ -37,9 +37,10 @@ MAX_CANTIDAD = 1_000_000
 # dividir por cero. El tope deja afuera lo que ya es un error de dictado: con
 # 95 el precio sale veinte veces el coste.
 MAX_UTILIDAD = 95
-# El margen al cotizar al costo es sobre el costo: 1000 ya es once veces el
-# costo, y mas que eso es un numero mal dictado.
-MAX_MARGEN = 1000
+# El margen al cotizar al costo es el del ERP de JH, sobre el precio de venta
+# (costo / (1 - %)): igual que la utilidad, 100 seria dividir por cero y con 95
+# el precio ya sale veinte veces el costo.
+MAX_MARGEN = 95
 
 # El enlace que viaja a la app de los lentes, que descarga sin sesion.
 FIRMA_APP = 24 * 3600
@@ -452,8 +453,8 @@ def calcular_linea(fila: dict, cantidad: float, nivel: str, factor: float,
         base = 0.0
     else:
         # El costo de este catalogo ya trae el ITBIS adentro, igual que los
-        # P1..P7: el bruto se despeja abajo. El margen es SOBRE EL COSTO, como
-        # en toda la mesa: 1000 con 30% sale a 1300.
+        # P1..P7: el bruto se despeja abajo. El margen es el del ERP de JH,
+        # sobre el precio de venta: 12.81 con 10% sale a 14.23 (12.81 / 0.90).
         base = margenes.costo_de_fila(fila) or 0.0
         precio = margenes.precio_con_margen(base, coste["margen"])
 
@@ -503,14 +504,22 @@ def _leer_utilidad(utilidad) -> float:
     return por_ciento
 
 
+def _nombre_al_costo(por_ciento: float) -> str:
+    """El nombre de la variante al costo: "a costo" o "costo con margen 10%"."""
+    return "a costo" if not por_ciento else f"costo con margen {por_ciento:g}%"
+
+
 def _leer_margen(margen) -> float:
-    """El margen sobre el costo para cotizar al costo, validado."""
+    """El margen para cotizar al costo (sobre el precio de venta, como el ERP), validado."""
     try:
         por_ciento = float(str(margen or 0).replace("%", "").replace(",", ".").strip() or 0)
     except ValueError:
         raise ErrorCotizacion(f"El margen no es un numero: '{margen}'.") from None
     if not 0 <= por_ciento <= MAX_MARGEN:
-        raise ErrorCotizacion(f"El margen sobre el costo tiene que estar entre 0 y {MAX_MARGEN:g}.")
+        raise ErrorCotizacion(
+            f"El margen tiene que estar entre 0 y {MAX_MARGEN:g}: es sobre el precio de venta, "
+            "como en el ERP de JH."
+        )
     return por_ciento
 
 
@@ -531,8 +540,7 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
             "repitelo cifra por cifra: puede que se oyera mal."
         )
 
-    ajuste = (("a costo" if not coste["margen"] else f"costo + {coste['margen']:g}%")
-              if coste else datos_cliente["nivel"])
+    ajuste = (_nombre_al_costo(coste["margen"]) if coste else datos_cliente["nivel"])
     lineas = [
         _completar(calcular_linea(catalogo[codigo], cantidad, datos_cliente["nivel"],
                                   datos_cliente["factor"], coste),
@@ -564,7 +572,8 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
         # Se dice como se calculo, para que quien cotiza lo vea antes de emitir.
         tipo_cliente = (
             "al costo"
-            + (f" + {coste['margen']:g}% sobre el costo" if coste["margen"] else "")
+            + (f" con {coste['margen']:g}% de margen sobre el precio de venta, como el ERP de JH"
+               if coste["margen"] else "")
             + ", ITBIS incluido"
         )
     else:
@@ -1034,7 +1043,7 @@ def _resumen(id_usuario: str, encontrada: Encontrada, fecha: str = "",
         + _general(margenes.analizar(lineas)) + _margen_al_cotizar(nueva["original"])
         + _avisos_de_precio(lineas, refs, encontrada.cliente) + "\n"
         + aviso
-        + "Desde aqui se pueden sacar variantes (a costo, costo + X %, otro nivel) con "
+        + "Desde aqui se pueden sacar variantes (a costo, al costo con X % de margen, otro nivel) con "
         "crear_variantes, ajustar precios con ajustar_precios o analizarla con "
         "analizar_cotizacion. Por voz di cliente, fecha, total, cuantos productos y el "
         "margen general; la lista solo si la piden. Por escrito muestra la tabla. "
@@ -1422,6 +1431,7 @@ def _linea_al_cotizar(linea: dict) -> str:
 def _general(analisis: dict, piso: float | None = None) -> str:
     return (
         f"Margen general: {_pct(analisis['margen'])} sobre el costo "
+        f"({_pct(analisis['margen_venta'])} sobre la venta, como el ERP) "
         f"(costo RD$ {_num(analisis['costo'])}, venta RD$ {_num(analisis['venta'])}, "
         f"ganancia RD$ {_num(analisis['ganancia'])}), con el costo de hoy del catalogo."
         + _avisos(analisis, piso)
@@ -1591,16 +1601,14 @@ def _variante(lineas: list[dict], pedido: dict) -> tuple[str, list[dict]]:
     """El nombre y las lineas de una variante pedida."""
     base = _normal(pedido.get("base") or "")
     if "costo" in base or "coste" in base:
-        por_ciento = _numero(pedido.get("margen") or 0, "El margen")
-        if por_ciento < 0:
-            raise ErrorCotizacion("El margen sobre el costo no puede ser negativo.")
+        por_ciento = _leer_margen(pedido.get("margen") or 0)
         sin_costo = [l["descripcion"] or l["codigo"] for l in lineas if not l.get("costo")]
         if sin_costo:
             raise ErrorCotizacion(
                 f"Sin costo en el catalogo: {', '.join(sin_costo)}. No se puede cotizar a "
                 "costo con esos productos; dilo."
             )
-        nombre = "a costo" if not por_ciento else f"costo + {por_ciento:g}%"
+        nombre = _nombre_al_costo(por_ciento)
         precios = [margenes.precio_con_margen(l["costo"], por_ciento) for l in lineas]
     elif "nivel" in base or "precio" in base:
         nivel, por_ciento = _nivel_y_utilidad(pedido.get("nivel"), pedido.get("utilidad"))
@@ -1650,6 +1658,7 @@ def crear_variantes(id_usuario: str, variantes, piso="") -> str:
         analisis = margenes.analizar(nuevas)
         partes.append(f"'{nombre}': total RD$ {_num(totalizar(nuevas)['total'])}, "
                       f"margen general {_pct(analisis['margen'])} sobre el costo"
+                      f" ({_pct(analisis['margen_venta'])} sobre la venta, como el ERP)"
                       + (" (a perdida en algun producto)" if analisis["a_perdida"] else ""))
     return (
         f"Listas {len(armadas)} variante(s) sin emitir, con los productos de "
@@ -1686,8 +1695,8 @@ def ajustar_precios(id_usuario: str, cambios, cotizacion: str = "", piso="") -> 
                 if not linea.get("costo"):
                     raise ErrorCotizacion(f"El producto {n} no tiene costo en el catalogo: no se "
                                           "le puede poner un margen. Dale un precio.")
-                por_ciento = _numero(pedido["margen"], "El margen")
-                precio, como = margenes.precio_con_margen(linea["costo"], por_ciento), f"costo + {por_ciento:g}%"
+                por_ciento = _leer_margen(pedido["margen"])
+                precio, como = margenes.precio_con_margen(linea["costo"], por_ciento), _nombre_al_costo(por_ciento)
             elif pedido.get("nivel") not in (None, ""):
                 nivel, util = _nivel_y_utilidad(pedido["nivel"], pedido.get("utilidad"))
                 precio = round(linea["niveles"].get(nivel, 0) / (1 - util / 100), 2)
@@ -1729,7 +1738,8 @@ def ajustar_precios(id_usuario: str, cambios, cotizacion: str = "", piso="") -> 
         detalle.append(texto)
     return (
         f"Ajustada '{cual['nombre']}' (sin emitir). " + "; ".join(detalle) + ". "
-        f"Margen general: {_pct(general_antes['margen'])} -> {_pct(general['margen'])} sobre el costo; "
+        f"Margen general: {_pct(general_antes['margen'])} -> {_pct(general['margen'])} sobre el costo "
+        f"({_pct(general_antes['margen_venta'])} -> {_pct(general['margen_venta'])} sobre la venta); "
         f"total RD$ {_num(cual['totales']['total'])}. "
         + _avisos(general, piso_actual).strip()
         + _avisos_de_precio(cual["lineas"], refs, cual["cliente"], sorted(set(cambiadas)))

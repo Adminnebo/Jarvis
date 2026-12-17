@@ -1,4 +1,4 @@
 {
-  "versionCode": 14,
-  "notas": "Desde esta versión, Jarvis se actualiza desde la propia app: Integraciones › App de Jarvis › «Actualizar la app»."
+  "versionCode": 15,
+  "notas": "Sin notificación fija: Jarvis ya no deja nada permanente en la barra. Recordatorios, reuniones y el «Al día» salen a su hora con alarmas del teléfono; los WhatsApp importantes llegan al revisar (cada 15 min; más si el teléfono está quieto). Al abrir te pide una vez «Batería sin restricciones». En Integraciones › Avisos: «Probar aviso», la última revisión y los pasos de batería para Samsung y Xiaomi. En «Reloj y lentes» ves si están conectados."
 }

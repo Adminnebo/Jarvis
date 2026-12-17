@@ -284,3 +284,74 @@ def test_el_aparato_se_desvincula_solo_y_su_token_deja_de_valer(monkeypatch):
     assert r.status_code == 200 and r.json()["borrado"] is True
     assert dispositivos.dispositivos_de(org.id) == []
     assert cliente.get("/api/dispositivos/yo", headers=h).status_code == 401
+
+
+# --------------------------------------------------------------------------
+# Medidor de reloj y lentes (2026-12-17): ultimo contacto y quien desvinculo
+# --------------------------------------------------------------------------
+
+def _hace(minutos):
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutos)).isoformat()
+
+
+def _poner_ultimo_uso(minutos):
+    from backend import basedatos
+
+    with basedatos.conexion() as con:
+        con.execute("UPDATE dispositivos SET ultimo_uso = ?", (_hace(minutos),))
+
+
+def test_el_ultimo_contacto_se_anota_como_mucho_cada_minuto(monkeypatch):
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_PASSWORD_JORGE", "la-de-jorge")
+    _, token = dispositivos.vincular(dispositivos.generar_codigo("jorge")["codigo"], "Reloj")
+    (d,) = dispositivos.dispositivos_de("jorge")
+    assert d["ultimo_uso"] and d["minutos"] == 0 and d["conectado"]   # al vincular ya hubo contacto
+
+    _poner_ultimo_uso(0.5)   # hace 30 s: no se vuelve a escribir
+    antes = dispositivos.dispositivos_de("jorge")[0]["ultimo_uso"]
+    assert dispositivos.usuario_de_token(token)
+    assert dispositivos.dispositivos_de("jorge")[0]["ultimo_uso"] == antes
+
+    _poner_ultimo_uso(25)    # hace 25 min: sin contacto; un pedido lo pone al dia
+    (d,) = dispositivos.dispositivos_de("jorge")
+    assert d["minutos"] == 25 and not d["conectado"]
+    assert dispositivos.usuario_de_token(token)
+    (d,) = dispositivos.dispositivos_de("jorge")
+    assert d["minutos"] == 0 and d["conectado"]
+
+
+def test_el_historial_dice_quien_desvinculo():
+    dispositivos.vincular(dispositivos.generar_codigo("jorge")["codigo"], "Reloj de Jorge")
+    dispositivos.vincular(dispositivos.generar_codigo("jorge", "lentes")["codigo"])
+    reloj, lentes = dispositivos.dispositivos_de("jorge")
+    assert dispositivos.revocar("jorge", reloj["id"], origen="aparato")
+    assert dispositivos.revocar("jorge", lentes["id"], origen="cuentas", actor="sb-ed")
+    assert not dispositivos.revocar("jorge", lentes["id"])   # ya no estaba: no se anota otra vez
+    h = dispositivos.historial("jorge")
+    assert [(e["accion"], e["origen"], e["nombre"]) for e in h] == [
+        ("desvinculado", "cuentas", "Lentes"), ("desvinculado", "aparato", "Reloj de Jorge"),
+        ("vinculado", "aparato", "Lentes"), ("vinculado", "aparato", "Reloj de Jorge")]
+    assert h[0]["actor"] == "sb-ed" and h[0]["tipo"] == "lentes"
+    assert dispositivos.historial("otro") == []
+    assert len(dispositivos.historiales(limite=2)["jorge"]) == 2
+
+
+def test_el_reloj_se_desvincula_solo_y_queda_anotado(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    web = TestClient(app)
+    web.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
+    codigo = web.post("/api/dispositivos/codigo", json={"tipo": "reloj"}).json()["codigo"]
+    token = TestClient(app).post("/api/dispositivos/vincular", json={"codigo": codigo, "nombre": "Reloj"}).json()["token"]
+    reloj = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    assert reloj.delete("/api/dispositivos/yo").json() == {"borrado": True}
+    datos = web.get("/api/dispositivos").json()
+    assert datos["dispositivos"] == []
+    assert [(e["accion"], e["origen"]) for e in datos["historial"]] == [("desvinculado", "aparato"), ("vinculado", "aparato")]
