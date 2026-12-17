@@ -610,6 +610,32 @@ _ESQUEMA = """
         visto TEXT NOT NULL
     );
 
+    -- Cuando se supo por ultima vez del servicio de avisos del telefono de cada persona
+    -- (avisos_telefono.py, APK v15+): conectado = abrio la conexion en vivo; en_linea = esa
+    -- conexion seguia abierta (se anota cada 5 min mientras dura); consulta = la vuelta de
+    -- respaldo cada 15 min (WorkManager). Sirve para ver si a alguien le llegan los avisos.
+    CREATE TABLE IF NOT EXISTS telefono_contacto (
+        usuario_id TEXT PRIMARY KEY,
+        conectado TEXT,
+        en_linea TEXT,
+        consulta TEXT,
+        version INTEGER
+    );
+
+    -- Como tiene cada telefono los permisos (APK v15+, POST /api/avisos/telefono/estado): lo
+    -- ultimo que dijo cada aparato de cada persona, sin preguntarle. aparato = un id al azar
+    -- que la app crea al instalarse (no es ningun numero del telefono). estado = JSON
+    -- (avisos encendidos, notificaciones, bateria sin restricciones, microfono, conectado,
+    -- version de la app, Android, fabricante y modelo). Para ver en Integraciones y en Cuentas
+    -- por que a alguien no le llegan los avisos.
+    CREATE TABLE IF NOT EXISTS telefono_aparatos (
+        usuario_id TEXT NOT NULL,
+        aparato TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        reportado TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, aparato)
+    );
+
     -- Mensajes de WhatsApp que la persona pidio mandar mas tarde a un chat suyo que ya existe
     -- (mensajes_programados.py): «mandale a Lucas en 4 horas que...». enviar en ISO UTC (se compara
     -- como texto). estado: pendiente -> enviando (tomado, justo antes de mandarlo) -> enviado |

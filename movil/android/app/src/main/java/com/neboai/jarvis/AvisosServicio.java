@@ -35,6 +35,11 @@ import java.util.Set;
  * muestra los nuevos y quita de la barra los que ya no están (se leyó el chat en el
  * WhatsApp del teléfono o en Jarvis, o se tocó la notificación). Sin Firebase: por eso la
  * notificación fija y silenciosa, que es lo que deja a Android (y a Xiaomi) no matarlo.
+ *
+ * v15: el ahorro de batería igual corta la conexión en segundo plano (Xiaomi, Samsung). Por
+ * eso AvisosTrabajo mira cada 15 min si está viva y, si no, trae los avisos de una vez y
+ * vuelve a arrancar este servicio. La notificación fija no cambia por cortes cortos: dice
+ * «Jarvis activo» y solo pasa a «Sin conexión con Jarvis» tras 5 minutos sin conexión.
  */
 public class AvisosServicio extends Service {
     static final String PREFS = "avisos";
@@ -47,9 +52,21 @@ public class AvisosServicio extends Service {
     private static final String CANAL_JARVIS = "avisos-jarvis";
     private static final int FIJA = 7001;
     private static final int AVISO = 7002;   // cada aviso va con su id como etiqueta
+    /** Textos de la notificación fija: neutro mientras todo va bien o el corte es corto. */
+    static final String ACTIVO = "Jarvis activo";
+    static final String SIN_CONEXION = "Sin conexión con Jarvis";
+    static final String SIN_SESION = "Abre Jarvis para volver a entrar";
+    /** Recién tras este tiempo sin conexión la notificación fija lo dice. */
+    static final long AVISAR_SIN_CONEXION_MS = 5 * 60 * 1000;
+    /** El servidor manda algo cada 40 s: sin nada en este tiempo la conexión no está viva. */
+    static final long VIVA_MS = 2 * 60 * 1000;
 
     static volatile boolean conectado = false;
     static volatile String situacion = "";
+    /** Lo último que llegó por la conexión (un evento o un latido), en ms. */
+    static volatile long ultimoDato = 0;
+    /** Desde cuándo no hay conexión (0 = conectado o recién arrancado). */
+    private volatile long sinConexionDesde = 0;
 
     private volatile boolean seguir = true;
     private volatile HttpURLConnection conexion;
@@ -63,15 +80,33 @@ public class AvisosServicio extends Service {
         return prefs(c).getBoolean("activo", false);
     }
 
-    static void arrancar(Context c) {
+    /** True si se pudo pedir el arranque (Android puede negarlo desde segundo plano). */
+    static boolean arrancar(Context c) {
+        AvisosTrabajo.programar(c);   // el respaldo cada 15 min, aunque el servicio no arranque
         try {
             ContextCompat.startForegroundService(c, new Intent(c, AvisosServicio.class));
+            return true;
         } catch (Exception e) {
-            // Android no deja arrancarlo desde segundo plano: se arranca al abrir la app.
+            // Android no deja arrancarlo desde segundo plano (sin «Batería sin restricciones»):
+            // se arranca al abrir la app y mientras tanto AvisosTrabajo trae los avisos.
+            return false;
         }
     }
 
+    /** Un canal que todavía no existe cuenta como encendido (se crea encendido). */
+    static boolean canalEncendido(NotificationManager nm, String id) {
+        if (nm == null) return true;
+        NotificationChannel canal = nm.getNotificationChannel(id);
+        return canal == null || canal.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    /** La conexión en vivo está abierta y se oyó al servidor hace poco. */
+    static boolean viva() {
+        return conectado && System.currentTimeMillis() - ultimoDato < VIVA_MS;
+    }
+
     static void detener(Context c) {
+        AvisosTrabajo.cancelar(c);
         c.stopService(new Intent(c, AvisosServicio.class));
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         SharedPreferences p = prefs(c);
@@ -79,13 +114,14 @@ public class AvisosServicio extends Service {
         p.edit().remove("mostrados").apply();
     }
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        NotificationManager nm = getSystemService(NotificationManager.class);
+    /** Los canales (también los usa AvisosTrabajo, que puede correr sin este servicio). */
+    static void crearCanales(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
         NotificationChannel fijo = new NotificationChannel(CANAL_FIJO, "Conexión de avisos",
                 NotificationManager.IMPORTANCE_MIN);
         fijo.setShowBadge(false);
+        fijo.setSound(null, null);
+        fijo.enableVibration(false);
         nm.createNotificationChannel(fijo);
         NotificationChannel avisos = new NotificationChannel(CANAL_AVISOS, "Mensajes importantes de WhatsApp",
                 NotificationManager.IMPORTANCE_HIGH);
@@ -95,11 +131,17 @@ public class AvisosServicio extends Service {
                 NotificationManager.IMPORTANCE_HIGH);
         jarvis.setDescription("El resumen «Al día» y lo que Jarvis te recuerda.");
         nm.createNotificationChannel(jarvis);
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        crearCanales(this);
         try {
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(FIJA, fija("Conectando…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                startForeground(FIJA, fija(ACTIVO), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             } else {
-                startForeground(FIJA, fija("Conectando…"));
+                startForeground(FIJA, fija(ACTIVO));
             }
         } catch (Exception e) {
             stopSelf();   // arranque desde segundo plano no permitido: al abrir la app se vuelve a intentar
@@ -137,6 +179,7 @@ public class AvisosServicio extends Service {
 
     private void bucle() {
         long espera = 5000;
+        sinConexionDesde = System.currentTimeMillis();
         while (seguir) {
             int codigo;
             try {
@@ -146,13 +189,19 @@ public class AvisosServicio extends Service {
             }
             conectado = false;
             if (!seguir) break;
-            if (codigo == 0) espera = 5000;   // estuvo conectado: se cortó, se vuelve ya
+            if (codigo == 0) {
+                espera = 5000;   // estuvo conectado: se cortó, se vuelve ya
+                sinConexionDesde = System.currentTimeMillis();
+            }
             if (codigo == 401) {
-                fijar("Abre Jarvis para volver a entrar");
+                fijar(SIN_SESION);
                 dormir(5 * 60 * 1000);
                 continue;
             }
-            fijar("Sin conexión con Jarvis, reintentando…");
+            // Un corte corto (cambio de red, el servidor se reinicia) no se anuncia: la
+            // notificación fija solo cambia si lleva un rato largo sin conexión.
+            boolean largo = System.currentTimeMillis() - sinConexionDesde >= AVISAR_SIN_CONEXION_MS;
+            fijar(largo ? SIN_CONEXION : ACTIVO);
             dormir(espera);
             espera = Math.min(espera * 2, 60000);
         }
@@ -177,16 +226,20 @@ public class AvisosServicio extends Service {
             if (codigo == 401 || codigo == 403 || (codigo >= 300 && codigo < 400)) return 401;
             if (codigo != 200) return codigo;
             conectado = true;
-            fijar("Atento a tus avisos de WhatsApp");
+            ultimoDato = System.currentTimeMillis();
+            sinConexionDesde = 0;
+            fijar(ACTIVO);
+            EstadoTelefono.reportar(this, false);   // ya en un hilo propio: aquí se puede esperar
             BufferedReader lector = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
             StringBuilder datos = new StringBuilder();
             String linea;
             while (seguir && (linea = lector.readLine()) != null) {
+                ultimoDato = System.currentTimeMillis();   // también el latido: la conexión vive
                 if (linea.startsWith("data:")) {
                     datos.append(linea.substring(5).trim());
                 } else if (linea.isEmpty() && datos.length() > 0) {
                     try {
-                        aplicar(new JSONObject(datos.toString()).optJSONArray("avisos"));
+                        aplicar(this, new JSONObject(datos.toString()).optJSONArray("avisos"));
                     } catch (Exception e) {
                         // un evento roto no corta la conexión
                     }
@@ -209,11 +262,23 @@ public class AvisosServicio extends Service {
 
     // ------------------------------------------------------------------ notificaciones
 
-    /** La lista entera de avisos sin ver: muestra los nuevos y quita los que ya no están. */
-    private synchronized void aplicar(JSONArray lista) {
+    private static final Object CANDADO = new Object();
+
+    /**
+     * La lista entera de avisos sin ver: muestra los nuevos y quita los que ya no están.
+     * La llaman la conexión en vivo y la consulta de respaldo (AvisosTrabajo): «mostrados»
+     * hace que un aviso salga una sola vez venga por donde venga.
+     */
+    static void aplicar(Context ctx, JSONArray lista) {
         if (lista == null) return;
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        SharedPreferences p = prefs(this);
+        synchronized (CANDADO) {
+            aplicarYa(ctx, lista);
+        }
+    }
+
+    private static void aplicarYa(Context ctx, JSONArray lista) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        SharedPreferences p = prefs(ctx);
         Set<String> mostrados = new HashSet<>(p.getStringSet("mostrados", new HashSet<>()));
         Set<String> vigentes = new HashSet<>();
         for (int i = 0; i < lista.length(); i++) {
@@ -223,7 +288,7 @@ public class AvisosServicio extends Service {
             if (id.isEmpty()) continue;
             vigentes.add(id);
             // Una vez mostrado no se vuelve a mostrar (aunque la persona lo haya quitado con el dedo).
-            if (mostrados.add(id)) nm.notify(id, AVISO, aviso(a));
+            if (mostrados.add(id)) nm.notify(id, AVISO, aviso(ctx, a));
         }
         for (String id : new HashSet<>(mostrados)) {
             if (!vigentes.contains(id)) {
@@ -234,16 +299,16 @@ public class AvisosServicio extends Service {
         p.edit().putStringSet("mostrados", mostrados).apply();
     }
 
-    private Notification aviso(JSONObject a) {
+    private static Notification aviso(Context ctx, JSONObject a) {
         String id = a.optString("id");
         String texto = a.optString("texto");
-        Intent abrir = new Intent(this, MainActivity.class).setAction(ABRIR)
+        Intent abrir = new Intent(ctx, MainActivity.class).setAction(ABRIR)
                 .putExtra("aviso", id).putExtra("jid", a.optString("jid"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent alTocar = PendingIntent.getActivity(this, id.hashCode(), abrir,
+        PendingIntent alTocar = PendingIntent.getActivity(ctx, id.hashCode(), abrir,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         boolean deJarvis = "jarvis".equals(a.optString("canal"));
-        return new NotificationCompat.Builder(this, deJarvis ? CANAL_JARVIS : CANAL_AVISOS)
+        return new NotificationCompat.Builder(ctx, deJarvis ? CANAL_JARVIS : CANAL_AVISOS)
                 .setSmallIcon(deJarvis ? android.R.drawable.ic_dialog_info : android.R.drawable.stat_notify_chat)
                 .setContentTitle(a.optString("nombre", "WhatsApp"))
                 .setContentText(texto)
@@ -266,6 +331,7 @@ public class AvisosServicio extends Service {
                 .setContentText(texto)
                 .setOngoing(true)
                 .setSilent(true)
+                .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setContentIntent(alTocar)

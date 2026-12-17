@@ -4,6 +4,7 @@
    Lo controla el servidor (403 a cualquier otro); esconder el botón es comodidad. */
 
 import { avisar, confirmar } from "./dialogo.js";
+import { haceCuanto, resumenDelAparato } from "./notificaciones.js";
 
 const $$ = (id) => document.getElementById(id);
 const panel = $$("panel-cuentas");
@@ -216,10 +217,33 @@ function tarjetaDeCuenta(c) {
     }));
   }
 
-  tarjeta.append(cabecera, destino, detalle);
+  const telefono = lineasDelTelefono(c.telefono);
+  if (c.telefono?.alerta) etiquetas.append(chip("Teléfono sin contacto", "chip-alerta"));
+
+  tarjeta.append(cabecera, destino, detalle, telefono);
   if (c.dispositivos.length) tarjeta.append(aparatos);
   tarjeta.append(acciones);
   return tarjeta;
+}
+
+/** Cómo tiene el teléfono los permisos (APK v15+) y cuándo se supo de él (avisos_telefono.py):
+    «Samsung SM-S942B · app 15 · notificaciones ✅ · batería ⚠️ · micrófono ✅ · conectado hace 3 min». */
+function lineasDelTelefono(t) {
+  const caja = el("div", `fuente-estado${t?.alerta ? " mal" : ""}`);
+  if (!t) {
+    caja.textContent = "Teléfono: sin datos (nunca se conectó o app vieja)";
+    return caja;
+  }
+  const contacto = t.ultimo ? `conectado ${haceCuanto(t.minutos)}` : "sin contacto todavía";
+  if (!t.aparatos?.length) {
+    caja.textContent = `Teléfono: sin datos (app vieja)${t.version ? ` · app ${t.version}` : ""} · ${contacto}`;
+    return caja;
+  }
+  t.aparatos.forEach((a, i) => {
+    if (i) caja.append(el("br"));
+    caja.append(`${resumenDelAparato(a)} · ${i === 0 ? contacto : `revisado ${haceCuanto(a.minutos)}`}`);
+  });
+  return caja;
 }
 
 function pintarServidor() {

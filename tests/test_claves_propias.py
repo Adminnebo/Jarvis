@@ -468,3 +468,20 @@ def test_quien_llega_despues_de_la_regla_con_una_cookie_vieja_tiene_que_volver_a
     assert r.status_code == 303 and r.headers["location"] == "/acceso"
     ana, r = _entrar(PERSONAS[ANA]["email"], PERSONAS[ANA]["password"])
     assert ana.get("/acceso/nueva-clave").status_code == 200
+
+
+def test_cuentas_muestra_cuando_se_supo_del_telefono(panel, monkeypatch):
+    from backend import avisos_telefono
+
+    carlos, _ = _entrar(PERSONAS[CARLOS]["email"], PERSONAS[CARLOS]["password"])
+    carlos.get("/api/avisos/telefono/pendientes", headers={"X-Jarvis-Movil-Version": "15"})
+    carlos.post("/api/avisos/telefono/estado", json={
+        "aparato": "aparato-de-carlos-1", "notificaciones": True, "bateria": False, "version": 15,
+        "fabricante": "samsung", "modelo": "SM-S942B"})
+    ed = _ed(monkeypatch)
+    cuentas_ = {c["id"]: c for c in ed.get("/api/cuentas").json()["cuentas"]}
+    telefono = cuentas_[f"sb-{CARLOS}"]["telefono"]
+    assert telefono["version"] == 15 and telefono["minutos"] == 0
+    assert telefono["aparatos"][0]["modelo"] == "SM-S942B" and telefono["aparatos"][0]["bateria"] is False
+    assert cuentas_[f"sb-{ED}"]["telefono"] is None
+    assert avisos_telefono.contacto(f"sb-{CARLOS}")["consulta"]

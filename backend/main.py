@@ -1821,6 +1821,13 @@ def listar_organizaciones():
 def listar_cuentas(peticion: Request):
     datos = claves_propias.listado()
     datos["yo"] = peticion.state.usuario.id
+    # Cuando se supo del telefono de cada uno (avisos_telefono.py): ver si le llegan los avisos.
+    try:
+        telefonos = avisos_telefono.diagnosticos()
+    except Exception:  # noqa: BLE001 - sin esto la lista igual sirve
+        telefonos = {}
+    for cuenta in datos.get("cuentas", []):
+        cuenta["telefono"] = telefonos.get(cuenta.get("id"))
     return datos
 
 
@@ -2284,9 +2291,50 @@ def contar_avisos(peticion: Request):
 @app.get("/api/avisos/telefono")
 def avisos_del_telefono(peticion: Request):
     """Lo escucha el servicio de notificaciones del APK (avisos_telefono.py)."""
+    avisos_telefono.anotar_desde(peticion.state.usuario.id, "conectado", peticion.headers)
     return StreamingResponse(avisos_telefono.flujo(peticion.state.usuario.id, peticion),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/avisos/telefono/pendientes")
+def avisos_del_telefono_de_una_vez(peticion: Request):
+    """La misma lista que el primer evento de /api/avisos/telefono, sin quedarse conectado:
+    la consulta de respaldo del APK v15 (cada 15 min si la conexion en vivo esta caida)."""
+    avisos_telefono.anotar_desde(peticion.state.usuario.id, "consulta", peticion.headers)
+    return {"avisos": avisos_telefono.pendientes(peticion.state.usuario.id)}
+
+
+@app.get("/api/avisos/telefono/contacto")
+def contacto_del_telefono(peticion: Request):
+    """Cuando se supo por ultima vez del telefono de quien pregunta y como tiene los permisos
+    cada aparato suyo (Integraciones › Avisos)."""
+    return avisos_telefono.diagnostico(peticion.state.usuario.id)
+
+
+@app.post("/api/avisos/telefono/estado")
+async def estado_del_telefono(peticion: Request):
+    """El APK v15+ dice como tiene los permisos (al abrir, al volver y desde el servicio y el
+    respaldo; como mucho cada ~15 min salvo que algo cambie). Solo de quien tiene la sesion."""
+    try:
+        datos = await peticion.json()
+    except ValueError:
+        datos = None
+    if not isinstance(datos, dict):
+        return JSONResponse(status_code=400, content={"error": "json invalido"})
+    try:
+        estado = avisos_telefono.guardar_estado(peticion.state.usuario.id, str(datos.get("aparato") or ""), datos)
+    except ValueError as error:
+        return JSONResponse(status_code=400, content={"error": str(error)})
+    return {"ok": True, "estado": estado}
+
+
+@app.post("/api/avisos/telefono/probar")
+def probar_aviso_del_telefono(peticion: Request):
+    """«Probar aviso»: una notificacion de prueba solo al telefono de quien la pide."""
+    id_entrega, nueva = entrega.prueba_telefono(peticion.state.usuario.id)
+    return {"ok": True, "id": id_entrega, "nueva": nueva,
+            "contacto": avisos_telefono.diagnostico(peticion.state.usuario.id)}
 
 
 @app.post("/api/avisos/{id_aviso}/visto")

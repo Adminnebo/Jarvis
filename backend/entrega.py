@@ -25,6 +25,9 @@ MAX_TEXTO = 1000
 MAX_WHATSAPP_HORA = 6
 MAX_INTENTOS = 3
 PREFIJO = "jv"   # los ids de entrega: la web y el APK los distinguen de los avisos de correo/WhatsApp
+TIPO_PRUEBA = "prueba"   # «Probar aviso» de Integraciones: solo al telefono de quien la pide
+PRUEBA_VIGENTE = timedelta(minutes=30)   # despues se quita sola de la barra
+PRUEBA_REPETIDA = timedelta(seconds=15)  # tocar el boton dos veces seguidas no manda dos
 
 _candado_envio = threading.Lock()
 
@@ -156,14 +159,18 @@ def marcar_visto(usuario_id: str, id_entrega: str) -> bool:
 def para_el_telefono(usuario_id: str, dias: int = 2, maximo: int = 20) -> list[dict]:
     """Las entregas sin ver con canal telefono, en el formato de avisos_telefono.pendientes.
 
-    Sin ver = ni la entrega ni su aviso de la campanita quedaron vistos."""
-    desde = _iso(_ahora() - timedelta(days=dias))
+    Sin ver = ni la entrega ni su aviso de la campanita quedaron vistos. Las de prueba
+    («Probar aviso») solo valen media hora: despues el telefono las quita de la barra."""
+    ahora = _ahora()
+    desde = _iso(ahora - timedelta(days=dias))
+    desde_prueba = _iso(ahora - PRUEBA_VIGENTE)
     with basedatos.conexion() as con:
         filas = con.execute(
             "SELECT e.id, e.titulo, e.texto, e.creado, e.tipo, e.enlace FROM entregas e "
             "LEFT JOIN avisos a ON a.id = e.id AND a.usuario_id = e.usuario_id "
             "WHERE e.usuario_id = ? AND e.telefono = 1 AND e.visto = 0 AND COALESCE(a.visto, 0) = 0 "
-            "AND e.creado >= ? ORDER BY e.creado DESC LIMIT ?", (usuario_id, desde, maximo)).fetchall()
+            "AND e.creado >= ? AND (e.tipo != ? OR e.creado >= ?) ORDER BY e.creado DESC LIMIT ?",
+            (usuario_id, desde, TIPO_PRUEBA, desde_prueba, maximo)).fetchall()
     # jid vacio: al tocarla, la web ve el id «jv…» y abre lo de Jarvis, no un chat.
     return [{"id": f["id"], "jid": "", "nombre": f["titulo"], "texto": str(f["texto"] or "")[:300],
              "creado": f["creado"], "canal": "jarvis", "tipo": f["tipo"]} for f in filas]
@@ -172,6 +179,29 @@ def para_el_telefono(usuario_id: str, dias: int = 2, maximo: int = 20) -> list[d
 # --------------------------------------------------------------------------
 # WhatsApp a uno mismo
 # --------------------------------------------------------------------------
+
+def prueba_telefono(usuario_id: str) -> tuple[str, bool]:
+    """«Probar aviso» (Integraciones › Avisos): una notificacion solo para el telefono de quien
+    la pide, sin campanita, sin WhatsApp y sin Web Push, aunque haya apagado el canal del
+    telefono (es para ver si el telefono la recibe). Devuelve (id, nueva): tocar dos veces
+    seguidas devuelve la de hace un momento."""
+    if not usuario_id:
+        raise ValueError("prueba_telefono necesita usuario_id")
+    ahora = _ahora()
+    with basedatos.conexion() as con:
+        reciente = con.execute(
+            "SELECT id FROM entregas WHERE usuario_id = ? AND tipo = ? AND visto = 0 AND creado >= ? "
+            "ORDER BY creado DESC LIMIT 1", (usuario_id, TIPO_PRUEBA, _iso(ahora - PRUEBA_REPETIDA))).fetchone()
+        if reciente:
+            return reciente["id"], False
+        id_entrega = PREFIJO + uuid.uuid4().hex[:10]
+        con.execute(
+            "INSERT INTO entregas (id, usuario_id, tipo, ref, titulo, texto, creado, app, telefono, whatsapp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 'no_aplica')",
+            (id_entrega, usuario_id, TIPO_PRUEBA, id_entrega, "Prueba de Jarvis",
+             "Si ves esto, los avisos de Jarvis llegan a este teléfono. Tócala para quitarla.", _iso(ahora)))
+    return id_entrega, True
+
 
 def texto_whatsapp(entrega: dict) -> str:
     cuerpo = f"🤖 {entrega['titulo']}\n{entrega['texto']}".strip()

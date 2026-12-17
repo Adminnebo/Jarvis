@@ -1,4 +1,4 @@
 {
-  "versionCode": 14,
-  "notas": "Desde esta versión, Jarvis se actualiza desde la propia app: Integraciones › App de Jarvis › «Actualizar la app»."
+  "versionCode": 15,
+  "notas": "Los avisos llegan aunque el teléfono ahorre batería: si se corta la conexión, Jarvis revisa cada 15 minutos. Al abrir, te pide una vez «Batería sin restricciones». La notificación fija ya no cambia a cada rato. En Integraciones › Avisos: «Probar aviso», cuándo se supo de tu teléfono y los pasos de batería para Samsung y Xiaomi."
 }
