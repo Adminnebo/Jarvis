@@ -1574,7 +1574,17 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   }
   body:has(#orbe.escuchando) .cara-mini,
   body:has(#orbe.hablando) .cara-mini { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 3.5px var(--acento); }
-  .marca-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+  /* El nombre no se come entero. */
+  .marca-texto { display: flex; flex-direction: column; min-width: 56px; line-height: 1.3; }
+  /* Lo de la izquierda (cara, nombre, version) cede y se recorta; los botones no. */
+  .barra > .marca { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+  .barra > .acciones { flex: none; }
+  /* El bombillo (super admins) en el telefono: solo las dos luces, sin el numero de version
+     (sigue en su globo y se puede tocar para recargar); asi cabe «Voz en vivo». */
+  .barra .bombillo { flex: none; }
+  #bombillo-texto { display: none; }
+  .barra .acciones { gap: 2px; }
+  .barra .acciones .boton-texto { padding-inline: 8px; }
   .marca h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .estado-corto {
     display: block; font-size: 12px; color: #9a9aa3;
@@ -1646,15 +1656,18 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   #btn-microfono { order: 3; width: 44px; height: 44px; border-radius: 50%; }
   #btn-microfono svg { width: 20px; height: 20px; }
 
-  /* Voz en vivo: en el chat, un circulo con el telefono arriba a la derecha. */
-  body:not(.en-vivo) .barra { padding-right: 66px; }
+  /* Voz en vivo: en el chat, una pildora con el telefono y «Voz en vivo» arriba a la
+     derecha (solo el icono no se entendia). */
+  body:not(.en-vivo) .barra { padding-right: 148px; }
   body:not(.en-vivo) #btn-vivo {
-    position: fixed; z-index: 31; right: 14px;
-    top: calc((var(--alto-barra, 61px) - 44px) / 2);
-    width: 44px; height: 44px; padding: 0; border-radius: 50%;
-    border: 1px solid var(--borde); background: var(--superficie); color: var(--texto);
-    font-size: 0;   /* el texto queda para los lectores de pantalla */
+    position: fixed; z-index: 31; right: 12px;
+    top: calc((var(--alto-barra, 61px) - 40px) / 2);
+    display: flex; align-items: center; gap: 7px;
+    height: 40px; padding: 0 14px 0 12px; border-radius: 20px;
+    border: 1px solid rgba(77, 163, 255, 0.45); background: rgba(77, 163, 255, 0.12);
+    color: #cfe4ff; font-size: 14px; font-weight: 500; white-space: nowrap;
   }
+  body:not(.en-vivo) #btn-vivo::before { width: 16px; height: 16px; margin: 0; }
   #btn-vivo::before {
     content: ""; display: block; width: 20px; height: 20px; margin: auto; background: currentColor;
     -webkit-mask: var(--icono-vivo) center / contain no-repeat; mask: var(--icono-vivo) center / contain no-repeat;
@@ -1740,4 +1753,9 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
 
 @media (prefers-reduced-motion: reduce) {
   .mensaje.pendiente span, .mensaje.jarvis:empty::after, .cara::before, #btn-vivo.activo { animation: none !important; }
+}
+
+/* Telefonos angostos: el bombillo (solo super admins) ya no cabe junto a «Voz en vivo». */
+@media (max-width: 424px) {
+  .barra .bombillo { display: none; }
 }
