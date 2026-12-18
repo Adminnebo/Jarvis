@@ -407,7 +407,15 @@ async function cargarPdf(v, url, { medirBase, textoPaginas }) {
     const lib = await pdfjs();
     if (v.cerrado) return;
     // La url puede ser relativa (/api/...): pdf.js la resuelve contra esta pagina.
-    v.tareaCarga = lib.getDocument({ url: new URL(url, location.href).href, isEvalSupported: false });
+    // ownerDocument: el visor vive en la ventana de arriba y pdf.js registra las letras del
+    // PDF en ESE documento; sin esto las registraba en el de Jarvis (el iframe) y los canvas
+    // de arriba no las encontraban: cuadritos en vez de texto (las cotizaciones de JH).
+    // Las fuentes estandar y los cmaps, para los PDF que no traen sus letras dentro.
+    const base = new URL("./vendor/pdfjs/", import.meta.url).href;
+    v.tareaCarga = lib.getDocument({
+      url: new URL(url, location.href).href, isEvalSupported: false, ownerDocument: v.doc,
+      standardFontDataUrl: base + "standard_fonts/", cMapUrl: base + "cmaps/", cMapPacked: true,
+    });
     const pdf = await v.tareaCarga.promise;
     if (v.cerrado) { pdf.destroy(); return; }
     v.pdf = pdf;
