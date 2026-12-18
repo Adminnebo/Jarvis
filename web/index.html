@@ -14,8 +14,17 @@
     <div class="marca">
       <button id="btn-volver" class="boton-texto" type="button" hidden
               title="Volver al panel desde donde abriste Jarvis">&larr; Volver al panel</button>
-      <span class="punto" id="punto-estado"></span>
-      <h1 id="titulo">Jarvis</h1>
+      <!-- En el telefono: la cara chica del asistente (avatar.js la copia del avatar
+           grande) con el punto de estado encima, y bajo el nombre una linea de estado.
+           En la computadora estas envolturas no cuentan (display: contents). -->
+      <span class="cara-mini">
+        <canvas id="avatar-mini" width="96" height="96" aria-hidden="true"></canvas>
+        <span class="punto" id="punto-estado"></span>
+      </span>
+      <span class="marca-texto">
+        <h1 id="titulo">Jarvis</h1>
+        <span class="estado-corto" id="estado-corto" aria-live="polite">En línea</span>
+      </span>
       <!-- Todo lo marcado con data-super-admin arranca escondido y solo se
            muestra si el servidor confirma super admin: si /api/estado falla,
            no queda nada a la vista. -->
@@ -80,12 +89,18 @@
   </div>
 
   <main class="escena">
-    <canvas id="avatar" class="avatar" width="480" height="600" hidden></canvas>
-    <div class="orbe" id="orbe">
-      <div class="anillo"></div>
-      <div class="anillo"></div>
-      <div class="nucleo"></div>
+    <!-- En el telefono, en la voz en vivo, esto es un circulo arriba al centro. -->
+    <div class="cara">
+      <div class="cara-marco">
+        <canvas id="avatar" class="avatar" width="480" height="600" hidden></canvas>
+      </div>
+      <div class="orbe" id="orbe">
+        <div class="anillo"></div>
+        <div class="anillo"></div>
+        <div class="nucleo"></div>
+      </div>
     </div>
+    <p class="nombre-vivo" id="nombre-vivo">Jarvis</p>
     <p class="pie-orbe" id="pie-orbe">Presiona el microfono o escribe</p>
 
     <div class="medidor" id="medidor" hidden

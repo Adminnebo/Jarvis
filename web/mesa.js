@@ -46,8 +46,12 @@ export function configurarMesa(manejadores) {
   });
   const entrada = document.querySelector(".entrada");
   if (entrada && window.ResizeObserver) {
-    new ResizeObserver(() => document.documentElement.style.setProperty(
-      "--alto-entrada", `${entrada.offsetHeight}px`)).observe(entrada);
+    // Con sus margenes: en el telefono la barra de escribir es una pildora separada del borde.
+    new ResizeObserver(() => {
+      const { marginTop, marginBottom } = getComputedStyle(entrada);
+      const alto = entrada.offsetHeight + (parseFloat(marginTop) || 0) + (parseFloat(marginBottom) || 0);
+      document.documentElement.style.setProperty("--alto-entrada", `${alto}px`);
+    }).observe(entrada);
   }
   // El panel se cierra tambien con Escape (app.js), y ahi no pasa por aqui.
   new MutationObserver(sincronizarCuerpo).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
