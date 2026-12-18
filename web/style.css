@@ -1676,79 +1676,35 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
     --icono-vivo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z'/%3E%3C/svg%3E");
   }
 
-  /* --- Voz en vivo: la cara arriba al centro (76 px) con su onda, el nombre y el estado. --- */
-  body.en-vivo .cara-mini, body.en-vivo .marca-texto { display: none; }
-  body.en-vivo .barra { padding-top: 6px; padding-bottom: 0; border-bottom-color: transparent; }
-  body.en-vivo .escena {
-    display: flex; gap: 4px; padding: 12px 16px 12px;
-    border-bottom: 1px solid #1c1c20;
-  }
-  body.en-vivo .cara { display: block; position: relative; flex: none; width: 76px; height: 76px; margin-bottom: 4px; }
-  body.en-vivo.con-avatar .cara::before {
-    content: ""; position: absolute; inset: 0; border-radius: 50%;
-    border: 2px solid var(--acento); opacity: 0.35;
-  }
-  body.en-vivo.con-avatar .cara:has(.orbe.escuchando)::before,
-  body.en-vivo.con-avatar .cara:has(.orbe.hablando)::before { animation: onda 1.6s ease-out infinite; }
-  body.en-vivo.con-avatar .cara-marco {
-    display: block; position: absolute; inset: 4px; overflow: hidden;
-    border-radius: 50%; border: 2px solid var(--acento); background: #1d2a3a;
-  }
-  /* El avatar es un busto 4:5 con la cara a un 36 % del alto: se agranda y se centra en ella. */
-  body.en-vivo.con-avatar .cara-marco .avatar {
-    position: absolute; left: 50%; top: 50%;
-    width: 110px; height: auto; max-width: none;
-    transform: translate(-50%, -36%);
-  }
-  body.en-vivo:not(.con-avatar) .cara .orbe { position: absolute; inset: 0; width: 100%; height: 100%; }
-  body.en-vivo:not(.con-avatar) .cara .orbe .nucleo { width: 30px; height: 30px; }
-  body.en-vivo .nombre-vivo { display: block; margin: 0; font-size: 16px; font-weight: 600; }
-  body.en-vivo .pie-orbe {
-    font-size: 13px; letter-spacing: 0; text-transform: none; color: #8cc4ff;
-    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  body.en-vivo .medidor { margin-top: 4px; height: 3px; }
+  /* --- Voz en vivo: compacta, para que el chat tenga casi toda la pantalla (Ed).
+     Arriba queda la misma barra del chat: la cara chica (con su aro cuando escucha o
+     habla), el nombre y el estado ("Te escucho...") en la linea de abajo. Debajo, solo
+     el medidor del microfono, una linea fina. La cara grande no se usa en el telefono. --- */
+  body.en-vivo .escena { display: block; padding: 0 14px 4px; }
+  body.en-vivo .cara, body.en-vivo .nombre-vivo, body.en-vivo .pie-orbe { display: none; }
+  body.en-vivo .medidor { width: auto; max-width: none; margin: 0; height: 2px; }
+  body.en-vivo .estado-corto { color: #8cc4ff; }
 
-  /* Abajo: escribir (y adjuntar foto) en una pildora, y Cortar grande y rojo al centro.
+  /* Abajo, en una sola fila: adjuntar foto, escribir y una X roja chica para cortar.
      El dictado y Manos libres no funcionan en vivo: no se muestran. */
-  body.en-vivo .entrada {
-    flex-wrap: wrap; justify-content: center; gap: 12px 8px;
-    margin: 0; padding: 10px 14px calc(16px + env(safe-area-inset-bottom));
-    border: 0; border-radius: 0; background: transparent;
-  }
+  body.en-vivo .entrada { padding: 4px; gap: 6px; }
   body.en-vivo #btn-microfono, body.en-vivo .interruptor { display: none; }
   body.en-vivo #btn-imagen {
-    order: 0; width: 46px; height: 46px; border-radius: 50%;
-    border: 1px solid var(--borde); background: #16161a; color: var(--texto);
+    order: 0; flex: none; width: 40px; height: 40px; border-radius: 50%;
+    border: 0; background: transparent; color: var(--tenue);
   }
-  body.en-vivo #campo {
-    order: 1; flex: 1 1 calc(100% - 54px); padding: 12px 16px;
-    border: 1px solid var(--borde); border-radius: 24px; background: var(--superficie);
-  }
-  body.en-vivo #campo:focus { border-color: var(--borde-fuerte); }
+  body.en-vivo #campo { order: 1; flex: 1 1 auto; padding: 10px 2px; }
   body.en-vivo #btn-vivo {
-    order: 2; width: 72px; height: 72px; padding: 0; border-radius: 50%;
+    order: 2; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%;
     border: 0; background: #e5484d; color: #fff; font-size: 0;
-    --icono-vivo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+    --icono-vivo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
   }
-  body.en-vivo #btn-vivo::before { width: 28px; height: 28px; }
+  body.en-vivo #btn-vivo::before { width: 18px; height: 18px; }
   body.en-vivo #btn-vivo.activo { animation: respirar-rojo 2.2s ease-in-out infinite; }
 }
 
 @keyframes respirar-rojo {
-  50% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0.16); }
-}
-
-/* Telefono con el teclado abierto en la voz en vivo: la cara en una fila, chica. */
-@media (max-width: 720px) and (max-height: 600px) {
-  body.en-vivo .escena { flex-direction: row; justify-content: center; gap: 10px; padding: 6px 16px; }
-  body.en-vivo .cara { width: 44px; height: 44px; margin: 0; }
-  body.en-vivo.con-avatar .cara-marco { inset: 2px; }
-  body.en-vivo.con-avatar .cara-marco .avatar { width: 66px; }
-  body.en-vivo .nombre-vivo { display: none; }
-  body.en-vivo .pie-orbe { display: block; }
-  body.en-vivo .medidor { display: none; }
-  body.en-vivo #btn-vivo { width: 56px; height: 56px; }
+  50% { box-shadow: 0 0 0 5px rgba(229, 72, 77, 0.18); }
 }
 
 @media (prefers-reduced-motion: reduce) {

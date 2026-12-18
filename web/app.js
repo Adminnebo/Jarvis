@@ -131,6 +131,24 @@ function burbujaDeAdjuntos(adjuntos) {
   return nodo;
 }
 
+// Tocar una imagen o un PDF del chat lo abre en el visor (visor.js): a pantalla completa,
+// con zoom y una X para volver. El visor se carga al primer toque (trae pdf.js); si no
+// carga, se abre aparte como antes. Las videollamadas siguen abriendose aparte.
+conversacion.addEventListener("click", (evento) => {
+  const enlace = evento.target.closest("a.adjunto-imagen, a.adjunto-ficha:not(.adjunto-meet)");
+  const foto = !enlace && evento.target.closest(".mensaje.imagen img");
+  if (!enlace && !foto) return;
+  evento.preventDefault();
+  const datos = foto
+    ? { tipo: "imagen", url: foto.src, titulo: foto.alt || "Imagen", original: foto.src }
+    : enlace.classList.contains("adjunto-imagen")
+      ? { tipo: "imagen", url: enlace.querySelector("img")?.src || enlace.href, titulo: enlace.title, original: enlace.href }
+      : { tipo: "pdf", url: enlace.href, titulo: enlace.title || enlace.textContent, original: enlace.href };
+  import("./visor.js")
+    .then((m) => m.abrirVisor(datos))
+    .catch(() => window.open(datos.original, "_blank", "noopener"));
+});
+
 // Lo que queda en el historial como texto, para el modelo y por si falla la
 // miniatura: que se mando, no las URLs.
 function resumenDeAdjuntos(adjuntos) {
