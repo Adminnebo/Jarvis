@@ -17,6 +17,10 @@ const capa = Object.assign(document.createElement("canvas"), { width: W, height:
 const cc = capa.getContext("2d");
 const tinte = Object.assign(document.createElement("canvas"), { width: W, height: H });
 const tc = tinte.getContext("2d");
+// La cara chica de la barra del telefono: se copia del avatar grande, recortada a la cara.
+const mini = document.getElementById("avatar-mini");
+const mc = mini?.getContext("2d");
+const telefono = matchMedia("(max-width: 720px)");
 
 let videos = {};            // estado -> <video>
 let foto = null;            // { base, pt } para la foto animada
@@ -183,4 +187,13 @@ function dibujar(t) {
     dibujarFoto(t, apertura);
   }
   holograma(t, apertura);
+  copiarMini();
+}
+
+/* La cara queda centrada a lo ancho y a un 36 % del alto (ver prepararFoto): de ahi
+   el cuadro que se recorta. Solo en el telefono, que es donde se ve. */
+function copiarMini() {
+  if (!mc || !telefono.matches) return;
+  mc.clearRect(0, 0, mini.width, mini.height);
+  mc.drawImage(lienzo, 90, 66, 300, 300, 0, 0, mini.width, mini.height);
 }

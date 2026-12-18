@@ -19,11 +19,13 @@ import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
 import { sincronizarAgenda } from "./agenda.js";
 import { confirmar } from "./dialogo.js";
+import { crearOrdenEnVivo } from "./orden-vivo.js";
 
 const $ = (id) => document.getElementById(id);
 
 const orbe = $("orbe");
 const pieOrbe = $("pie-orbe");
+const estadoCorto = $("estado-corto");   // la linea bajo el nombre (telefono)
 const conversacion = $("conversacion");
 const campo = $("campo");
 const btnMicrofono = $("btn-microfono");
@@ -47,6 +49,8 @@ function estadoVisual(modo, texto) {
   orbe.classList.remove("escuchando", "pensando", "hablando");
   if (modo) orbe.classList.add(modo);
   pieOrbe.textContent = texto;
+  // En el telefono el estado va bajo el nombre, en una linea: en reposo, "En línea".
+  estadoCorto.textContent = modo ? texto : "En línea";
 }
 
 function enReposo() {
@@ -367,7 +371,8 @@ campo.addEventListener("keydown", (evento) => {
   // ese canal: lo escrito va al chat de siempre.
   if (sesionViva && !sesionViva.porLentes) {
     burbuja("usuario", texto);
-    guardarTurno("user", texto);
+    if (orden) orden.completar(orden.reservar(), ["user", texto]);
+    else guardarTurno("user", texto);
     sesionViva.escribir(texto);
   } else {
     enviar(texto);
@@ -472,12 +477,21 @@ async function enviar(mensaje) {
 // --------------------------------------------------------------------------
 
 let burbujaViva = null;   // burbuja que se va llenando mientras Jarvis habla
+let turnoVivo = null;     // su lugar en el historial (orden-vivo.js)
+let orden = null;         // el orden de la conversacion en vivo (orden-vivo.js)
 
 const medidor = $("medidor");
 const barraMedidor = $("medidor-barra");
 const umbralMedidor = $("medidor-umbral");
 
-async function guardarTurno(role, content, adjuntos = null) {
+let colaDeGuardado = Promise.resolve();
+function guardarTurno(...turno) {
+  // De a uno y en orden: dos POST seguidos podian llegar al servidor al reves.
+  colaDeGuardado = colaDeGuardado.then(() => guardarAhora(...turno));
+  return colaDeGuardado;
+}
+
+async function guardarAhora(role, content, adjuntos = null) {
   try {
     await fetch("/api/conversacion/agregar", {
       method: "POST",
@@ -505,6 +519,7 @@ async function abrirVozEnVivo() {
 
   btnVivo.classList.add("activo");
   btnVivo.textContent = "Cortar";
+  document.body.classList.add("en-vivo");
   campo.placeholder = "Escribe y te responde hablando...";
   // Por los lentes no hay medidor ni adjuntar imagen: Jarvis les toma la foto.
   medidor.hidden = porLentes;
@@ -512,6 +527,8 @@ async function abrirVozEnVivo() {
 
   // Por los lentes, Jarvis guarda solo lo dicho en el historial (guardaSola).
   const guardar = (...turno) => { if (!sesionViva?.guardaSola) guardarTurno(...turno); };
+  // Lo dicho se guarda en el orden de la pantalla, no en el que llegan los textos.
+  orden = crearOrdenEnVivo({ crearBurbuja: burbuja, guardar, alCambiar: () => aLoUltimo() });
   const crear = porLentes ? crearSesionDeLentes : crearSesionDeVoz;
   sesionViva = crear({
     onEstado: (modo, texto) => {
@@ -519,13 +536,18 @@ async function abrirVozEnVivo() {
       estadoVisual(animacion, texto);
     },
 
-    onUsuario: (texto) => {
-      burbuja("usuario", texto);
-      guardar("user", texto);
-    },
+    // Empezaste a hablar: tu burbuja (con puntos) va antes que la respuesta.
+    onUsuarioEmpieza: (itemId) => orden?.empieza(itemId),
+    onUsuarioCalla: (itemId) => orden?.calla(itemId),
+    onUsuarioDescartado: (itemId) => orden?.descartar(itemId),
+
+    onUsuario: (texto, itemId) => orden?.usuario(texto, itemId),
 
     onRespuestaParcial: (fragmento) => {
-      if (!burbujaViva) burbujaViva = burbuja("jarvis");
+      if (!burbujaViva) {
+        burbujaViva = burbuja("jarvis viva");
+        turnoVivo = orden?.reservar();
+      }
       burbujaViva.textContent += fragmento;
       orbe.classList.add("hablando");
       aLoUltimo();
@@ -533,10 +555,12 @@ async function abrirVozEnVivo() {
 
     onRespuestaCompleta: (texto) => {
       orbe.classList.remove("hablando");
-      if (texto.trim()) guardar("assistant", texto.trim());
-      burbujaViva = null;
+      cerrarRespuestaViva(texto);
       cargarEstado();
     },
+
+    // Si no llego el texto final de la respuesta (la cortaron), queda lo que se vio.
+    onRespuestaFin: () => { if (burbujaViva) cerrarRespuestaViva(burbujaViva.textContent); },
 
     onNivel: (nivel, umbral, abierto) => {
       // Escala fija: por encima de 0.15 ya es voz claramente alta.
@@ -553,7 +577,7 @@ async function abrirVozEnVivo() {
       const adjuntos = todos.filter((a) => !a.orden);
       if (!adjuntos.length) return;
       burbujaDeAdjuntos(adjuntos);
-      guardar("assistant", resumenDeAdjuntos(adjuntos), adjuntos);
+      orden?.completar(orden.reservar(), ["assistant", resumenDeAdjuntos(adjuntos), adjuntos]);
     },
 
     // La foto que Jarvis le pidio a los lentes (o al telefono), para ver que vio.
@@ -612,12 +636,27 @@ function motivoDeVoz(error) {
   return error && error.message ? error.message : "error desconocido";
 }
 
+/* La respuesta en vivo termino: su turno se guarda en su lugar (si hay texto). */
+function cerrarRespuestaViva(texto) {
+  const limpio = (texto || "").trim();
+  if (turnoVivo) orden?.completar(turnoVivo, limpio ? ["assistant", limpio] : null);
+  else if (limpio && orden) orden.completar(orden.reservar(), ["assistant", limpio]);
+  burbujaViva?.classList.remove("viva");
+  if (burbujaViva && !burbujaViva.textContent.trim()) burbujaViva.remove();
+  burbujaViva = null;
+  turnoVivo = null;
+}
+
 function cerrarVozEnVivo() {
   const sesion = sesionViva;
   sesionViva = null;
   sesion?.cerrar();
 
-  burbujaViva = null;
+  // Lo que estaba a medias: la respuesta queda con lo que se vio, las frases sin texto se quitan.
+  if (burbujaViva) cerrarRespuestaViva(burbujaViva.textContent);
+  orden?.cerrar();
+  orden = null;
+  document.body.classList.remove("en-vivo");
   medidor.hidden = true;
   btnImagen.hidden = true;
   barraMedidor.style.width = "0%";
@@ -662,7 +701,8 @@ archivoImagen.addEventListener("change", async () => {
     miniatura.onload = aLoUltimo;
 
     // El historial es texto: queda constancia, no la foto.
-    guardarTurno("user", "[Imagen adjunta]");
+    if (orden) orden.completar(orden.reservar(), ["user", "[Imagen adjunta]"]);
+    else guardarTurno("user", "[Imagen adjunta]");
     estadoVisual("escuchando", "Imagen adjunta. Preguntame sobre ella.");
   } catch (error) {
     burbuja("error", `No pude adjuntar la imagen: ${error.message}`);
@@ -979,6 +1019,7 @@ async function cargarEstado() {
     const estado = await (await fetch("/api/estado")).json();
 
     $("titulo").textContent = estado.nombre;
+    $("nombre-vivo").textContent = estado.nombre;
     document.title = estado.nombre;
     configurarAvatar(estado.asistente);
 
