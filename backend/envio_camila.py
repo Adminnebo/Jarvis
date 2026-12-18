@@ -7,8 +7,10 @@ asi que Jarvis le pide al panel que lo mande (POST /api/envio-jarvis) y el envio
 queda en el chat del cliente en el panel, firmado "<vendedor> · Jarvis".
 
 Meta solo deja mandar un archivo suelto si el cliente le escribio a Camila en las
-ultimas 24 horas. No se usan plantillas: con la ventana cerrada el panel no manda
-nada y responde 409 ventana_cerrada, y Jarvis lo dice.
+ultimas 24 horas. Fuera de esa ventana el panel manda las cotizaciones y fichas con su
+plantilla aprobada (cotizacion_adjunta, ficha_tecnica_adjunta; Jarvis le pasa los datos
+en "plantilla" de cada archivo) y se las cobra a JH. Las fotos no tienen plantilla: si
+nada pudo salir, 409 ventana_cerrada, y Jarvis lo dice.
 
 Por entorno (si falta cualquiera, quien no tiene su WhatsApp vinculado no puede mandar):
 - JARVIS_ENVIO_PANEL_URL: https://portaljh.neboaiconsulting.com/api/envio-jarvis
@@ -65,7 +67,7 @@ def archivo_de(cuerpo: dict) -> dict:
 
 
 def enviar(destino: str, archivos: list[dict], vendedor: str) -> list[dict]:
-    """Manda los archivos por el numero de Camila. Devuelve [{ok, wamid, error}] en el
+    """Manda los archivos por el numero de Camila. Devuelve [{ok, wamid, error, via}] en el
     mismo orden. VentanaCerrada si el cliente no escribio en 24 h; ErrorPanel si falla."""
     if not configurado():
         raise ErrorPanel("el envio por el numero de Camila no esta configurado")
@@ -90,4 +92,5 @@ def enviar(destino: str, archivos: list[dict], vendedor: str) -> list[dict]:
     resultados = datos.get("resultados") if isinstance(datos, dict) else None
     if not isinstance(resultados, list) or len(resultados) != len(archivos):
         raise ErrorPanel("el panel de JH respondio algo inesperado")
-    return [{"ok": bool(r.get("ok")), "wamid": r.get("wamid"), "error": r.get("error")} for r in resultados]
+    return [{"ok": bool(r.get("ok")), "wamid": r.get("wamid"), "error": r.get("error"), "via": r.get("via")}
+            for r in resultados]
