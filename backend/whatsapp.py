@@ -10,7 +10,9 @@ hay un tope por hora. Cada envio queda anotado en data/envios_whatsapp.jsonl.
 
 Desde 2026-12-17 (decision de Ed) las fotos, fichas y cotizaciones salen del WhatsApp
 de QUIEN las manda (su instancia de Evolution, conectada en Integraciones), no del
-numero central: si no lo tiene conectado, no sale nada y se le pide conectarlo.
+numero central. Desde 2026-12-18 (decision de Ed), quien no lo tiene vinculado manda por
+el numero de Camila a traves del panel de JH (envio_camila.py): solo llega si el cliente le
+escribio a Camila en las ultimas 24 horas; si no, no sale nada y Jarvis lo dice.
 Los avisos de Jarvis a la propia persona (enviar_texto) siguen por el numero central.
 
 Hay una instancia principal y una de respaldo (otro numero) para esos avisos. Cada
@@ -32,7 +34,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import confirmacion, pipeline_jh, rutas
+from . import confirmacion, envio_camila, pipeline_jh, rutas
 
 MAX_POR_HORA = 20
 VIGENCIA_PENDIENTE = 10 * 60
@@ -79,6 +81,20 @@ SIN_WHATSAPP_PROPIO = (
     "No tienes tu WhatsApp conectado en Jarvis, y las cotizaciones, fichas y fotos salen de tu "
     "propio WhatsApp. Conectalo en Integraciones > WhatsApp y vuelve a pedirlo. No salio nada."
 )
+
+
+CAMILA = "camila"
+
+
+def canal_de(id_usuario: str) -> tuple[str, str]:
+    """(instancia, numero) por donde sale: su WhatsApp si lo tiene vinculado; si no, el
+    de Camila por el panel (CAMILA, numero de Camila). Sin ninguno de los dos: ErrorEnvio."""
+    try:
+        return instancia_propia(id_usuario)
+    except ErrorEnvio:
+        if not envio_camila.configurado():
+            raise
+    return CAMILA, envio_camila.numero()
 
 
 def instancia_propia(id_usuario: str) -> tuple[str, str]:
@@ -156,6 +172,7 @@ class Pendiente:
     archivos: list[dict]
     creado: float = field(default_factory=time.time)
     nombre: str = ""          # a quien, si se pidio por nombre ("mandasela a Jonas")
+    canal: str = ""           # CAMILA si sale por el numero de Camila; vacio = su WhatsApp
 
 
 _pendientes: dict[str, Pendiente] = {}
@@ -241,7 +258,8 @@ def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
 
 def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas",
              nombres: str = "", cotizacion: str = "") -> str:
-    _, numero_propio = instancia_propia(id_usuario)   # sin su WhatsApp conectado, ni se prepara
+    canal, numero_propio = canal_de(id_usuario)   # sin su WhatsApp ni el de Camila, ni se prepara
+    por_camila = canal == CAMILA
     destino, nombre_contacto = _destino(id_usuario, numero)
 
     lista: list[dict] = []
@@ -261,7 +279,8 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
         raise ErrorEnvio(f"Son {len(lista)} archivos; como mucho {MAX_ARCHIVOS} por envio.")
 
     with _candado:
-        _pendientes[id_usuario] = Pendiente(destino, lista, nombre=nombre_contacto)
+        _pendientes[id_usuario] = Pendiente(destino, lista, nombre=nombre_contacto,
+                                            canal=CAMILA if por_camila else "")
 
     que = ", ".join(_descripcion(a) for a in lista)
     faltan = f" No existe {', '.join(no_hay)}, eso no va." if no_hay else ""
@@ -269,7 +288,10 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
                if nombre_contacto else f"al WhatsApp {legible(destino)}")
     return (
         f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
-        + (f"Sale del WhatsApp de la persona ({legible(numero_propio)}). " if numero_propio
+        + (f"Sale por el numero de Camila ({numero_propio}) porque la persona no tiene su WhatsApp "
+           "vinculado en Jarvis; solo llega si el cliente le escribio a Camila en las ultimas 24 "
+           "horas. Dilo en una frase. " if por_camila
+           else f"Sale del WhatsApp de la persona ({legible(numero_propio)}). " if numero_propio
            else "Sale del WhatsApp de la persona. ")
         + ("Di a quien va y el numero (por voz, cifra por cifra) y lo que se va a mandar."
            if nombre_contacto else "Al preguntar, di el numero (por voz, cifra por cifra) y lo que se va a mandar.")
@@ -452,6 +474,9 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
     with _candado:
         _pendientes.pop(id_usuario, None)
 
+    if pendiente.canal == CAMILA:
+        return _confirmar_por_camila(id_usuario, nombre_usuario, pendiente)
+
     # Del WhatsApp de quien manda, nunca del numero central (si se desconecto entre preparar
     # y el "si", no sale nada).
     propia, _ = instancia_propia(id_usuario)
@@ -531,5 +556,70 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
             "frases, con el motivo, sin leer codigos de error."
         )
         if not enviados:
+            partes.append("El envio sigue preparado: si lo pide, se puede reintentar con confirmar_envio_whatsapp.")
+    return " ".join(partes)
+
+
+def _confirmar_por_camila(id_usuario: str, nombre_usuario: str, pendiente: Pendiente) -> str:
+    """Manda el envio por el numero de Camila (el panel de JH). Todo en una llamada."""
+    _cupo(len(pendiente.archivos))
+    quien = f"{pendiente.nombre} ({legible(pendiente.numero)})" if pendiente.nombre else legible(pendiente.numero)
+    cuerpos, fallidos = [], []
+    for archivo in pendiente.archivos:
+        try:
+            cuerpos.append((archivo, envio_camila.archivo_de(_cuerpo(archivo, pendiente.numero))))
+        except Exception as error:  # noqa: BLE001 - p. ej. no se pudo firmar la cotizacion
+            fallidos.append(f"{_descripcion(archivo)} ({explicar(error)})")
+
+    def guardar_para_reintentar() -> None:
+        with _candado:
+            _pendientes.setdefault(id_usuario, pendiente)
+
+    def anotar(archivo: dict, ok: bool, **extra) -> None:
+        _anotar({"cuando": datetime.now().isoformat(timespec="seconds"), "usuario": nombre_usuario,
+                 "numero": pendiente.numero, "tipo": archivo["tipo"], "referencia": archivo["referencia"],
+                 "instancia": CAMILA, "ok": ok, **extra})
+
+    resultados: list[dict] = []
+    if cuerpos:
+        try:
+            resultados = envio_camila.enviar(pendiente.numero, [c for _, c in cuerpos], nombre_usuario)
+        except envio_camila.VentanaCerrada as error:
+            for archivo, _ in cuerpos:
+                anotar(archivo, False, errores=["camila: ventana de 24 h cerrada"])
+            guardar_para_reintentar()   # si el cliente escribe en estos minutos, basta con reintentar
+            return (f"No salio nada a {quien}: {error} Dilo con calma en una o dos frases y da las "
+                    f"opciones: que el cliente le escriba a Camila ({envio_camila.numero()}) y se vuelve "
+                    "a intentar, o que la persona vincule su WhatsApp en Integraciones > WhatsApp para "
+                    "mandarlo desde el suyo.")
+        except envio_camila.ErrorPanel as error:
+            for archivo, _ in cuerpos:
+                anotar(archivo, False, errores=[f"camila: {error}"])
+            guardar_para_reintentar()
+            return (f"No se pudo enviar a {quien} por el numero de Camila: {error}. Dilo con calma en "
+                    "una frase. El envio sigue preparado: si lo pide, se puede reintentar con "
+                    "confirmar_envio_whatsapp.")
+
+    enviados = []
+    for (archivo, _), resultado in zip(cuerpos, resultados):
+        anotar(archivo, resultado["ok"], id=resultado.get("wamid"),
+               **({} if resultado["ok"] else {"errores": [f"camila: {str(resultado.get('error'))[:200]}"]}))
+        if resultado["ok"]:
+            enviados.append(_descripcion(archivo))
+            if archivo["tipo"] == "cotizacion":
+                pipeline_jh.enviada(archivo["referencia"], pendiente.numero, archivo.get("titulo") or "",
+                                    archivo.get("total"))
+        else:
+            fallidos.append(f"{_descripcion(archivo)} (WhatsApp lo rechazo por el numero de Camila)")
+
+    partes = []
+    if enviados:
+        partes.append(f"Enviado por WhatsApp a {quien} desde el numero de Camila: {', '.join(enviados)}. "
+                      "Queda en el chat del cliente en el panel de JH.")
+    if fallidos:
+        partes.append(f"No se pudo enviar: {'; '.join(fallidos)}. Dilo con calma en una o dos frases, "
+                      "sin leer codigos de error.")
+        if not enviados:
+            guardar_para_reintentar()
             partes.append("El envio sigue preparado: si lo pide, se puede reintentar con confirmar_envio_whatsapp.")
     return " ".join(partes)
