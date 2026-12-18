@@ -11,8 +11,9 @@ hay un tope por hora. Cada envio queda anotado en data/envios_whatsapp.jsonl.
 Desde 2026-12-17 (decision de Ed) las fotos, fichas y cotizaciones salen del WhatsApp
 de QUIEN las manda (su instancia de Evolution, conectada en Integraciones), no del
 numero central. Desde 2026-12-18 (decision de Ed), quien no lo tiene vinculado manda por
-el numero de Camila a traves del panel de JH (envio_camila.py): solo llega si el cliente le
-escribio a Camila en las ultimas 24 horas; si no, no sale nada y Jarvis lo dice.
+el numero de Camila a traves del panel de JH (envio_camila.py). Si el cliente no le escribio a
+Camila en las ultimas 24 horas, las cotizaciones y fichas salen con su plantilla aprobada (el
+panel la elige y la cobra); las fotos no tienen plantilla y no salen, y Jarvis lo dice.
 Los avisos de Jarvis a la propia persona (enviar_texto) siguen por el numero central.
 
 Hay una instancia principal y una de respaldo (otro numero) para esos avisos. Cada
@@ -289,8 +290,9 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
     return (
         f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
         + (f"Sale por el numero de Camila ({numero_propio}) porque la persona no tiene su WhatsApp "
-           "vinculado en Jarvis; solo llega si el cliente le escribio a Camila en las ultimas 24 "
-           "horas. Dilo en una frase. " if por_camila
+           "vinculado en Jarvis. Si el cliente no le escribio a Camila en las ultimas 24 horas, la "
+           "cotizacion o ficha le llega con un mensaje de plantilla, y las fotos no salen. Dilo en "
+           "una frase. " if por_camila
            else f"Sale del WhatsApp de la persona ({legible(numero_propio)}). " if numero_propio
            else "Sale del WhatsApp de la persona. ")
         + ("Di a quien va y el numero (por voz, cifra por cifra) y lo que se va a mandar."
@@ -560,6 +562,17 @@ def confirmar(id_usuario: str, nombre_usuario: str) -> str:
     return " ".join(partes)
 
 
+def _plantilla_de(archivo: dict, pendiente: Pendiente) -> dict:
+    """Con que plantilla sale si la ventana de 24 h esta cerrada (el panel decide si hace
+    falta). Las fotos no tienen: sin ventana no salen."""
+    if archivo["tipo"] == "cotizacion":
+        return {"plantilla": {"tipo": "cotizacion", "cliente": archivo.get("titulo") or pendiente.nombre,
+                              "numero": archivo["referencia"]}}
+    if archivo["tipo"] == "ficha":
+        return {"plantilla": {"tipo": "ficha", "cliente": pendiente.nombre, "producto": archivo.get("titulo")}}
+    return {}
+
+
 def _confirmar_por_camila(id_usuario: str, nombre_usuario: str, pendiente: Pendiente) -> str:
     """Manda el envio por el numero de Camila (el panel de JH). Todo en una llamada."""
     _cupo(len(pendiente.archivos))
@@ -567,7 +580,8 @@ def _confirmar_por_camila(id_usuario: str, nombre_usuario: str, pendiente: Pendi
     cuerpos, fallidos = [], []
     for archivo in pendiente.archivos:
         try:
-            cuerpos.append((archivo, envio_camila.archivo_de(_cuerpo(archivo, pendiente.numero))))
+            cuerpos.append((archivo, {**envio_camila.archivo_de(_cuerpo(archivo, pendiente.numero)),
+                                      **_plantilla_de(archivo, pendiente)}))
         except Exception as error:  # noqa: BLE001 - p. ej. no se pudo firmar la cotizacion
             fallidos.append(f"{_descripcion(archivo)} ({explicar(error)})")
 
@@ -600,15 +614,19 @@ def _confirmar_por_camila(id_usuario: str, nombre_usuario: str, pendiente: Pendi
                     "una frase. El envio sigue preparado: si lo pide, se puede reintentar con "
                     "confirmar_envio_whatsapp.")
 
-    enviados = []
+    enviados, con_plantilla, sin_ventana = [], [], []
     for (archivo, _), resultado in zip(cuerpos, resultados):
         anotar(archivo, resultado["ok"], id=resultado.get("wamid"),
                **({} if resultado["ok"] else {"errores": [f"camila: {str(resultado.get('error'))[:200]}"]}))
         if resultado["ok"]:
             enviados.append(_descripcion(archivo))
+            if resultado.get("via") == "plantilla":
+                con_plantilla.append(_descripcion(archivo))
             if archivo["tipo"] == "cotizacion":
                 pipeline_jh.enviada(archivo["referencia"], pendiente.numero, archivo.get("titulo") or "",
                                     archivo.get("total"))
+        elif resultado.get("error") == "ventana_cerrada":
+            sin_ventana.append(_descripcion(archivo))
         else:
             fallidos.append(f"{_descripcion(archivo)} (WhatsApp lo rechazo por el numero de Camila)")
 
@@ -616,6 +634,14 @@ def _confirmar_por_camila(id_usuario: str, nombre_usuario: str, pendiente: Pendi
     if enviados:
         partes.append(f"Enviado por WhatsApp a {quien} desde el numero de Camila: {', '.join(enviados)}. "
                       "Queda en el chat del cliente en el panel de JH.")
+    if con_plantilla:
+        partes.append(f"El cliente no le habia escrito a Camila en las ultimas 24 horas, asi que "
+                      f"{', '.join(con_plantilla)} salio con el mensaje de plantilla de JH (asi lo exige "
+                      "WhatsApp). Mencionalo en una frase.")
+    if sin_ventana:
+        partes.append(f"No salio {', '.join(sin_ventana)}: las fotos no tienen plantilla y el cliente no le "
+                      "escribio a Camila en las ultimas 24 horas. Dilo en una frase: sale si el cliente le "
+                      "escribe a Camila, o desde su WhatsApp si lo vincula en Integraciones.")
     if fallidos:
         partes.append(f"No se pudo enviar: {'; '.join(fallidos)}. Dilo con calma en una o dos frases, "
                       "sin leer codigos de error.")

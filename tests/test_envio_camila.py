@@ -60,7 +60,8 @@ def test_sin_configurar_no_esta_disponible(entorno_limpio):
 def test_manda_con_la_clave_y_devuelve_cada_resultado(entorno_limpio, panel):
     archivos = [{"tipo": "document", "link": "https://a.pdf"}, {"tipo": "image", "link": "https://b.jpg"}]
     salida = envio_camila.enviar("18095551234", archivos, "Carlos Garcia")
-    assert salida == [{"ok": True, "wamid": "wamid.0", "error": None}, {"ok": True, "wamid": "wamid.1", "error": None}]
+    assert salida == [{"ok": True, "wamid": "wamid.0", "error": None, "via": None},
+                      {"ok": True, "wamid": "wamid.1", "error": None, "via": None}]
     assert panel["pedidos"] == [{"url": URL, "clave": "clave-envio", "to": "18095551234",
                                  "vendedor": "Carlos Garcia", "archivos": archivos}]
 
@@ -159,3 +160,33 @@ def test_sin_vincular_y_sin_panel_configurado_pide_conectarlo(sin_vincular):
     texto = _preparar(numero="8095551234", codigos="306714")
     assert "No tienes tu WhatsApp conectado en Jarvis" in texto
     assert whatsapp._pendientes == {}
+
+
+def test_cada_archivo_lleva_los_datos_de_su_plantilla(sin_vincular, panel):
+    _preparar(numero="8095551234", codigos="306714", tipo="ambas", nombres="Breaker 1P 20A",
+              cotizacion="JV-00002")
+    _confirmar()
+    (pedido,) = panel["pedidos"]
+    por_tipo = {a["tipo"] + (":" + a["plantilla"]["tipo"] if "plantilla" in a else ""): a for a in pedido["archivos"]}
+    assert set(por_tipo) == {"image", "document:ficha", "document:cotizacion"}   # la foto no lleva plantilla
+    assert por_tipo["document:cotizacion"]["plantilla"] == {"tipo": "cotizacion", "cliente": "PRUEBA", "numero": "JV-00002"}
+    assert por_tipo["document:ficha"]["plantilla"]["producto"] == "Breaker 1P 20A"
+
+
+def test_con_la_ventana_cerrada_sale_con_plantilla_y_lo_dice(sin_vincular, panel):
+    panel["responder"] = lambda c: httpx.Response(200, json={"ok": True, "resultados": [
+        {"ok": True, "wamid": "w1", "error": None, "via": "plantilla"}]})
+    _preparar(numero="8095551234", cotizacion="JV-00002")
+    respuesta = _confirmar()
+    assert "Enviado por WhatsApp" in respuesta and "plantilla" in respuesta and "24 horas" in respuesta
+    assert len(sin_vincular["pipeline"]) == 1
+
+
+def test_la_foto_sin_ventana_no_sale_y_se_explica(sin_vincular, panel):
+    panel["responder"] = lambda c: httpx.Response(200, json={"ok": True, "resultados": [
+        {"ok": False, "wamid": None, "error": "ventana_cerrada", "via": None},
+        {"ok": True, "wamid": "w2", "error": None, "via": "plantilla"}]})
+    _preparar(numero="8095551234", codigos="306714", tipo="ambas")
+    respuesta = _confirmar()
+    assert "No salio imagen de 306714" in respuesta and "fotos no tienen plantilla" in respuesta
+    assert "ficha tecnica de 306714" in respuesta and "No se pudo enviar" not in respuesta
