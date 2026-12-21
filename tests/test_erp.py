@@ -229,13 +229,15 @@ def test_las_herramientas_y_el_prompt_solo_para_la_lista(erp_falso):
     def nombres(usuario):
         return {h.get("name") for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=usuario)}
 
-    assert set(erp.HERRAMIENTAS) <= nombres(ED)
+    # manejar_erp solo dentro del Copiloto del ERP (aqui no se esta en el ERP).
+    fuera = set(erp.HERRAMIENTAS) - {"manejar_erp"}
+    assert fuera <= nombres(ED) and "manejar_erp" not in nombres(ED)
     assert not set(erp.HERRAMIENTAS) & nombres(OTRO)
     assert not set(erp.HERRAMIENTAS) & nombres(None)
 
     assert "CATALOGO DEL ERP" in cerebro.instrucciones(ED)
     assert "ERP de Nebo" not in cerebro.instrucciones(OTRO)
-    assert set(erp.HERRAMIENTAS) <= {h["name"] for h in cerebro.configuracion_de_sesion(ED)["tools"]}
+    assert fuera <= {h["name"] for h in cerebro.configuracion_de_sesion(ED)["tools"]}
     assert not set(erp.HERRAMIENTAS) & {h["name"] for h in cerebro.configuracion_de_sesion(OTRO)["tools"]}
 
 
@@ -346,3 +348,35 @@ def test_el_estado_dice_si_el_copiloto_es_jarvis(monkeypatch):
 def test_la_instruccion_pide_hablar_corto(en_erp):
     texto = paneles_jh.instruccion("erp", ED.id)
     assert "corto" in texto and "no la describas" in texto and "creele" in texto
+
+
+def test_dentro_del_erp_la_cotizacion_es_en_el_erp_y_fuera_la_de_siempre(en_erp):
+    dentro = paneles_jh.instruccion("erp", ED.id)
+    assert "DENTRO del ERP" in dentro and "No uses preparar_cotizacion" in dentro
+    assert "AHORA NO estas dentro del Nebo ERP" not in cerebro.instrucciones(ED)
+    assert "manejar_erp" in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
+    # Le habla desde otro lado: deja de estar en el ERP, no ve manejar_erp y la cotizacion es la de siempre.
+    paneles_jh.salir(ED.id)
+    assert "AHORA NO estas dentro del Nebo ERP" in cerebro.instrucciones(ED)
+    assert "manejar_erp" not in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
+    texto, adjuntos = _manejar("abrir", {"ruta": "/facturas"})
+    assert adjuntos == []
+    # A quien no esta en la lista no se le habla del ERP.
+    assert "Nebo ERP" not in cerebro.instrucciones(OTRO)
+
+
+def test_hablarle_desde_otro_lado_lo_saca_del_erp(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    cliente = TestClient(app)
+    cliente.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
+    salidas = []
+    monkeypatch.setattr(paneles_jh, "salir", lambda u: salidas.append(u))
+    cliente.post("/api/herramienta", json={"nombre": "no_existe", "argumentos": "{}"})
+    assert len(salidas) == 1
+    cliente.get("/api/estado")   # mirar el estado no es hablarle
+    assert len(salidas) == 1

@@ -70,9 +70,12 @@ def permitido(usuario_id: str) -> bool:
 
 
 def puede_usar(usuario_id: str, herramienta: str) -> bool:
-    """manejar_erp solo necesita la lista: corre con la sesion del ERP de quien mira, no con el token."""
-    if herramienta in ("manejar_erp", "confirmar_en_erp"):   # confirmar tambien pulsa los botones de la pantalla
-        return en_la_lista(usuario_id)
+    """manejar_erp solo necesita la lista y estar en el ERP: corre con la sesion del ERP de quien mira, no con el
+    token. Fuera del Copiloto del ERP no se ofrece: alli una cotizacion es la de siempre."""
+    if herramienta == "manejar_erp":
+        return en_la_lista(usuario_id) and en_la_pantalla(usuario_id)
+    if herramienta == "confirmar_en_erp":   # pulsa los botones de la pantalla y confirma lo de la API
+        return en_la_lista(usuario_id) and (en_la_pantalla(usuario_id) or permitido(usuario_id))
     return permitido(usuario_id)
 
 
@@ -454,6 +457,11 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   pregunta.
 - En /ventas/<id> la venta es solo para leer: para cambiarla, pulsa «editar» primero.
 - «Avisos» en la pantalla son los errores a la vista (ej. si guardar fallo): leelos antes de decir que quedo.
+Estas DENTRO del ERP. Aqui «hazme una cotizacion» (o una factura, una venta) se hace EN EL ERP, en esta
+pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto de venta), poner_cliente y agregar los
+productos. No uses preparar_cotizacion, emitir_cotizacion, crear_variantes ni las demas de la mesa de
+cotizaciones de JH: esas son las de fuera del ERP (la app, el telefono, el reloj). Solo si la persona pide
+expresamente la de siempre («por fuera», «la de Jarvis», «mandamela por WhatsApp») usas esas.
 Reglas:
 - Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
   pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.

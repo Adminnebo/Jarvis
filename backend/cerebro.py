@@ -301,6 +301,13 @@ KPI de JH (Power BI):
 CATALOGO DE POWER BI (usalas con `consultar_powerbi`):
 {powerbi.catalogo_para_prompt()}"""
 
+    if erp.en_la_lista(usuario.id) and not erp.en_la_pantalla(usuario.id):
+        texto += f"""
+
+Donde estas: AHORA NO estas dentro del Nebo ERP (alli eres su Copiloto y te llega como aviso). Aqui
+una cotizacion es la de siempre (preparar_cotizacion y la mesa de cotizaciones de JH): es lo normal, hazla
+asi sin preguntar. No la hagas en el ERP salvo que {nombre_usuario} lo pida expresamente («en el ERP»)."""
+
     if erp.permitido(usuario.id):
         texto += f"""
 

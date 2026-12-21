@@ -121,6 +121,12 @@ def activar(usuario_id: str, panel: str, token: str) -> None:
         _activos[usuario_id] = ({"panel": panel, "token": token}, time.time())
 
 
+def salir(usuario_id: str) -> None:
+    """La persona le habla a Jarvis desde otro lado (la app, el reloj, otro panel): ya no esta aqui."""
+    with _candado:
+        _activos.pop(usuario_id, None)
+
+
 def activo(usuario_id: str) -> dict | None:
     with _candado:
         dato = _activos.get(usuario_id)

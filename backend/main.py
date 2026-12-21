@@ -310,6 +310,10 @@ async def guardia(peticion: Request, siguiente):
     if peticion.state.token_panel and paneles_jh.existe(panel):
         paneles_jh.activar(usuario.id, panel, peticion.state.token_panel)
         dispositivo = f"panel-{panel}"
+    elif ruta in _CONVERSACION:
+        # Le habla desde otro lado (la app, el reloj, los lentes): ya no esta en el panel (el ERP) donde
+        # estuvo hace un rato. Si no, «hazme una cotizacion» desde el telefono se iba a la pantalla del ERP.
+        paneles_jh.salir(usuario.id)
 
     peticion.state.usuario = usuario
     peticion.state.dispositivo = dispositivo
@@ -642,6 +646,10 @@ class MensajeSuelto(BaseModel):
     role: str
     content: str
     adjuntos: list[dict] | None = None
+
+
+# Donde se le habla a Jarvis: cada una dice desde donde (un panel o no) y con eso se sabe si esta en el ERP.
+_CONVERSACION = frozenset({"/api/chat", "/api/voz/sdp", "/api/herramienta"})
 
 
 @app.get("/api/estado")
