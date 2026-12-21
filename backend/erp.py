@@ -59,8 +59,21 @@ def usuarios() -> set[str]:
     return {u.strip().lower() for u in _env("JARVIS_ERP_USUARIOS").split(",") if u.strip()}
 
 
+def en_la_lista(usuario_id: str) -> bool:
+    """Si esa persona puede pedirle cosas del ERP a Jarvis (con o sin token)."""
+    return (usuario_id or "").strip().lower() in usuarios()
+
+
 def permitido(usuario_id: str) -> bool:
-    return configurado() and (usuario_id or "").strip().lower() in usuarios()
+    """La API de agentes (consultar_erp, preparar_en_erp): la lista Y el token."""
+    return configurado() and en_la_lista(usuario_id)
+
+
+def puede_usar(usuario_id: str, herramienta: str) -> bool:
+    """manejar_erp solo necesita la lista: corre con la sesion del ERP de quien mira, no con el token."""
+    if herramienta in ("manejar_erp", "confirmar_en_erp"):   # confirmar tambien pulsa los botones de la pantalla
+        return en_la_lista(usuario_id)
+    return permitido(usuario_id)
 
 
 SIN_ACCESO = ("No tienes acceso al ERP desde Jarvis. Si lo necesitas, pideselo a Nebo. "
@@ -316,12 +329,14 @@ def _enlace(documento_id: str) -> str:
 
 
 def confirmar(usuario: str) -> str:
-    if not permitido(usuario):
+    if not en_la_lista(usuario):
         return SIN_ACCESO
     p = pendiente_de(usuario)
     _pendientes.pop(usuario, None)        # antes de hacerlo: un «si» repetido no lo hace dos veces
     if p is None:
         return "No hay nada del ERP preparado (o ya pasaron 10 minutos). Preparalo otra vez."
+    if p.accion != "pulsar" and not permitido(usuario):
+        return SIN_ACCESO
     if p.accion == "pulsar":
         if not en_la_pantalla(usuario):
             return "Ya no estas en la pestana ERP del portal: abrela y lo preparo otra vez."
@@ -381,7 +396,7 @@ def _orden(orden: dict, texto: str):
 
 
 def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
-    if not permitido(usuario):
+    if not en_la_lista(usuario):
         return SIN_ACCESO
     if not en_la_pantalla(usuario):
         return ("Esto solo sirve con el ERP abierto en la pestana «ERP» del portal de JH. "
@@ -414,7 +429,7 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
 
 
 def instruccion_pantalla(usuario_id: str) -> str:
-    if not permitido(usuario_id):
+    if not en_la_lista(usuario_id):
         return ("Estas sobre el Nebo ERP de JH, pero esta persona no tiene acceso al ERP desde Jarvis: no lo "
                 "consultes ni lo manejes. Si te lo pide, dile que se lo pida a Nebo.")
     return f"""Estas flotando sobre el Nebo ERP de JH (la pestana «ERP» del portal), con la pantalla a la vista:
@@ -432,5 +447,5 @@ Reglas:
 - Despues de actuar, mira la pantalla nueva antes de decir que quedo; si algo no salio (producto que no
   existe, varios clientes con ese nombre), dilo y pregunta.
 - No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
-- Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes) sigue usando consultar_erp.
+- {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes) sigue usando consultar_erp." if configurado() else "Lo que no esta en la pantalla: abre la pantalla que lo tiene (no tienes consultar_erp)."}
 """

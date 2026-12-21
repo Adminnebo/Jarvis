@@ -297,3 +297,17 @@ def test_la_pantalla_solo_para_la_lista(en_erp):
     assert "manejar_erp" in paneles_jh.instruccion("erp", ED.id)
     assert "no tiene acceso al ERP" in paneles_jh.instruccion("erp", OTRO.id)
     assert "manejar_erp" not in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=OTRO)}
+
+
+def test_la_pantalla_no_necesita_el_token(en_erp, monkeypatch):
+    monkeypatch.delenv("JARVIS_ERP_TOKEN")
+    _, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
+    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/ventas"}
+    _manejar("pulsar", {"boton": "guardar"})
+    assert herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[1][0]["orden"]["boton"] == "guardar"
+    # Sin token, la API de agentes no: ni consultar ni preparar.
+    assert erp.consultar("buscar_productos", "{}", ED.id) == erp.SIN_ACCESO
+    nombres = {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
+    assert {"manejar_erp", "confirmar_en_erp"} <= nombres and not {"consultar_erp", "preparar_en_erp"} & nombres
+    assert {"manejar_erp", "confirmar_en_erp"} <= {h["name"] for h in herramientas.esquemas()}
+    assert "no tienes consultar_erp" in paneles_jh.instruccion("erp", ED.id)
