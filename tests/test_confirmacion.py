@@ -59,7 +59,7 @@ def test_el_prompt_no_pregunta_si_ya_tiene_todo():
 def test_el_prompt_guarda_las_confirmaciones_que_si_hacen_falta():
     texto = _prompt()
     assert "borrar o cancelar algo" in texto
-    assert "un destinatario que encontraste tu por su nombre" in texto
+    assert "un destinatario que no esta claro (varios contactos con\n  ese nombre)" in texto
     assert "mandar a varias personas a la vez" in texto
     assert "todo lo que mueva dinero" in texto
 
@@ -149,14 +149,25 @@ def test_cancelar_un_evento_y_llamar_clientes_siguen_preguntando():
     assert '"Camila va a llamar a clientes reales"' in fuente_panel
 
 
-def test_whatsapp_a_un_contacto_buscado_por_nombre_pregunta(monkeypatch):
+def test_whatsapp_a_un_solo_contacto_por_nombre_va_de_una(monkeypatch):
+    """Ed (2026-12-21): «mandale la cotizacion a Carlos» -> «Listo, se la mande a Carlos»,
+    no «dejame verificar a Carlos». Con un solo contacto ya no se pregunta."""
     monkeypatch.setattr(whatsapp, "instancia_propia", lambda usuario: ("jarvis-propia", "18495057268"))
-    monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", "Jonas"))
+    monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", "Jonas Perez"))
     monkeypatch.setattr(whatsapp, "_archivo_de_cotizacion",
                         lambda ref: {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
     texto = whatsapp.preparar("u1", "Jonas", cotizacion="JV-00001")
-    assert "sacaste de sus contactos por el nombre" in texto
-    assert "ahora mismo, sin preguntar" not in texto
+    assert "llama a confirmar_envio_whatsapp ahora mismo, sin preguntar" in texto
+    assert "quedo enviado a Jonas Perez, con ese nombre completo" in texto
+    assert "Aunque ya lo haya pedido" not in texto
+
+
+def test_whatsapp_con_varios_contactos_pregunta_a_cual(monkeypatch):
+    monkeypatch.setattr(whatsapp_chats, "contactos_por_nombre", lambda usuario, texto: [
+        {"nombre": "Carlos Perez", "numero": "18095550000"},
+        {"nombre": "Carlos Gil", "numero": "18095551111"}])
+    with pytest.raises(whatsapp.ErrorEnvio, match="Pregunta a cual"):
+        whatsapp._destino("u1", "Carlos")
 
 
 def test_whatsapp_a_un_numero_dado_puede_ir_de_una(monkeypatch):

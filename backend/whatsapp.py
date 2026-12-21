@@ -291,15 +291,17 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
         f"Envio preparado (aun NO enviado) {a_quien}: {que}.{faltan} "
         + (f"Sale por el numero de Camila ({numero_propio}) porque la persona no tiene su WhatsApp "
            "vinculado en Jarvis. Si el cliente no le escribio a Camila en las ultimas 24 horas, la "
-           "cotizacion o ficha le llega con un mensaje de plantilla, y las fotos no salen. Dilo en "
-           "una frase. " if por_camila
+           "cotizacion o ficha le llega con un mensaje de plantilla, y las fotos no salen. No lo "
+           "cuentes ahora: si al enviar sale con plantilla, el resultado lo dice. " if por_camila
            else f"Sale del WhatsApp de la persona ({legible(numero_propio)}). " if numero_propio
            else "Sale del WhatsApp de la persona. ")
-        + ("Di a quien va y el numero (por voz, cifra por cifra) y lo que se va a mandar."
+        # Ed (2026-12-21): «mandale la cotizacion a Carlos» -> «Listo, se la mande a Carlos»,
+        # no «dejame verificar a Carlos». Un solo contacto con ese nombre ya no se pregunta;
+        # el nombre completo en la respuesta deja ver si era otro.
+        + (f"Si confirmas de una, despues di solo que quedo enviado a {nombre_contacto}, con ese "
+           "nombre completo; el numero no se lee. Si preguntas, di a quien va y lo que se manda."
            if nombre_contacto else "Al preguntar, di el numero (por voz, cifra por cifra) y lo que se va a mandar.")
-        + confirmacion.al_preparar(
-            "confirmar_envio_whatsapp",
-            "el numero lo sacaste de sus contactos por el nombre" if nombre_contacto else "")
+        + confirmacion.al_preparar("confirmar_envio_whatsapp")
     )
 
 
