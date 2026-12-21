@@ -1289,6 +1289,28 @@ def confirmar_tarea(usuario: str = "") -> str:
     return _tareas(google_tareas.confirmar, usuario)
 
 
+def _powerbi_disponible() -> bool:
+    from . import powerbi
+
+    return powerbi.configurado()
+
+
+@herramienta(
+    "Los KPI oficiales de JH calculados por su Power BI (las mismas cifras que ve la gerencia): ventas, "
+    "cobros, pedidos, avance contra la meta, margenes, CxC, CxP, inventario, bancos, prestamos, estado de "
+    "resultados y antiguedad de saldos. Elige una consulta del catalogo de tus instrucciones; no escribas "
+    "formulas. Usala antes que SQL para cualquier KPI.",
+    disponible=_powerbi_disponible,
+    consulta="El nombre de la consulta del catalogo de Power BI, ej. avance_metas, balances_del_dia.",
+    parametros='Parametros en JSON, ej. {"periodo": "mes", "agrupar": "vendedor"} o '
+               '{"desde": "2026-11-01", "hasta": "2026-11-30"}. Fechas AAAA-MM-DD. Vacio: {}.',
+)
+def consultar_powerbi(consulta: str, parametros: str = "{}") -> str:
+    from . import powerbi
+
+    return powerbi.consultar(consulta, parametros)
+
+
 @herramienta(
     "Consulta los datos del panel de JH desde el que te hablan (solo lectura, con los permisos de la "
     "persona). Las consultas disponibles vienen en tus instrucciones de este turno.",

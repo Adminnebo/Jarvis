@@ -29,6 +29,7 @@ from . import (
     herramientas,
     integraciones,
     memoria,
+    powerbi,
     whatsapp,
     zernio,
 )
@@ -252,6 +253,24 @@ Como consultar estas fuentes:
   pidan.
 - Nunca leas en voz alta el nombre tecnico de una columna. Di "cuesta 164.44",
   no "el P1 es 164.44"."""
+
+    if powerbi.configurado():
+        texto += f"""
+
+KPI de JH (Power BI):
+- Para ventas, cobros, pedidos, metas, margenes, CxC, CxP, inventario, bancos,
+  prestamos, ganancia y antiguedad de saldos usa **`consultar_powerbi`** antes que
+  SQL: son las cifras oficiales, calculadas por el Power BI de JH con sus propias
+  formulas. Elige una consulta de esta lista y pasale parametros; no inventes otras.
+- Di de cuando es el dato (la respuesta trae la hora del ultimo refresco) y que los
+  montos van con ITBIS. "Este mes", "la semana pasada": pasalo como fechas.
+- Si Power BI falla, puedes sacar el dato de la fuente KPIS con SQL, pero dilo:
+  "segun la base, sin pasar por Power BI".
+- Lo que Power BI no tiene (compras, productos, stock por producto, clientes,
+  facturas una por una) sigue en las fuentes de abajo.
+
+CATALOGO DE POWER BI (usalas con `consultar_powerbi`):
+{powerbi.catalogo_para_prompt()}"""
 
     directos = accesos.catalogo_para_prompt()
     if directos:
