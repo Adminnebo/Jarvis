@@ -764,6 +764,10 @@ en la auditoría del ERP). Si el ERP agrega una herramienta, Jarvis la ve sola.
   ERP de quien mira. En la voz, lo que pasó de verdad vuelve como respuesta de la herramienta y la
   pantalla entra con `contexto(texto, "pantalla")`, que reemplaza a la anterior. Contrato en el ERP:
   `docs/operacion/jarvis-en-pantalla.md`.
+- **Dentro o fuera del ERP:** se decide en cada pedido (`/api/chat`, `/api/voz/sdp`, `/api/herramienta`):
+  si llega con `X-Jarvis-Panel: erp` está en el Copiloto del ERP (allí una cotización se hace en la
+  pantalla del ERP); si llega sin panel (la app, el reloj), sale del ERP (`paneles_jh.salir`), no ve
+  `manejar_erp` y una cotización es la de siempre.
 
 | Variable | |
 |---|---|
