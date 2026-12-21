@@ -65,7 +65,7 @@ def permitido(usuario_id: str) -> bool:
 
 SIN_ACCESO = ("No tienes acceso al ERP desde Jarvis. Si lo necesitas, pideselo a Nebo. "
               "No lo intentes por otro camino.")
-HERRAMIENTAS = ("consultar_erp", "preparar_en_erp", "confirmar_en_erp")
+HERRAMIENTAS = ("consultar_erp", "preparar_en_erp", "confirmar_en_erp", "manejar_erp")
 
 
 def _http() -> httpx.Client:
@@ -322,6 +322,11 @@ def confirmar(usuario: str) -> str:
     _pendientes.pop(usuario, None)        # antes de hacerlo: un «si» repetido no lo hace dos veces
     if p is None:
         return "No hay nada del ERP preparado (o ya pasaron 10 minutos). Preparalo otra vez."
+    if p.accion == "pulsar":
+        if not en_la_pantalla(usuario):
+            return "Ya no estas en la pestana ERP del portal: abrela y lo preparo otra vez."
+        return _orden({"accion": "pulsar", "boton": p.argumentos["boton"]},
+                      f"Listo, pulse «{p.argumentos['boton']}» en el ERP. Mira la pantalla para ver como quedo.")
     try:
         d = _llamar(p.accion, p.argumentos) or {}
     except ErrorErp as error:
@@ -337,3 +342,95 @@ def confirmar(usuario: str) -> str:
     if d.get("ruta"):
         texto += f" En el ERP: {enlace_pantalla(d['ruta'])}"
     return texto + _enlace(documento)
+
+
+# --------------------------------------------------------------------------
+# Manejar la pantalla (Jarvis flotante en la pestana ERP del portal de JH)
+# --------------------------------------------------------------------------
+# El ERP, dentro del iframe del portal, le cuenta a Jarvis lo que se ve (llega como «pantalla» en cada
+# pregunta) y ejecuta las ordenes que el widget le pasa (adjunto {"tipo": "pantalla", "orden": ...}).
+# Todo corre con la sesion del ERP de quien esta mirando: el ERP sigue poniendo los permisos.
+# El contrato de mensajes esta en docs/superpowers/specs/2026-12-21-jarvis-flotante-en-el-erp.md.
+
+ACCIONES_PANTALLA = {
+    "abrir": ("ruta",),
+    "buscar": ("texto",),
+    "filtrar": ("campo", "valor"),
+    "poner_cliente": ("texto",),
+    "agregar": ("producto", "cantidad"),
+    "cantidad": ("linea", "cantidad"),
+    "quitar": ("linea",),
+    "nota": ("texto",),
+    "pulsar": ("boton",),
+}
+# Botones que no se pulsan sin el si de la persona.
+BOTONES_DEFINITIVOS = {"guardar", "emitir", "facturar", "cobrar", "anular", "enviar", "descartar"}
+
+
+def en_la_pantalla(usuario: str) -> bool:
+    from . import paneles_jh
+
+    actual = paneles_jh.activo(usuario)
+    return bool(actual and actual.get("panel") == "erp")
+
+
+def _orden(orden: dict, texto: str):
+    from .herramientas import ConAdjuntos
+
+    return ConAdjuntos(texto, [{"tipo": "pantalla", "orden": orden}])
+
+
+def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
+    if not permitido(usuario):
+        return SIN_ACCESO
+    if not en_la_pantalla(usuario):
+        return ("Esto solo sirve con el ERP abierto en la pestana «ERP» del portal de JH. "
+                "Fuera de ahi, usa consultar_erp.")
+    accion = (accion or "").strip()
+    if accion not in ACCIONES_PANTALLA:
+        return "Esa accion no existe. Las que hay: " + ", ".join(ACCIONES_PANTALLA) + "."
+    try:
+        argumentos = json.loads(argumentos_json or "{}")
+    except json.JSONDecodeError:
+        return 'Los argumentos deben ser JSON, ej. {"ruta": "/ventas"}.'
+    if not isinstance(argumentos, dict):
+        return "Los argumentos deben ser un objeto JSON."
+    faltan = [c for c in ACCIONES_PANTALLA[accion] if str(argumentos.get(c, "")).strip() == ""]
+    if faltan:
+        return f"Falta {', '.join(faltan)} para {accion}."
+    orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
+    if accion == "abrir" and not str(orden["ruta"]).startswith("/"):
+        return "La ruta va dentro del ERP y empieza con «/» (ej. /ventas)."
+    if accion == "pulsar":
+        boton = str(orden["boton"]).strip().lower()
+        orden["boton"] = boton
+        if boton in BOTONES_DEFINITIVOS:
+            _pendientes[usuario] = Pendiente("pulsar", {"boton": boton}, f"pulsar «{boton}» en la pantalla del ERP",
+                                             "", time.time())
+            return (f"Listo para pulsar «{boton}» en la pantalla del ERP (di en una frase que va a pasar: el "
+                    "documento, el cliente y el total que se ven)." + confirmacion.al_preparar("confirmar_en_erp"))
+    return _orden(orden, "Hecho en la pantalla del ERP. Lo que paso de verdad (si lo encontro, si hubo un error) "
+                         "llega con la pantalla nueva: miralo antes de decir que quedo.")
+
+
+def instruccion_pantalla(usuario_id: str) -> str:
+    if not permitido(usuario_id):
+        return ("Estas sobre el Nebo ERP de JH, pero esta persona no tiene acceso al ERP desde Jarvis: no lo "
+                "consultes ni lo manejes. Si te lo pide, dile que se lo pida a Nebo.")
+    return f"""Estas flotando sobre el Nebo ERP de JH (la pestana «ERP» del portal), con la pantalla a la vista:
+lo que se ve llega como «pantalla» en cada pregunta. Puedes manejarla con `manejar_erp`:
+- abrir {{ruta}} (pantallas del ERP, ej. /ventas, /cotizaciones, /clientes, /productos, /caja),
+  buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla).
+- En la venta abierta: poner_cliente {{texto}}, agregar {{producto (codigo o texto), cantidad}},
+  cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. Las lineas van por su numero en la pantalla.
+- pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
+  preparados y se pulsan con `confirmar_en_erp` despues del si.
+Reglas:
+- Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
+  pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.
+- Varias cosas seguidas («ponle a Ferreteria Sol y agrega 2 alambres») van como varias llamadas, en orden.
+- Despues de actuar, mira la pantalla nueva antes de decir que quedo; si algo no salio (producto que no
+  existe, varios clientes con ese nombre), dilo y pregunta.
+- No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
+- Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes) sigue usando consultar_erp.
+"""

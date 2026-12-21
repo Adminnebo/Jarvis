@@ -237,3 +237,63 @@ def test_las_herramientas_y_el_prompt_solo_para_la_lista(erp_falso):
     assert "ERP de Nebo" not in cerebro.instrucciones(OTRO)
     assert set(erp.HERRAMIENTAS) <= {h["name"] for h in cerebro.configuracion_de_sesion(ED)["tools"]}
     assert not set(erp.HERRAMIENTAS) & {h["name"] for h in cerebro.configuracion_de_sesion(OTRO)["tools"]}
+
+
+# --------------------------------------------------------------------------
+# Jarvis flotante: manejar la pantalla del ERP en portaljh/erp/
+# --------------------------------------------------------------------------
+
+from backend import paneles_jh  # noqa: E402
+
+
+@pytest.fixture
+def en_erp(erp_falso):
+    paneles_jh.activar(ED.id, "erp", "token-panel")
+    yield erp_falso
+    paneles_jh._activos.clear()
+
+
+def _manejar(accion, argumentos, usuario=ED):
+    return herramientas.ejecutar_completo("manejar_erp", json.dumps({"accion": accion, "argumentos": json.dumps(argumentos)}),
+                                          usuario.id)
+
+
+def test_fuera_de_la_pestana_erp_no_maneja_nada(erp_falso):
+    texto, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
+    assert "pestana «ERP»" in texto and adjuntos == []
+
+
+def test_las_ordenes_van_a_la_pagina(en_erp):
+    texto, adjuntos = _manejar("agregar", {"producto": "alambre 14", "cantidad": 3})
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "agregar", "producto": "alambre 14", "cantidad": 3}}]
+    assert "pantalla nueva" in texto
+    _, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
+    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/ventas"}
+    assert en_erp["llamadas"] == []          # la pantalla no pasa por la API de agentes
+
+
+def test_ordenes_mal_armadas(en_erp):
+    assert "empieza con «/»" in _manejar("abrir", {"ruta": "https://otro.com"})[0]
+    assert "Falta cantidad" in _manejar("agregar", {"producto": "x"})[0]
+    assert "Las que hay" in _manejar("borrar_todo", {})[0]
+
+
+def test_un_boton_definitivo_espera_el_si(en_erp):
+    texto, adjuntos = _manejar("pulsar", {"boton": "Facturar"})
+    assert adjuntos == [] and "confirmar_en_erp" in texto
+    assert ("en el ERP: pulsar «facturar» en la pantalla del ERP", "confirmar_en_erp") in confirmacion.pendientes(ED.id)
+    texto, adjuntos = herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "pulsar", "boton": "facturar"}}]
+    assert herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[1] == []
+
+    _, adjuntos = _manejar("pulsar", {"boton": "nuevo"})        # no definitivo: directo
+    assert adjuntos[0]["orden"] == {"accion": "pulsar", "boton": "nuevo"}
+
+
+def test_la_pantalla_solo_para_la_lista(en_erp):
+    paneles_jh.activar(OTRO.id, "erp", "token-panel")
+    texto, adjuntos = _manejar("abrir", {"ruta": "/ventas"}, OTRO)
+    assert texto == erp.SIN_ACCESO and adjuntos == []
+    assert "manejar_erp" in paneles_jh.instruccion("erp", ED.id)
+    assert "no tiene acceso al ERP" in paneles_jh.instruccion("erp", OTRO.id)
+    assert "manejar_erp" not in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=OTRO)}

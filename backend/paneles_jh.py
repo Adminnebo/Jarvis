@@ -72,6 +72,9 @@ PANELES: dict[str, dict] = {
             "cliente": ("/api/jarvis/clientes/{codigo}", [], "ficha de un cliente con eventos y llamadas (codigo)"),
         },
     },
+    # El Nebo ERP dentro del portal (portaljh/erp/): sin consultas propias. Jarvis ve la pantalla
+    # (la manda el ERP) y la maneja con manejar_erp; las instrucciones estan en erp.py.
+    "erp": {"nombre": "Nebo ERP", "prefijo": "", "consultas": {}},
     # La presentacion del Plan 2027 (portaljh/presentacion): recorre las pantallas de los
     # otros paneles, asi que sus consultas llevan la ruta entera. El guion y la herramienta
     # para moverla estan en presentacion.py.
@@ -131,6 +134,10 @@ def _parametros(plantilla: str, permitidos: list[str]) -> list[str]:
 
 def instruccion(panel: str, usuario_id: str = "") -> str:
     """Lo que Jarvis tiene que saber estando dentro de un panel."""
+    if panel == "erp":
+        from . import erp   # importa herramientas: aqui adentro para no hacer un ciclo
+
+        return erp.instruccion_pantalla(usuario_id)
     if panel == "presentacion":
         from . import presentacion   # importa herramientas: aqui adentro para no hacer un ciclo
 
