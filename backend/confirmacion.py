@@ -157,7 +157,7 @@ def _emision_erp(usuario_id: str, ahora: float):
     p = erp.pendiente_de(usuario_id, ahora)
     if p is None:
         return None
-    return f"emitir en el ERP {p.resumen}", "confirmar_emision_erp"
+    return f"en el ERP: {p.resumen}", "confirmar_en_erp"
 
 
 _REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _mensaje_programado,

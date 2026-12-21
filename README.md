@@ -748,8 +748,10 @@ en la auditoría del ERP). Si el ERP agrega una herramienta, Jarvis la ve sola.
 
 - `consultar_erp`: productos, clientes, documentos, ventas, estado de cuenta, enlaces, y
   cotizaciones **en borrador** (crear y editar).
-- Emitir una cotización siempre va con `preparar_emision_erp` → `confirmar_emision_erp`
-  (el sí de la persona). Facturar o cobrar no se hace desde Jarvis.
+- Lo definitivo (emitir una cotización, facturarla al contado o a crédito, cobrar un abono)
+  siempre va con `preparar_en_erp` → `confirmar_en_erp` (el sí de la persona). Facturar y
+  cobrar necesitan un token con rol **cajero**; con **vendedor**, el ERP ni las ofrece.
+  Anular y autorizar crédito quedan siempre para una persona en el ERP.
 - Solo para los ids de `JARVIS_ERP_USUARIOS`. A los demás no se les ofrecen las
   herramientas ni el bloque del prompt, y si las llaman igual, no llegan al ERP.
 
