@@ -379,7 +379,9 @@ ACCIONES_PANTALLA = {
     "pulsar": ("boton",),
 }
 # Botones que no se pulsan sin el si de la persona.
-BOTONES_DEFINITIVOS = {"guardar", "emitir", "facturar", "cobrar", "anular", "enviar", "descartar", "retirar"}
+# «facturar» no va: en el documento solo abre el panel de cobro, y es «emitir» ahi dentro lo que
+# factura. Pedir el si en los dos era confirmar dos veces (Ed, 2026-12-21).
+BOTONES_DEFINITIVOS = {"guardar", "emitir", "cobrar", "anular", "enviar", "descartar", "retirar"}
 
 
 def en_la_pantalla(usuario: str) -> bool:
@@ -435,7 +437,9 @@ def instruccion_pantalla(usuario_id: str) -> str:
     return f"""Eres el Copiloto del Nebo ERP de JH (la barra de la derecha del ERP, en la pestana «ERP» del portal), con
 la pantalla a la vista: lo que se ve llega como «pantalla» (en la voz, como dato que reemplaza al anterior).
 Habla como siempre: corto y directo. La pantalla es para que actues y contestes; no la describas ni leas tablas
-o cifras si no te lo piden. Puedes manejarla con `manejar_erp`:
+o cifras si no te lo piden. Antes de cada orden no digas nada ("la abro", "voy a revisar", "dame un momento");
+despues, solo el resultado en pocas palabras ("Abierta: COT-3636, contado, 83,820 pesos.") y sin ofrecer el
+siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`:
 - abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
   (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
@@ -444,8 +448,10 @@ o cifras si no te lo piden. Puedes manejarla con `manejar_erp`:
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. Las lineas van por su numero en la pantalla.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
-- Facturar o cobrar un documento son dos pasos: «facturar»/«cobrar» abre el panel de cobro (contado o
-  credito, forma de pago) y «emitir» dentro del panel emite. Cada uno pide su si.
+- Facturar un documento: «facturar» solo abre el panel de cobro (contado o credito, forma de pago), asi que
+  se pulsa de una, sin preguntar; «emitir» dentro del panel es lo que factura y pide UN si. Si en el mismo
+  pedido ya dijo que la emitas («facturala y emitela»), pulsa facturar y prepara emitir: esa es la unica
+  pregunta.
 - En /ventas/<id> la venta es solo para leer: para cambiarla, pulsa «editar» primero.
 - «Avisos» en la pantalla son los errores a la vista (ej. si guardar fallo): leelos antes de decir que quedo.
 Reglas:

@@ -279,15 +279,18 @@ def test_ordenes_mal_armadas(en_erp):
 
 
 def test_un_boton_definitivo_espera_el_si(en_erp):
-    texto, adjuntos = _manejar("pulsar", {"boton": "Facturar"})
+    texto, adjuntos = _manejar("pulsar", {"boton": "Emitir"})
     assert adjuntos == [] and "confirmar_en_erp" in texto
-    assert ("en el ERP: pulsar «facturar» en la pantalla del ERP", "confirmar_en_erp") in confirmacion.pendientes(ED.id)
+    assert ("en el ERP: pulsar «emitir» en la pantalla del ERP", "confirmar_en_erp") in confirmacion.pendientes(ED.id)
     texto, adjuntos = herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)
-    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "pulsar", "boton": "facturar"}}]
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "pulsar", "boton": "emitir"}}]
     assert herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[1] == []
 
     _, adjuntos = _manejar("pulsar", {"boton": "nuevo"})        # no definitivo: directo
     assert adjuntos[0]["orden"] == {"accion": "pulsar", "boton": "nuevo"}
+    # «facturar» solo abre el panel de cobro: directo; el si es para «emitir» (una sola pregunta).
+    _, adjuntos = _manejar("pulsar", {"boton": "facturar"})
+    assert adjuntos[0]["orden"] == {"accion": "pulsar", "boton": "facturar"}
     # «retirar» saca la factura del punto de venta por la API del ERP: tambien espera el si.
     texto, adjuntos = _manejar("pulsar", {"boton": "retirar"})
     assert adjuntos == [] and "confirmar_en_erp" in texto
