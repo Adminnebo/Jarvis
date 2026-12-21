@@ -360,12 +360,12 @@ def confirmar(usuario: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Manejar la pantalla (Jarvis flotante en la pestana ERP del portal de JH)
+# Manejar la pantalla (Jarvis como Copiloto del ERP, en la pestana ERP del portal de JH)
 # --------------------------------------------------------------------------
-# El ERP, dentro del iframe del portal, le cuenta a Jarvis lo que se ve (llega como «pantalla» en cada
-# pregunta) y ejecuta las ordenes que el widget le pasa (adjunto {"tipo": "pantalla", "orden": ...}).
+# El Copiloto del ERP le cuenta a Jarvis lo que se ve (llega como «pantalla» en cada pregunta) y
+# ejecuta las ordenes (adjunto {"tipo": "pantalla", "orden": ...}) en el mismo ERP.
 # Todo corre con la sesion del ERP de quien esta mirando: el ERP sigue poniendo los permisos.
-# El contrato de mensajes esta en docs/superpowers/specs/2026-12-21-jarvis-flotante-en-el-erp.md.
+# El contrato esta en el ERP: docs/operacion/jarvis-en-pantalla.md.
 
 ACCIONES_PANTALLA = {
     "abrir": ("ruta",),
@@ -432,8 +432,10 @@ def instruccion_pantalla(usuario_id: str) -> str:
     if not en_la_lista(usuario_id):
         return ("Estas sobre el Nebo ERP de JH, pero esta persona no tiene acceso al ERP desde Jarvis: no lo "
                 "consultes ni lo manejes. Si te lo pide, dile que se lo pida a Nebo.")
-    return f"""Estas flotando sobre el Nebo ERP de JH (la pestana «ERP» del portal), con la pantalla a la vista:
-lo que se ve llega como «pantalla» en cada pregunta. Puedes manejarla con `manejar_erp`:
+    return f"""Eres el Copiloto del Nebo ERP de JH (la barra de la derecha del ERP, en la pestana «ERP» del portal), con
+la pantalla a la vista: lo que se ve llega como «pantalla» (en la voz, como dato que reemplaza al anterior).
+Habla como siempre: corto y directo. La pantalla es para que actues y contestes; no la describas ni leas tablas
+o cifras si no te lo piden. Puedes manejarla con `manejar_erp`:
 - abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
   (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
@@ -450,8 +452,9 @@ Reglas:
 - Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
   pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.
 - Varias cosas seguidas («ponle a Ferreteria Sol y agrega 2 alambres») van como varias llamadas, en orden.
-- Despues de actuar, mira la pantalla nueva antes de decir que quedo; si algo no salio (producto que no
-  existe, varios clientes con ese nombre), dilo y pregunta.
+- Lo que paso de verdad con cada orden (si lo encontro, si hay varios clientes con ese nombre, si hubo un
+  error) llega como respuesta de manejar_erp, con la pantalla nueva: creele a eso. Si algo no salio, dilo y
+  pregunta; no repitas la misma orden esperando otro resultado.
 - No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
 - {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes) sigue usando consultar_erp." if configurado() else "Lo que no esta en la pantalla: abre la pantalla que lo tiene (no tienes consultar_erp)."}
 """

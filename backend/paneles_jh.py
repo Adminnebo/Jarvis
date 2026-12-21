@@ -16,6 +16,8 @@ from urllib.parse import quote
 import httpx
 
 PORTAL = "https://portaljh.neboaiconsulting.com"
+# El Nebo ERP: su Copiloto es Jarvis dentro del portal (pide el token al portal y habla directo con Jarvis).
+ERP_WEB = "https://erp.neboaiconsulting.com"
 VIDA = 1800          # cuanto dura "esta persona esta en tal panel" despues de su ultima pregunta
 MAX_RESPUESTA = 8000
 
@@ -106,7 +108,7 @@ def portal() -> str:
 
 def origenes() -> list[str]:
     """Paginas que pueden cargar el widget y hablar con Jarvis desde el navegador."""
-    crudo = os.getenv("JARVIS_ORIGENES_PANELES", PORTAL)
+    crudo = os.getenv("JARVIS_ORIGENES_PANELES", PORTAL + "," + ERP_WEB)
     return [o.strip().rstrip("/") for o in crudo.split(",") if o.strip()]
 
 
