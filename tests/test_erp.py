@@ -1,0 +1,179 @@
+"""Jarvis y el ERP de Nebo: el catalogo sale del ERP, cada llamada va tal cual con el token,
+emitir siempre pasa por el si de la persona y solo entran los de JARVIS_ERP_USUARIOS."""
+
+import json
+
+import httpx
+import pytest
+
+from backend import acceso, cerebro, confirmacion, erp, herramientas
+
+ED = acceso.Usuario("sb-ed", "Edmond Constantin", "admin")
+OTRO = acceso.Usuario("sb-otro", "Carlos Garcia", "usuario")
+
+CATALOGO = [
+    {"nombre": "buscar_productos", "descripcion": "Busca productos.",
+     "parametros": {"type": "object", "properties": {"texto": {"type": "string", "description": "qué buscar"}},
+                    "required": ["texto"]}},
+    {"nombre": "crear_cotizacion", "descripcion": "Crea una cotización EN BORRADOR.",
+     "parametros": {"type": "object", "properties": {
+         "clienteId": {"type": "string"},
+         "lineas": {"type": "array", "items": {"type": "object", "properties": {"productoId": {}, "cantidad": {}}}}},
+         "required": ["lineas"]}},
+    {"nombre": "ver_documento", "descripcion": "Un documento.", "parametros": {}},
+    {"nombre": "emitir_cotizacion", "descripcion": "Emite.", "parametros": {}},
+    {"nombre": "enlace_documento", "descripcion": "Enlace.", "parametros": {}},
+    {"nombre": "navegar_a", "descripcion": "Botón en pantalla.", "parametros": {}},
+]
+
+BORRADOR = {"documentoId": "doc-1", "tipo": "cotizacion", "numero": None, "estado": "borrador",
+            "cliente": "Ferretería Sol", "total": "1180.00", "lineas": [{"codigo": "A1"}, {"codigo": "B2"}],
+            "ruta": "/ventas/doc-1"}
+
+
+@pytest.fixture
+def erp_falso(monkeypatch):
+    """El ERP simulado. Devuelve las llamadas recibidas: (metodo, ruta, cuerpo)."""
+    monkeypatch.setenv("JARVIS_ERP_TOKEN", "nebo_prueba")
+    monkeypatch.setenv("JARVIS_ERP_URL", "https://erp.prueba")
+    monkeypatch.setenv("JARVIS_ERP_USUARIOS", "sb-ed, sb-lucas")
+    erp.olvidar_catalogo()
+    erp._pendientes.clear()
+    estado = {"llamadas": [], "documento": dict(BORRADOR), "fallar": None}
+
+    def manejar(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer nebo_prueba"
+        ruta = request.url.path.removeprefix("/api/agentes/v1")
+        cuerpo = json.loads(request.content) if request.content else None
+        estado["llamadas"].append((request.method, ruta, cuerpo))
+        if ruta == "/herramientas":
+            return httpx.Response(200, json=CATALOGO)
+        if estado["fallar"]:
+            return httpx.Response(409, json={"error": {"codigo": "DocumentoEmitido", "mensaje": estado["fallar"]}})
+        nombre = ruta.removeprefix("/herramientas/")
+        if nombre == "buscar_productos":
+            return httpx.Response(200, json={"resultado": [{"productoId": "p-1", "codigo": "A1", "precio": "100.00"}]})
+        if nombre == "crear_cotizacion":
+            return httpx.Response(200, json={"resultado": BORRADOR})
+        if nombre == "ver_documento":
+            return httpx.Response(200, json={"resultado": estado["documento"]})
+        if nombre == "emitir_cotizacion":
+            return httpx.Response(200, json={"resultado": {**BORRADOR, "estado": "emitida", "numero": "COT-000123"}})
+        if nombre == "enlace_documento":
+            return httpx.Response(200, json={"resultado": {"url": "https://erp.prueba/d/tok", "pdf": "x", "venceEn": "y"}})
+        return httpx.Response(404, json={"error": {"mensaje": "no existe"}})
+
+    base = erp._http
+    monkeypatch.setattr(erp, "_http", lambda: httpx.Client(base_url=base().base_url, headers=base().headers,
+                                                          transport=httpx.MockTransport(manejar)))
+    return estado
+
+
+def _herramientas(llamadas):
+    return [r.removeprefix("/herramientas/") for m, r, _ in llamadas if m == "POST"]
+
+
+def test_el_catalogo_sale_del_erp_sin_lo_de_pantalla(erp_falso):
+    texto = erp.catalogo_para_prompt()
+    assert "buscar_productos: Busca productos. Argumentos: texto* (string: qué buscar)" in texto
+    assert "lineas* (lista de {productoId, cantidad})" in texto
+    assert "navegar_a" not in texto
+    assert "emitir_cotizacion: NO la llames con consultar_erp; usa `preparar_emision_erp`" in texto
+
+
+def test_consultar_manda_la_llamada_tal_cual(erp_falso):
+    r = herramientas.ejecutar("consultar_erp", json.dumps({"accion": "buscar_productos",
+                                                           "argumentos": '{"texto": "cable 6"}'}), ED.id)
+    assert '"codigo":"A1"' in r
+    assert erp_falso["llamadas"][-1] == ("POST", "/herramientas/buscar_productos", {"texto": "cable 6"})
+
+
+def test_el_borrador_trae_su_enlace_y_el_aviso(erp_falso):
+    r = erp.consultar("crear_cotizacion", '{"lineas": [{"productoId": "p-1", "cantidad": 2}]}', ED.id)
+    assert "https://erp.prueba/ventas/doc-1" in r
+    assert "BORRADOR" in r and "preparar_emision_erp" in r
+
+
+def test_emitir_no_va_directo(erp_falso):
+    r = erp.consultar("emitir_cotizacion", '{"documentoId": "doc-1"}', ED.id)
+    assert "preparar_emision_erp" in r
+    assert "emitir_cotizacion" not in _herramientas(erp_falso["llamadas"])
+
+
+def test_accion_desconocida_y_json_malo(erp_falso):
+    assert "Las que hay: buscar_productos" in erp.consultar("borrar_todo", "{}", ED.id)
+    assert "JSON" in erp.consultar("buscar_productos", "{texto: cable}", ED.id)
+
+
+def test_el_error_del_erp_vuelve_explicado(erp_falso):
+    erp_falso["fallar"] = "Ese documento ya se emitió: no se puede editar"
+    r = erp.consultar("crear_cotizacion", '{"lineas": []}', ED.id)
+    assert r == "El ERP respondio: Ese documento ya se emitió: no se puede editar (DocumentoEmitido)"
+
+
+def test_emitir_pide_el_si_y_no_emite_dos_veces(erp_falso):
+    r = herramientas.ejecutar("preparar_emision_erp", json.dumps({"documento": "doc-1"}), ED.id)
+    assert "Ferretería Sol" in r and "2 producto(s)" in r and "confirmar_emision_erp" in r
+    assert "emitir_cotizacion" not in _herramientas(erp_falso["llamadas"])
+    assert ("emitir en el ERP la cotizacion para Ferretería Sol, 2 producto(s), total RD$1180.00",
+            "confirmar_emision_erp") in confirmacion.pendientes(ED.id)
+
+    r = herramientas.ejecutar("confirmar_emision_erp", "{}", ED.id)
+    assert "COT-000123" in r and "https://erp.prueba/d/tok" in r
+    assert _herramientas(erp_falso["llamadas"]).count("emitir_cotizacion") == 1
+
+    assert "No hay ninguna cotizacion" in herramientas.ejecutar("confirmar_emision_erp", "{}", ED.id)
+    assert _herramientas(erp_falso["llamadas"]).count("emitir_cotizacion") == 1
+
+
+def test_lo_preparado_es_de_cada_persona_y_vence(erp_falso, monkeypatch):
+    erp.preparar_emision(ED.id, "doc-1")
+    monkeypatch.setenv("JARVIS_ERP_USUARIOS", "sb-ed, sb-lucas")
+    assert "No hay ninguna" in erp.confirmar_emision("sb-lucas")
+    assert erp.pendiente_de(ED.id, ahora=erp._pendientes[ED.id].creado + erp.VIGENCIA_PENDIENTE + 1) is None
+
+
+def test_una_emitida_no_se_vuelve_a_emitir(erp_falso):
+    erp_falso["documento"] = {**BORRADOR, "estado": "emitida", "numero": "COT-000100"}
+    assert "ya esta emitida (numero COT-000100)" in erp.preparar_emision(ED.id, "doc-1")
+    erp_falso["documento"] = {**BORRADOR, "tipo": "factura"}
+    assert "solo se emiten cotizaciones" in erp.preparar_emision(ED.id, "doc-1")
+
+
+# --------------------------------------------------------------------------
+# Quien puede (Ed, 2026-12-21: solo Lucas, Jorge y Ed)
+# --------------------------------------------------------------------------
+
+def test_fuera_de_la_lista_no_llega_al_erp(erp_falso):
+    for r in (erp.consultar("buscar_productos", '{"texto": "x"}', OTRO.id),
+              erp.preparar_emision(OTRO.id, "doc-1"),
+              erp.confirmar_emision(OTRO.id),
+              herramientas.ejecutar("consultar_erp", json.dumps({"accion": "buscar_productos"}), OTRO.id)):
+        assert r == erp.SIN_ACCESO
+    assert erp_falso["llamadas"] == []
+
+
+def test_sin_lista_no_entra_nadie(erp_falso, monkeypatch):
+    monkeypatch.delenv("JARVIS_ERP_USUARIOS")
+    assert not erp.permitido(ED.id)
+    assert erp.consultar("buscar_productos", "{}", ED.id) == erp.SIN_ACCESO
+
+
+def test_sin_token_no_hay_erp(monkeypatch):
+    monkeypatch.delenv("JARVIS_ERP_TOKEN", raising=False)
+    monkeypatch.setenv("JARVIS_ERP_USUARIOS", "sb-ed")
+    assert not erp.permitido(ED.id)
+
+
+def test_las_herramientas_y_el_prompt_solo_para_la_lista(erp_falso):
+    def nombres(usuario):
+        return {h.get("name") for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=usuario)}
+
+    assert set(erp.HERRAMIENTAS) <= nombres(ED)
+    assert not set(erp.HERRAMIENTAS) & nombres(OTRO)
+    assert not set(erp.HERRAMIENTAS) & nombres(None)
+
+    assert "CATALOGO DEL ERP" in cerebro.instrucciones(ED)
+    assert "ERP de Nebo" not in cerebro.instrucciones(OTRO)
+    assert set(erp.HERRAMIENTAS) <= {h["name"] for h in cerebro.configuracion_de_sesion(ED)["tools"]}
+    assert not set(erp.HERRAMIENTAS) & {h["name"] for h in cerebro.configuracion_de_sesion(OTRO)["tools"]}

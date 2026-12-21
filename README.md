@@ -739,6 +739,26 @@ de las consultas no cambia.
 | `JARVIS_COTIZ_JH_USUARIOS` | Opcional. Ids o nombres de Jarvis, separados por coma, a los que se les aplica el interruptor; los demás, apagado |
 | `JARVIS_COTIZ_JH_BASE` | Opcional, por defecto `1000000`: la serie empieza en el siguiente. Nunca por debajo de 900000 |
 
+### ERP de Nebo (pestaña «ERP» del portal de JH)
+
+Jarvis usa la API para agentes del ERP (`/api/agentes/v1`): pide el catálogo de
+herramientas y le manda cada llamada tal cual, con un token de agente de la empresa
+(Configuración → Conexiones del ERP; el rol del token fija qué puede hacer y todo queda
+en la auditoría del ERP). Si el ERP agrega una herramienta, Jarvis la ve sola.
+
+- `consultar_erp`: productos, clientes, documentos, ventas, estado de cuenta, enlaces, y
+  cotizaciones **en borrador** (crear y editar).
+- Emitir una cotización siempre va con `preparar_emision_erp` → `confirmar_emision_erp`
+  (el sí de la persona). Facturar o cobrar no se hace desde Jarvis.
+- Solo para los ids de `JARVIS_ERP_USUARIOS`. A los demás no se les ofrecen las
+  herramientas ni el bloque del prompt, y si las llaman igual, no llegan al ERP.
+
+| Variable | |
+|---|---|
+| `JARVIS_ERP_TOKEN` | Token de agente del ERP (`nebo_…`). Sin él, no hay ERP |
+| `JARVIS_ERP_USUARIOS` | Ids de Jarvis (`sb-…`), separados por coma, que pueden usar el ERP. Vacío: nadie |
+| `JARVIS_ERP_URL` | Opcional, por defecto `https://erp.neboaiconsulting.com` |
+
 Antes de encender, en Supabase:
 
 ```sql

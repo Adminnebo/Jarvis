@@ -151,8 +151,17 @@ def _ticket(usuario_id: str, ahora: float):
     return f"el ticket de soporte «{p.titulo}»", "confirmar_ticket_soporte"
 
 
+def _emision_erp(usuario_id: str, ahora: float):
+    from . import erp
+
+    p = erp.pendiente_de(usuario_id, ahora)
+    if p is None:
+        return None
+    return f"emitir en el ERP {p.resumen}", "confirmar_emision_erp"
+
+
 _REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _mensaje_programado,
-            _master_plan, _ticket)
+            _master_plan, _ticket, _emision_erp)
 
 
 def pendientes(usuario_id: str, ahora: float | None = None) -> list[tuple[str, str]]:
