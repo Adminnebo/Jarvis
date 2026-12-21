@@ -22,6 +22,8 @@ CATALOGO = [
          "required": ["lineas"]}},
     {"nombre": "ver_documento", "descripcion": "Un documento.", "parametros": {}},
     {"nombre": "emitir_cotizacion", "descripcion": "Emite.", "parametros": {}},
+    {"nombre": "facturar_cotizacion", "descripcion": "Factura.", "parametros": {}},
+    {"nombre": "registrar_abono", "descripcion": "Abono.", "parametros": {}},
     {"nombre": "enlace_documento", "descripcion": "Enlace.", "parametros": {}},
     {"nombre": "navegar_a", "descripcion": "Botón en pantalla.", "parametros": {}},
 ]
@@ -58,7 +60,13 @@ def erp_falso(monkeypatch):
         if nombre == "ver_documento":
             return httpx.Response(200, json={"resultado": estado["documento"]})
         if nombre == "emitir_cotizacion":
-            return httpx.Response(200, json={"resultado": {**BORRADOR, "estado": "emitida", "numero": "COT-000123"}})
+            return httpx.Response(200, json={"resultado": {**BORRADOR, "estado": "emitido", "numero": "COT-000123"}})
+        if nombre == "facturar_cotizacion":
+            return httpx.Response(200, json={"resultado": {**BORRADOR, "documentoId": "fac-1", "tipo": "factura",
+                "estado": "emitido", "ncf": "B0100000007", "condicion": cuerpo["condicion"],
+                "pendiente": "1180.00" if cuerpo["condicion"] == "credito" else None, "ruta": "/ventas/fac-1"}})
+        if nombre == "registrar_abono":
+            return httpx.Response(200, json={"resultado": {**estado["documento"], "pendiente": "680.00"}})
         if nombre == "enlace_documento":
             return httpx.Response(200, json={"resultado": {"url": "https://erp.prueba/d/tok", "pdf": "x", "venceEn": "y"}})
         return httpx.Response(404, json={"error": {"mensaje": "no existe"}})
@@ -78,7 +86,8 @@ def test_el_catalogo_sale_del_erp_sin_lo_de_pantalla(erp_falso):
     assert "buscar_productos: Busca productos. Argumentos: texto* (string: qué buscar)" in texto
     assert "lineas* (lista de {productoId, cantidad})" in texto
     assert "navegar_a" not in texto
-    assert "emitir_cotizacion: NO la llames con consultar_erp; usa `preparar_emision_erp`" in texto
+    assert "emitir_cotizacion: NO la llames con consultar_erp; usa `preparar_en_erp`" in texto
+    assert "facturar_cotizacion: NO la llames con consultar_erp" in texto
 
 
 def test_consultar_manda_la_llamada_tal_cual(erp_falso):
@@ -91,13 +100,13 @@ def test_consultar_manda_la_llamada_tal_cual(erp_falso):
 def test_el_borrador_trae_su_enlace_y_el_aviso(erp_falso):
     r = erp.consultar("crear_cotizacion", '{"lineas": [{"productoId": "p-1", "cantidad": 2}]}', ED.id)
     assert "https://erp.prueba/ventas/doc-1" in r
-    assert "BORRADOR" in r and "preparar_emision_erp" in r
+    assert "BORRADOR" in r and "preparar_en_erp" in r
 
 
-def test_emitir_no_va_directo(erp_falso):
-    r = erp.consultar("emitir_cotizacion", '{"documentoId": "doc-1"}', ED.id)
-    assert "preparar_emision_erp" in r
-    assert "emitir_cotizacion" not in _herramientas(erp_falso["llamadas"])
+def test_lo_definitivo_no_va_directo(erp_falso):
+    for accion in ("emitir_cotizacion", "facturar_cotizacion", "registrar_abono"):
+        assert "preparar_en_erp" in erp.consultar(accion, '{"documentoId": "doc-1"}', ED.id)
+    assert _herramientas(erp_falso["llamadas"]) == []
 
 
 def test_accion_desconocida_y_json_malo(erp_falso):
@@ -111,33 +120,84 @@ def test_el_error_del_erp_vuelve_explicado(erp_falso):
     assert r == "El ERP respondio: Ese documento ya se emitió: no se puede editar (DocumentoEmitido)"
 
 
-def test_emitir_pide_el_si_y_no_emite_dos_veces(erp_falso):
-    r = herramientas.ejecutar("preparar_emision_erp", json.dumps({"documento": "doc-1"}), ED.id)
-    assert "Ferretería Sol" in r and "2 producto(s)" in r and "confirmar_emision_erp" in r
-    assert "emitir_cotizacion" not in _herramientas(erp_falso["llamadas"])
-    assert ("emitir en el ERP la cotizacion para Ferretería Sol, 2 producto(s), total RD$1180.00",
-            "confirmar_emision_erp") in confirmacion.pendientes(ED.id)
+def _preparar(accion, argumentos, usuario=ED):
+    return herramientas.ejecutar("preparar_en_erp", json.dumps({"accion": accion, "argumentos": json.dumps(argumentos)}),
+                                 usuario.id)
 
-    r = herramientas.ejecutar("confirmar_emision_erp", "{}", ED.id)
+
+def _confirmar(usuario=ED):
+    return herramientas.ejecutar("confirmar_en_erp", "{}", usuario.id)
+
+
+def test_emitir_pide_el_si_y_no_emite_dos_veces(erp_falso):
+    r = _preparar("emitir_cotizacion", {"documentoId": "doc-1"})
+    assert "Ferretería Sol" in r and "2 producto(s)" in r and "RD$1,180.00" in r and "confirmar_en_erp" in r
+    assert "emitir_cotizacion" not in _herramientas(erp_falso["llamadas"])
+    assert ("en el ERP: emitir la cotizacion para Ferretería Sol, 2 producto(s), total RD$1,180.00",
+            "confirmar_en_erp") in confirmacion.pendientes(ED.id)
+
+    r = _confirmar()
     assert "COT-000123" in r and "https://erp.prueba/d/tok" in r
     assert _herramientas(erp_falso["llamadas"]).count("emitir_cotizacion") == 1
 
-    assert "No hay ninguna cotizacion" in herramientas.ejecutar("confirmar_emision_erp", "{}", ED.id)
+    assert "No hay nada del ERP preparado" in _confirmar()
     assert _herramientas(erp_falso["llamadas"]).count("emitir_cotizacion") == 1
 
 
-def test_lo_preparado_es_de_cada_persona_y_vence(erp_falso, monkeypatch):
-    erp.preparar_emision(ED.id, "doc-1")
-    monkeypatch.setenv("JARVIS_ERP_USUARIOS", "sb-ed, sb-lucas")
-    assert "No hay ninguna" in erp.confirmar_emision("sb-lucas")
+def test_facturar_al_contado_con_su_pago(erp_falso):
+    erp_falso["documento"] = {**BORRADOR, "estado": "emitido", "numero": "COT-000123"}
+    pago = {"documentoId": "doc-1", "condicion": "contado", "pagos": [{"forma": "efectivo", "monto": 1180}]}
+    r = _preparar("facturar_cotizacion", pago)
+    assert "facturar al contado la cotizacion COT-000123 de Ferretería Sol por RD$1,180.00" in r
+    assert "pagando RD$1,180.00 en efectivo" in r and "comprobante fiscal" in r
+    assert "facturar_cotizacion" not in _herramientas(erp_falso["llamadas"])
+
+    r = _confirmar()
+    assert "Facturada al contado: B0100000007" in r and "queda debiendo" not in r
+    assert "https://erp.prueba/ventas/fac-1" in r and "https://erp.prueba/d/tok" in r
+    assert ("POST", "/herramientas/facturar_cotizacion", pago) in erp_falso["llamadas"]
+
+
+def test_facturar_pide_condicion_y_cotizacion_emitida(erp_falso):
+    assert "contado o credito" in _preparar("facturar_cotizacion", {"documentoId": "doc-1"})
+    assert "emitelo primero" in _preparar("facturar_cotizacion", {"documentoId": "doc-1", "condicion": "credito"})
+    assert erp.pendiente_de(ED.id) is None
+
+
+def test_cobrar_un_abono(erp_falso):
+    erp_falso["documento"] = {**BORRADOR, "tipo": "factura", "estado": "emitido", "condicion": "credito",
+                              "ncf": "B0100000007", "pendiente": "1180.00"}
+    r = _preparar("registrar_abono", {"facturaId": "doc-1", "forma": "transferencia", "monto": 500, "referencia": "TRF-9"})
+    assert "cobrar RD$500.00 en transferencia (ref. TRF-9) a la factura B0100000007 de Ferretería Sol, que debe RD$1,180.00" in r
+    r = _confirmar()
+    assert "Cobrado" in r and "queda debiendo RD$680.00" in r
+
+    erp_falso["documento"] = {**BORRADOR, "tipo": "factura", "estado": "emitido", "condicion": "contado"}
+    assert "factura a credito" in _preparar("registrar_abono", {"facturaId": "doc-1", "forma": "efectivo", "monto": 1})
+
+
+def test_sin_permiso_del_token_no_se_prepara(erp_falso, monkeypatch):
+    original = erp.catalogo
+    monkeypatch.setattr(erp, "catalogo", lambda ahora=None: [h for h in original() if h["nombre"] != "facturar_cotizacion"])
+    r = _preparar("facturar_cotizacion", {"documentoId": "doc-1", "condicion": "contado"})
+    assert "no tiene permiso" in r
+
+
+def test_solo_se_preparan_las_definitivas(erp_falso):
+    assert "Con esto solo se preparan" in _preparar("buscar_productos", {"texto": "x"})
+
+
+def test_lo_preparado_es_de_cada_persona_y_vence(erp_falso):
+    erp.preparar(ED.id, "emitir_cotizacion", '{"documentoId": "doc-1"}')
+    assert "No hay nada" in erp.confirmar("sb-lucas")
     assert erp.pendiente_de(ED.id, ahora=erp._pendientes[ED.id].creado + erp.VIGENCIA_PENDIENTE + 1) is None
 
 
 def test_una_emitida_no_se_vuelve_a_emitir(erp_falso):
-    erp_falso["documento"] = {**BORRADOR, "estado": "emitida", "numero": "COT-000100"}
-    assert "ya esta emitida (numero COT-000100)" in erp.preparar_emision(ED.id, "doc-1")
+    erp_falso["documento"] = {**BORRADOR, "estado": "emitido", "numero": "COT-000100"}
+    assert "ya esta emitida (numero COT-000100)" in erp.preparar(ED.id, "emitir_cotizacion", '{"documentoId": "doc-1"}')
     erp_falso["documento"] = {**BORRADOR, "tipo": "factura"}
-    assert "solo se emiten cotizaciones" in erp.preparar_emision(ED.id, "doc-1")
+    assert "solo se emiten cotizaciones" in erp.preparar(ED.id, "emitir_cotizacion", '{"documentoId": "doc-1"}')
 
 
 # --------------------------------------------------------------------------
@@ -146,8 +206,8 @@ def test_una_emitida_no_se_vuelve_a_emitir(erp_falso):
 
 def test_fuera_de_la_lista_no_llega_al_erp(erp_falso):
     for r in (erp.consultar("buscar_productos", '{"texto": "x"}', OTRO.id),
-              erp.preparar_emision(OTRO.id, "doc-1"),
-              erp.confirmar_emision(OTRO.id),
+              erp.preparar(OTRO.id, "emitir_cotizacion", '{"documentoId": "doc-1"}'),
+              erp.confirmar(OTRO.id),
               herramientas.ejecutar("consultar_erp", json.dumps({"accion": "buscar_productos"}), OTRO.id)):
         assert r == erp.SIN_ACCESO
     assert erp_falso["llamadas"] == []

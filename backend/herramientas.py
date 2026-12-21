@@ -1333,25 +1333,28 @@ def consultar_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> str
 
 
 @herramienta(
-    "Prepara la emision de una cotizacion del ERP que esta en borrador (recibe su numero y ya se le puede "
-    "mandar al cliente). No emite: deja todo listo para confirmar_emision_erp.",
+    "Prepara algo definitivo en el ERP: emitir una cotizacion (emitir_cotizacion), facturarla "
+    "(facturar_cotizacion, contado o credito, con sus pagos) o cobrar un abono de una factura a credito "
+    "(registrar_abono). No lo hace: deja el resumen listo para confirmar_en_erp.",
     disponible=_erp_disponible,
-    documento="El documentoId del borrador (sale de crear_cotizacion o de buscar_documentos).",
+    accion="emitir_cotizacion, facturar_cotizacion o registrar_abono.",
+    argumentos='Los argumentos de esa accion en JSON, como dice el catalogo del ERP, ej. '
+               '{"documentoId": "...", "condicion": "contado", "pagos": [{"forma": "efectivo", "monto": 1180}]}.',
 )
-def preparar_emision_erp(documento: str, usuario: str = "") -> str:
+def preparar_en_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> str:
     from . import erp
 
-    return erp.preparar_emision(usuario, documento)
+    return erp.preparar(usuario, accion, argumentos)
 
 
 @herramienta(
-    "Emite la cotizacion del ERP que preparaste con preparar_emision_erp, despues del si de la persona.",
+    "Hace en el ERP lo que preparaste con preparar_en_erp, despues del si de la persona.",
     disponible=_erp_disponible,
 )
-def confirmar_emision_erp(usuario: str = "") -> str:
+def confirmar_en_erp(usuario: str = "") -> str:
     from . import erp
 
-    return erp.confirmar_emision(usuario)
+    return erp.confirmar(usuario)
 
 
 @herramienta(
