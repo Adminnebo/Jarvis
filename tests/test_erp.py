@@ -259,7 +259,7 @@ def _manejar(accion, argumentos, usuario=ED):
 
 
 def test_fuera_de_la_pestana_erp_no_maneja_nada(erp_falso):
-    texto, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
+    texto, adjuntos = _manejar("abrir", {"ruta": "/facturas"})
     assert "pestana «ERP»" in texto and adjuntos == []
 
 
@@ -267,8 +267,8 @@ def test_las_ordenes_van_a_la_pagina(en_erp):
     texto, adjuntos = _manejar("agregar", {"producto": "alambre 14", "cantidad": 3})
     assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "agregar", "producto": "alambre 14", "cantidad": 3}}]
     assert "pantalla nueva" in texto
-    _, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
-    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/ventas"}
+    _, adjuntos = _manejar("abrir", {"ruta": "/facturas"})
+    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/facturas"}
     assert en_erp["llamadas"] == []          # la pantalla no pasa por la API de agentes
 
 
@@ -288,11 +288,14 @@ def test_un_boton_definitivo_espera_el_si(en_erp):
 
     _, adjuntos = _manejar("pulsar", {"boton": "nuevo"})        # no definitivo: directo
     assert adjuntos[0]["orden"] == {"accion": "pulsar", "boton": "nuevo"}
+    # «retirar» saca la factura del punto de venta por la API del ERP: tambien espera el si.
+    texto, adjuntos = _manejar("pulsar", {"boton": "retirar"})
+    assert adjuntos == [] and "confirmar_en_erp" in texto
 
 
 def test_la_pantalla_solo_para_la_lista(en_erp):
     paneles_jh.activar(OTRO.id, "erp", "token-panel")
-    texto, adjuntos = _manejar("abrir", {"ruta": "/ventas"}, OTRO)
+    texto, adjuntos = _manejar("abrir", {"ruta": "/facturas"}, OTRO)
     assert texto == erp.SIN_ACCESO and adjuntos == []
     assert "manejar_erp" in paneles_jh.instruccion("erp", ED.id)
     assert "no tiene acceso al ERP" in paneles_jh.instruccion("erp", OTRO.id)
@@ -301,8 +304,8 @@ def test_la_pantalla_solo_para_la_lista(en_erp):
 
 def test_la_pantalla_no_necesita_el_token(en_erp, monkeypatch):
     monkeypatch.delenv("JARVIS_ERP_TOKEN")
-    _, adjuntos = _manejar("abrir", {"ruta": "/ventas"})
-    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/ventas"}
+    _, adjuntos = _manejar("abrir", {"ruta": "/facturas"})
+    assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/facturas"}
     _manejar("pulsar", {"boton": "guardar"})
     assert herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[1][0]["orden"]["boton"] == "guardar"
     # Sin token, la API de agentes no: ni consultar ni preparar.

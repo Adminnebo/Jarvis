@@ -379,7 +379,7 @@ ACCIONES_PANTALLA = {
     "pulsar": ("boton",),
 }
 # Botones que no se pulsan sin el si de la persona.
-BOTONES_DEFINITIVOS = {"guardar", "emitir", "facturar", "cobrar", "anular", "enviar", "descartar"}
+BOTONES_DEFINITIVOS = {"guardar", "emitir", "facturar", "cobrar", "anular", "enviar", "descartar", "retirar"}
 
 
 def en_la_pantalla(usuario: str) -> bool:
@@ -407,7 +407,7 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     try:
         argumentos = json.loads(argumentos_json or "{}")
     except json.JSONDecodeError:
-        return 'Los argumentos deben ser JSON, ej. {"ruta": "/ventas"}.'
+        return 'Los argumentos deben ser JSON, ej. {"ruta": "/facturas"}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
     faltan = [c for c in ACCIONES_PANTALLA[accion] if str(argumentos.get(c, "")).strip() == ""]
@@ -415,7 +415,7 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
     if accion == "abrir" and not str(orden["ruta"]).startswith("/"):
-        return "La ruta va dentro del ERP y empieza con «/» (ej. /ventas)."
+        return "La ruta va dentro del ERP y empieza con «/» (ej. /facturas)."
     if accion == "pulsar":
         boton = str(orden["boton"]).strip().lower()
         orden["boton"] = boton
@@ -434,12 +434,18 @@ def instruccion_pantalla(usuario_id: str) -> str:
                 "consultes ni lo manejes. Si te lo pide, dile que se lo pida a Nebo.")
     return f"""Estas flotando sobre el Nebo ERP de JH (la pestana «ERP» del portal), con la pantalla a la vista:
 lo que se ve llega como «pantalla» en cada pregunta. Puedes manejarla con `manejar_erp`:
-- abrir {{ruta}} (pantallas del ERP, ej. /ventas, /cotizaciones, /clientes, /productos, /caja),
-  buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla).
+- abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
+  (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; para un documento
+  o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
+- buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
 - En la venta abierta: poner_cliente {{texto}}, agregar {{producto (codigo o texto), cantidad}},
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. Las lineas van por su numero en la pantalla.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
+- Facturar o cobrar un documento son dos pasos: «facturar»/«cobrar» abre el panel de cobro (contado o
+  credito, forma de pago) y «emitir» dentro del panel emite. Cada uno pide su si.
+- En /ventas/<id> la venta es solo para leer: para cambiarla, pulsa «editar» primero.
+- «Avisos» en la pantalla son los errores a la vista (ej. si guardar fallo): leelos antes de decir que quedo.
 Reglas:
 - Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
   pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.
