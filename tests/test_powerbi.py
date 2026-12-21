@@ -139,3 +139,34 @@ def test_la_herramienta_llama_al_modulo(pbi):
     pbi["respuestas"] = [[{"[d]": "2026-12-19T00:00:00"}], [{"[CxC]": 1.0}]]
     texto = herramientas.consultar_powerbi("balances_del_dia", "{}")
     assert "CxC" in texto
+
+
+def test_el_corte_de_metas_es_el_ultimo_dia_con_facturacion(pbi):
+    # El domingo trae filas en cero y abre semana nueva: la semana saldria vacia.
+    pbi["respuestas"] = [[{"[d]": "2026-12-19T00:00:00"}], [{"[Facturado]": 5.0}]]
+    texto = powerbi.consultar("avance_metas", {"periodo": "semana"})
+    assert "[Total Facturados] > 0" in pbi["dax"][0]
+    assert "[Facturado WTD nuevo]" in pbi["dax"][1] and "hasta el 19-12-2026" in texto
+
+
+def test_la_vega_es_la_tienda_srl(pbi):
+    pbi["respuestas"] = [[]]
+    powerbi.consultar("margenes", {"tienda": "La Vega"})
+    assert '"ELECTROALAMBRES SRL"' in pbi["dax"][0]
+
+
+def test_bancos_y_contabilidad_no_dicen_con_itbis(pbi):
+    pbi["respuestas"] = [[{"[d]": "2026-12-19T00:00:00"}],
+                         [{"Balances[BANCO]": "BHD", "Balances[MONEDA]": "US$", "[Total]": 1500.0}]]
+    texto = powerbi.consultar("bancos", {})
+    assert "Balances'[# DE CUENTA]" in pbi["dax"][1]
+    assert "Total: 1,500.00" in texto and "RD$ 1,500" not in texto and "ITBIS" not in texto
+    pbi["respuestas"] = [[{"[Ingresos]": 1.0}]]
+    assert "sin ITBIS" in powerbi.consultar("estado_resultados", {"mes": 11, "agrupar": "total"})
+
+
+def test_vendedor_sin_meta_no_dice_infinity(pbi):
+    pbi["respuestas"] = [[{"[d]": "2026-12-19T00:00:00"}],
+                         [{"x[VENDEDOR]": "ANA", "[% facturado]": "Infinity", "[% cobrado]": "NaN"}]]
+    texto = powerbi.consultar("avance_metas", {"agrupar": "vendedor"})
+    assert "% facturado: sin meta" in texto and "Infinity" not in texto and "NaN" not in texto

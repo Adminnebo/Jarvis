@@ -312,6 +312,16 @@ def _opcion(p: dict, nombre: str, permitidas: tuple[str, ...]) -> str:
     return valor
 
 
+_TIENDAS = "JH PONTON, JH ELECTROALAMBRES SRL (La Vega), JH SANTO DOMINGO, BAVARO, PROYECTOS"
+_ALIAS_TIENDA = {"la vega": "ELECTROALAMBRES SRL", "vega": "ELECTROALAMBRES SRL",
+                 "pontón": "PONTON", "bávaro": "BAVARO"}
+
+
+def _tienda(valor) -> str:
+    texto = str(valor).strip()
+    return _ALIAS_TIENDA.get(texto.lower(), texto)
+
+
 def _top(p: dict, por_defecto: int = 15) -> int:
     try:
         return max(1, min(int(p.get("top") or por_defecto), MAX_FILAS))
@@ -319,10 +329,15 @@ def _top(p: dict, por_defecto: int = 15) -> int:
         raise ErrorPowerBI("'top' debe ser un numero.") from error
 
 
-def _ultimo_dia(cual: str, tabla: str, columna: str, hasta: date) -> date | None:
-    """La ultima fecha con datos hasta `hasta` (domingos y feriados no traen filas)."""
+def _ultimo_dia(cual: str, tabla: str, columna: str, hasta: date, con: str = "") -> date | None:
+    """La ultima fecha con datos hasta `hasta`. Con `con` (una medida), la ultima en que
+    esa medida no da cero: los domingos traen filas en cero y abren semana nueva."""
     c = _c(tabla, columna)
-    filas = dax(cual, f'EVALUATE ROW("d", CALCULATE(MAX({c}), {c} <= {_f(hasta)}))')
+    if con:
+        consulta = f'EVALUATE ROW("d", MAXX(FILTER(ALL({c}), {c} <= {_f(hasta)} && {_m(con)} > 0), {c}))'
+    else:
+        consulta = f'EVALUATE ROW("d", CALCULATE(MAX({c}), {c} <= {_f(hasta)}))'
+    filas = dax(cual, consulta)
     valor = (filas[0] if filas else {}).get("[d]")
     if not valor:
         return None
@@ -340,6 +355,8 @@ class Consulta:
     armar: Callable[[dict], tuple[str, str, str]]   # -> (dataset, dax, encabezado)
     formatos: dict[str, str] = field(default_factory=dict)   # alias -> monto | pct | num | dias
     nota: str = ""
+    montos: str = "Montos en pesos, con ITBIS."
+    simbolo: bool = True   # False: los montos van sin «RD$» (cuentas en varias monedas)
 
 
 R = "Resumenxdia"
@@ -371,7 +388,7 @@ def _ventas_por_vendedor(p):
     if p.get("vendedor"):
         filtros.append(_contiene(R, "VENDEDOR", p["vendedor"]))
     if p.get("tienda"):
-        filtros.append(_contiene(R, "TIENDA", p["tienda"]))
+        filtros.append(_contiene(R, "TIENDA", _tienda(p["tienda"])))
     q = _resumen([_c(R, "VENDEDOR")], filtros,
                  [("Facturado", _m("Total Facturado")), ("Cobrado", _m("Total Cobros")),
                   ("Ganancia bruta", _m("Ganancia Bruta facturaciones"))],
@@ -398,7 +415,7 @@ _PERIODOS = {
 def _avance_metas(p):
     periodo = _opcion(p, "periodo", ("mes", "semana", "año"))
     agrupar = _opcion(p, "agrupar", ("total", "vendedor"))
-    corte = _ultimo_dia("kpi", RS, "FECHA", _dia(p.get("fecha"), hoy_rd(), "fecha"))
+    corte = _ultimo_dia("kpi", RS, "FECHA", _dia(p.get("fecha"), hoy_rd(), "fecha"), con="Total Facturados")
     if corte is None:
         raise ErrorPowerBI("Power BI no tiene ventas hasta esa fecha.")
     # Como la pagina «VENTAS TD%»: el filtro de fechas llega hasta el corte y cada medida
@@ -410,7 +427,8 @@ def _avance_metas(p):
     q = _resumen(grupos, filtros, [(a, _m(m)) for a, m in _PERIODOS[periodo]],
                  orden="Facturado" if grupos else "", top=_top(p, 40) if grupos else 0)
     nombre = {"mes": "del mes", "semana": "de la semana", "año": "del año"}[periodo]
-    return "kpi", q, f"Avance {nombre} contra la meta, con datos hasta el {corte.strftime('%d-%m-%Y')}"
+    return "kpi", q, (f"Avance {nombre} contra la meta, hasta el {corte.strftime('%d-%m-%Y')} "
+                      f"(ultimo dia con facturacion)")
 
 
 def _margenes(p):
@@ -419,7 +437,7 @@ def _margenes(p):
     grupos = {"total": [], "tienda": [_c(RV, "TIENDA")], "vendedor": [_c(RV, "VENDEDOR")]}[agrupar]
     filtros = [_entre(RV, "FECHA", desde, hasta)]
     if p.get("tienda"):
-        filtros.append(_contiene(RV, "TIENDA", p["tienda"]))
+        filtros.append(_contiene(RV, "TIENDA", _tienda(p["tienda"])))
     if p.get("vendedor"):
         filtros.append(_contiene(RV, "VENDEDOR", p["vendedor"]))
     q = _resumen(grupos, filtros,
@@ -483,7 +501,7 @@ def _bancos(p):
         filtros.append(_contiene(BAN, "MONEDA", p["moneda"]))
     if p.get("banco"):
         filtros.append(_contiene(BAN, "BANCO", p["banco"]))
-    q = _resumen([_c(BAN, "BANCO"), _c(BAN, "MONEDA")], filtros,
+    q = _resumen([_c(BAN, "BANCO"), _c(BAN, "# DE CUENTA"), _c(BAN, "MONEDA")], filtros,
                  [("Balance", f"SUM({_c(BAN, 'Balance Aproximado')})"),
                   ("En transito", f"SUM({_c(BAN, 'Monto En Tránsito')})"),
                   ("Total", f"SUM({_c(BAN, 'Monto Total')})")], orden="Total")
@@ -518,7 +536,8 @@ def _estado_resultados(p):
                        f"{_texto(movimiento.upper())})")
     grupos = {"mes": [_c(CON, "Mes")], "empresa": [_c(CON, "Empresa")], "total": []}[agrupar]
     q = _resumen(grupos, filtros, [("Ingresos", _m("Ingresos")), ("Costos", _m("Costos")),
-                                   ("Gastos", _m("Gastos")), ("Ganancia", _m("Ganancia"))])
+                                   ("Gastos", _m("Gastos")), ("Ganancia", _m("Ganancia"))],
+                 orden="Ingresos" if agrupar == "empresa" else "")
     if agrupar == "mes":
         q += f" ORDER BY {_c(CON, 'Mes')}"
     cuando = f"{mes:02d}-{anio}" if mes else str(anio)
@@ -569,7 +588,8 @@ def _antiguedad_cxc(p):
 _MONTOS = {"Facturado", "Cobrado", "Pedidos", "Ganancia bruta", "Meta facturado", "Meta cobrado", "Costo",
            "Ganancia neta", "Meta facturacion", "Meta cobros", "CxC", "CxP", "Inventario", "CxP + prestamos",
            "Balance", "En transito", "Total", "Ingresos", "Costos", "Gastos", "Ganancia", "Credito",
-           "Contado", "Monto pedidos", "Mas de 30 dias"} | {a for a, _ in _RANGOS}
+           "Contado", "Monto pedidos", "Mas de 30 dias", "Meta CxC", "Meta CxP",
+           "Meta CxP + prestamos", "Meta inventario"} | {a for a, _ in _RANGOS}
 _PCTS = {"% facturado", "% cobrado", "% pedidos", "Margen bruto", "Margen neto"}
 
 CATALOGO: dict[str, Consulta] = {
@@ -579,7 +599,7 @@ CATALOGO: dict[str, Consulta] = {
         _ventas_por_tienda),
     "ventas_por_vendedor": Consulta(
         "Ranking de vendedores: facturado, cobrado y ganancia bruta en un rango (pagina RANKING VENDEDORES).",
-        {"desde": "", "hasta": "", "vendedor": "parte del nombre, opcional", "tienda": "opcional",
+        {"desde": "", "hasta": "", "vendedor": "parte del nombre, opcional", "tienda": f"opcional: {_TIENDAS}",
          "top": "cuantos, por defecto 15"},
         _ventas_por_vendedor),
     "avance_metas": Consulta(
@@ -592,7 +612,7 @@ CATALOGO: dict[str, Consulta] = {
              "meta de ese mes, Power BI le pone el promedio de todas. Dilo si te preguntan por la meta."),
     "margenes": Consulta(
         "Facturado, costo, ganancia y margen bruto y neto (pagina RESUMEN MARGENES).",
-        {"desde": "", "hasta": "", "agrupar": "total | tienda | vendedor", "tienda": "opcional",
+        {"desde": "", "hasta": "", "agrupar": "total | tienda | vendedor", "tienda": f"opcional: {_TIENDAS}",
          "vendedor": "opcional", "top": "si agrupa"},
         _margenes),
     "metas_por_tienda": Consulta(
@@ -612,15 +632,18 @@ CATALOGO: dict[str, Consulta] = {
         {"desde": "", "hasta": ""}, _tendencia_balances),
     "bancos": Consulta(
         "Balances de las cuentas de banco por banco y moneda en un dia (pagina RESUMEN DE CUENTAS BANCARIAS).",
-        {"fecha": "", "moneda": "opcional", "banco": "opcional"}, _bancos),
+        {"fecha": "", "moneda": "opcional", "banco": "opcional"}, _bancos,
+        montos="Cada monto va en la moneda de su cuenta (columna MONEDA).", simbolo=False),
     "prestamos": Consulta(
         "Balance de cada prestamo bancario en un dia (pagina PRESTAMOS).",
-        {"fecha": ""}, _prestamos),
+        {"fecha": ""}, _prestamos,
+        montos="Balances tal como los registra Power BI; una linea «US» puede estar en dolares.", simbolo=False),
     "estado_resultados": Consulta(
         "Ingresos, costos, gastos y ganancia de la contabilidad (paginas ESTADO DE RESULTADOS y PRESUPUESTO).",
         {"año": "por defecto el actual", "mes": "1-12, opcional", "agrupar": "mes | empresa | total",
          "empresa": "opcional", "movimiento": "todos | confirmada | no confirmada (por defecto todos, como el informe)"},
-        _estado_resultados),
+        _estado_resultados,
+        montos="Montos en pesos, de la contabilidad (sin ITBIS)."),
     "facturacion_credito_contado": Consulta(
         "Facturacion por tienda separada en credito y contado (tabla de KPIS GENERALES B).",
         {"desde": "", "hasta": ""}, _facturacion_credito_contado),
@@ -655,14 +678,16 @@ def _etiqueta(clave: str) -> str:
     return clave.rsplit("[", 1)[-1].rstrip("]") if "[" in clave else clave
 
 
-def _valor(etiqueta: str, valor) -> str:
+def _valor(etiqueta: str, valor, simbolo: bool = True) -> str:
     if valor is None:
         return "-"
+    if etiqueta in _PCTS and str(valor) in ("Infinity", "-Infinity", "NaN", "inf", "-inf", "nan"):
+        return "sin meta"   # dividir entre una meta en cero
     if isinstance(valor, (int, float)):
         if etiqueta in _PCTS:
             return f"{valor * 100:.1f} %"
         if etiqueta in _MONTOS:
-            return f"RD$ {valor:,.2f}"
+            return f"RD$ {valor:,.2f}" if simbolo else f"{valor:,.2f}"
         return f"{valor:,.2f}".rstrip("0").rstrip(".")
     texto = str(valor)
     if len(texto) >= 19 and texto[4] == "-" and texto[10] == "T":
@@ -697,11 +722,11 @@ def consultar(nombre: str, parametros: str | dict = "{}") -> str:
     informe = "JH ELECTROALAMBRES V9" if cual == "kpi" else "KPI'S POR GERENCIA"
     cuando = actualizado(cual)
     lineas = [f"{encabezado}. Fuente: Power BI de JH («{informe}»{', ' + cuando if cuando else ''}). "
-              f"Montos en pesos, con ITBIS."]
+              f"{consulta.montos}"]
     if not filas:
         lineas.append("Sin datos para esos filtros.")
     for fila in filas[:MAX_FILAS]:
-        lineas.append("- " + "; ".join(f"{_etiqueta(k)}: {_valor(_etiqueta(k), v)}" for k, v in fila.items()))
+        lineas.append("- " + "; ".join(f"{_etiqueta(k)}: {_valor(_etiqueta(k), v, consulta.simbolo)}" for k, v in fila.items()))
     if len(filas) > MAX_FILAS:
         lineas.append(f"(y {len(filas) - MAX_FILAS} filas mas)")
     if consulta.nota:
