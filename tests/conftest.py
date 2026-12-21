@@ -22,7 +22,7 @@ def entorno_limpio(tmp_path, monkeypatch):
                               "JARVIS_LENTES", "JARVIS_COSTOS", "JARVIS_PANELES",
                               "JARVIS_REACTIVACION", "JARVIS_VAPID", "JARVIS_TICKETS",
                               "JARVIS_MOVIL", "JARVIS_COTIZ_JH", "JARVIS_PIPELINE",
-                              "JARVIS_ENVIO")):
+                              "JARVIS_ENVIO", "JARVIS_POWERBI")):
             monkeypatch.delenv(nombre, raising=False)
     for nombre in ("JARVIS_CLAVE_SECRETA", "JARVIS_USUARIO", "JARVIS_SUPERADMINS", "JARVIS_CLAVES_PROPIAS"):
         monkeypatch.delenv(nombre, raising=False)
