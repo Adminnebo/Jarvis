@@ -9,7 +9,9 @@
  * Opcionales, para la presentacion del Plan 2027 (panel "presentacion"):
  *   getGuion: () => objeto   el guion entero; se manda a /api/presentacion/guion antes de hablar
  *   getPantalla: () => texto todo lo que se ve (texto y datos de los graficos): va con cada pregunta y en la voz
- *   onAccion: (orden) => {}  Jarvis mueve la pagina (adjunto {tipo: "presentacion", accion, ...})
+ *   onAccion: (orden) => {}  Jarvis mueve la pagina (adjunto {tipo: "presentacion", accion, ...}) o la maneja
+ *                            ({tipo: "pantalla", orden: {accion, ...}}, el ERP en portaljh/erp/). Devuelve una
+ *                            promesa que se cumple cuando la pagina termino; despues se manda la pantalla nueva.
  *   JarvisWidget.presentador: conectar(), decir(texto) -> "terminado" | "interrumpido" | "cortado",
  *                             callar(), enVivo()
  * Una pagina que ya tiene su Jarvis y muestra otras en iframes pone window.JARVIS_ANFITRION = true
@@ -128,11 +130,14 @@
   function manejarAdjuntos(lista) {
     var pendientes = [];
     (lista || []).forEach(function (a) {
-      if (a && a.tipo === "presentacion" && opciones.onAccion) {
+      // "presentacion": mover la presentacion. "pantalla": manejar la pagina (el ERP en portaljh/erp/).
+      if (a && (a.tipo === "presentacion" || a.tipo === "pantalla") && opciones.onAccion) {
         try { pendientes.push(Promise.resolve(opciones.onAccion(a))); } catch (e) { console.error("[jarvis] onAccion", e); }
       }
     });
-    var cambia = (lista || []).some(function (a) { return a && a.tipo === "presentacion" && a.accion === "ajustar"; });
+    var cambia = (lista || []).some(function (a) {
+      return a && ((a.tipo === "presentacion" && a.accion === "ajustar") || a.tipo === "pantalla");
+    });
     return Promise.all(pendientes.map(function (p) { return p.catch(function () {}); }))
       .then(function () { if (cambia) enviarPantalla(true); });
   }

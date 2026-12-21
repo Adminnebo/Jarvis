@@ -1311,6 +1311,12 @@ def consultar_powerbi(consulta: str, parametros: str = "{}") -> str:
     return powerbi.consultar(consulta, parametros)
 
 
+def _erp_pantalla_disponible() -> bool:
+    from . import erp
+
+    return bool(erp.usuarios())   # manejar_erp no necesita el token: corre con la sesion del ERP
+
+
 def _erp_disponible() -> bool:
     from . import erp
 
@@ -1348,10 +1354,25 @@ def preparar_en_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> s
 
 
 @herramienta(
-    "Hace en el ERP lo que preparaste con preparar_en_erp, despues del si de la persona.",
-    disponible=_erp_disponible,
+    "Maneja la pantalla del ERP que la persona tiene abierta en la pestana «ERP» del portal: abrir una "
+    "pantalla, buscar, filtrar, llenar la venta abierta (cliente, productos, cantidades, nota) o pulsar un "
+    "boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
+    disponible=_erp_pantalla_disponible,
+    accion="abrir, buscar, filtrar, poner_cliente, agregar, cantidad, quitar, nota o pulsar.",
+    argumentos='Argumentos en JSON, ej. {"producto": "alambre 14", "cantidad": 3} o {"boton": "guardar"}.',
 )
-def confirmar_en_erp(usuario: str = "") -> str:
+def manejar_erp(accion: str, argumentos: str = "{}", usuario: str = ""):
+    from . import erp
+
+    return erp.manejar(usuario, accion, argumentos)
+
+
+@herramienta(
+    "Hace en el ERP lo que preparaste con preparar_en_erp o el boton definitivo que preparaste con "
+    "manejar_erp, despues del si de la persona.",
+    disponible=_erp_pantalla_disponible,
+)
+def confirmar_en_erp(usuario: str = ""):
     from . import erp
 
     return erp.confirmar(usuario)

@@ -515,8 +515,8 @@ def _cuentas_conectadas(usuario: acceso.Usuario) -> str:
 def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuario | None = None) -> list[dict]:
     catalogo = list(herramientas.esquemas())
     # El ERP solo para quien esta en la lista (erp.usuarios): a los demas ni se les ofrece.
-    if usuario is None or not erp.permitido(usuario.id):
-        catalogo = [h for h in catalogo if h.get("name") not in erp.HERRAMIENTAS]
+    catalogo = [h for h in catalogo if h.get("name") not in erp.HERRAMIENTAS
+                or (usuario is not None and erp.puede_usar(usuario.id, h.get("name")))]
     if con_conectores:
         catalogo.extend(conectores.activos())
     return catalogo
