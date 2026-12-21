@@ -1311,6 +1311,49 @@ def consultar_powerbi(consulta: str, parametros: str = "{}") -> str:
     return powerbi.consultar(consulta, parametros)
 
 
+def _erp_disponible() -> bool:
+    from . import erp
+
+    return erp.configurado()
+
+
+@herramienta(
+    "El ERP de Nebo (la pestana «ERP» del portal de JH): productos, clientes, facturas y cotizaciones del "
+    "ERP, numeros de ventas, estado de cuenta y enlaces para el cliente. Tambien arma cotizaciones EN "
+    "BORRADOR y las edita. Elige una accion del catalogo del ERP de tus instrucciones. Usala solo cuando "
+    "hablen del ERP; las cotizaciones de siempre de JH siguen con preparar_cotizacion.",
+    disponible=_erp_disponible,
+    accion="El nombre de la accion del catalogo del ERP, ej. buscar_productos, crear_cotizacion.",
+    argumentos='Argumentos en JSON, ej. {"texto": "cable 6"}. Los ids salen de las busquedas. Vacio: {}.',
+)
+def consultar_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> str:
+    from . import erp
+
+    return erp.consultar(accion, argumentos, usuario)
+
+
+@herramienta(
+    "Prepara la emision de una cotizacion del ERP que esta en borrador (recibe su numero y ya se le puede "
+    "mandar al cliente). No emite: deja todo listo para confirmar_emision_erp.",
+    disponible=_erp_disponible,
+    documento="El documentoId del borrador (sale de crear_cotizacion o de buscar_documentos).",
+)
+def preparar_emision_erp(documento: str, usuario: str = "") -> str:
+    from . import erp
+
+    return erp.preparar_emision(usuario, documento)
+
+
+@herramienta(
+    "Emite la cotizacion del ERP que preparaste con preparar_emision_erp, despues del si de la persona.",
+    disponible=_erp_disponible,
+)
+def confirmar_emision_erp(usuario: str = "") -> str:
+    from . import erp
+
+    return erp.confirmar_emision(usuario)
+
+
 @herramienta(
     "Consulta los datos del panel de JH desde el que te hablan (solo lectura, con los permisos de la "
     "persona). Las consultas disponibles vienen en tus instrucciones de este turno.",

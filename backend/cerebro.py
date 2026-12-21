@@ -23,6 +23,7 @@ from . import (
     continuidad,
     cotizaciones,
     cotizaciones_jh,
+    erp,
     esquema,
     fuentes,
     gmail,
@@ -289,6 +290,23 @@ KPI de JH (Power BI):
 CATALOGO DE POWER BI (usalas con `consultar_powerbi`):
 {powerbi.catalogo_para_prompt()}"""
 
+    if erp.permitido(usuario.id):
+        texto += f"""
+
+ERP de Nebo (la pestana «ERP» del portal de JH):
+- Usa **`consultar_erp`** solo cuando {nombre_usuario} hable del ERP («en el ERP», «la
+  factura del ERP», «hazme la cotizacion en el ERP»). Lo de siempre (precios, stock,
+  cotizaciones de JH, KPI) sigue con las otras herramientas.
+- Los ids (clienteId, productoId, documentoId) salen de las busquedas del ERP: busca
+  primero, nunca los inventes ni se los pidas a {nombre_usuario}. No leas ids en voz alta.
+- Puedes armar y editar cotizaciones en BORRADOR sin preguntar. Emitirla siempre va con
+  `preparar_emision_erp` y el si de {nombre_usuario}. Facturar o cobrar no se hace desde
+  Jarvis: dile que lo haga en el ERP y dale el enlace de la pantalla.
+- Los precios salen de la lista del cliente en el ERP: no los inventes ni los cambies.
+
+CATALOGO DEL ERP (usalas con `consultar_erp`; * = requerido):
+{erp.catalogo_para_prompt()}"""
+
     directos = accesos.catalogo_para_prompt()
     if directos:
         texto += f"""
@@ -491,8 +509,11 @@ def _cuentas_conectadas(usuario: acceso.Usuario) -> str:
         return ""
 
 
-def catalogo_de_herramientas(con_conectores: bool = True) -> list[dict]:
+def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuario | None = None) -> list[dict]:
     catalogo = list(herramientas.esquemas())
+    # El ERP solo para quien esta en la lista (erp.usuarios): a los demas ni se les ofrece.
+    if usuario is None or not erp.permitido(usuario.id):
+        catalogo = [h for h in catalogo if h.get("name") not in erp.HERRAMIENTAS]
     if con_conectores:
         catalogo.extend(conectores.activos())
     return catalogo
@@ -573,7 +594,7 @@ def responder(
                 reasoning={"effort": os.getenv("JARVIS_ESFUERZO_CHAT", "low")},
                 instructions=instrucciones(usuario, extra) + esperando_si,
                 input=entrada,
-                tools=catalogo_de_herramientas(con_conectores),
+                tools=catalogo_de_herramientas(con_conectores, usuario),
                 stream=True,
             )
 
@@ -824,7 +845,7 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "") -> dict:
             },
             "output": {"voice": os.getenv("JARVIS_VOZ", "marin")},
         },
-        "tools": catalogo_de_herramientas(),
+        "tools": catalogo_de_herramientas(usuario=usuario),
         "tool_choice": "auto",
     }
 
