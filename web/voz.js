@@ -534,9 +534,14 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       if (datos.adjuntos?.some((a) => a?.esperar_voz)) await hastaQueCalle();
       // Si la pagina tarda un momento en aplicar la orden (cambiar un supuesto y recalcular), se
       // espera (como mucho 3 s): asi el modelo ya tiene la pantalla nueva cuando responde.
+      // La pagina puede devolver lo que paso de verdad (el ERP: «no encontre ese producto», «hay 3
+      // clientes asi»): eso va al modelo en vez del texto generico del servidor. Manejar el ERP
+      // (navegar, cargar, pintar) tarda mas, por eso espera hasta 6 s.
       if (datos.adjuntos?.length) {
-        await Promise.race([Promise.resolve(avisar("onAdjuntos", datos.adjuntos)).catch(() => {}),
-          new Promise((r) => setTimeout(r, 3000))]);
+        const tope = datos.adjuntos.some((a) => a?.tipo === "pantalla") ? 6000 : 3000;
+        const devuelto = await Promise.race([Promise.resolve(avisar("onAdjuntos", datos.adjuntos)).catch(() => {}),
+          new Promise((r) => setTimeout(r, tope))]);
+        if (typeof devuelto === "string" && devuelto.trim()) resultado = devuelto;
       }
       // Si la mesa de cotizaciones esta en pantalla, el modelo lo sabe y no
       // lee la tabla en voz alta.
@@ -579,15 +584,26 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
   /* Le cuenta algo al modelo sin pedirle que hable: lo que se cambio a mano
      en la pantalla. Lo tiene en cuenta en la proxima respuesta. */
-  function contexto(texto) {
+  /* Con `clave` (p. ej. "pantalla"), el dato reemplaza al anterior de la misma clave: el viejo se
+     borra de la conversacion. Si no, cada pantalla se iba sumando y la sesion engordaba en cada
+     turno (de 28k a 51k tokens en 2 minutos en el ERP). */
+  const contextosPorClave = new Map();
+  let contextosCreados = 0;
+  function contexto(texto, clave) {
+    const id = clave ? `ctx_${String(clave).replace(/[^a-z0-9]/gi, "").slice(0, 12)}_${Date.now().toString(36)}${(contextosCreados++).toString(36)}`.slice(0, 32) : undefined;
     enviar({
       type: "conversation.item.create",
       item: {
+        ...(id ? { id } : {}),
         type: "message",
         role: "system",
         content: [{ type: "input_text", text: texto }],
       },
     });
+    if (!clave) return;
+    const anterior = contextosPorClave.get(clave);
+    if (anterior) enviar({ type: "conversation.item.delete", item_id: anterior });
+    contextosPorClave.set(clave, id);
   }
 
   /* Cuantos caracteres caben en un mensaje del canal de datos.

@@ -1,5 +1,9 @@
 # Jarvis flotante en el ERP (pestaña «ERP» del portal de JH)
 
+> **Reemplazado el 2026-12-21:** Ed pidió que el Copiloto del ERP sea Jarvis en vez del flotante. El
+> ERP pide el token al portal y habla directo con Jarvis; las órdenes corren dentro del ERP. Ver en el
+> ERP `docs/operacion/jarvis-en-pantalla.md`. Lo de abajo queda como historia.
+
 Pedido de Ed (2026-12-21): el Jarvis de siempre, flotando sobre el ERP, capaz de manejar la página:
 abrir pantallas, buscar y filtrar, llenar la venta (cliente, productos, cantidades) y pulsar botones;
 los definitivos (guardar, emitir, facturar, cobrar…) solo con el sí de la persona. Solo para Lucas,

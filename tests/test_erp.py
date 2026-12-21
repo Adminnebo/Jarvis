@@ -314,3 +314,32 @@ def test_la_pantalla_no_necesita_el_token(en_erp, monkeypatch):
     assert {"manejar_erp", "confirmar_en_erp"} <= nombres and not {"consultar_erp", "preparar_en_erp"} & nombres
     assert {"manejar_erp", "confirmar_en_erp"} <= {h["name"] for h in herramientas.esquemas()}
     assert "no tienes consultar_erp" in paneles_jh.instruccion("erp", ED.id)
+
+
+def test_el_copiloto_del_erp_puede_hablar_con_jarvis(monkeypatch):
+    # El Copiloto del ERP llama a Jarvis desde erp.neboaiconsulting.com (CORS); la variable sigue mandando.
+    monkeypatch.delenv("JARVIS_ORIGENES_PANELES", raising=False)
+    assert paneles_jh.origenes() == ["https://portaljh.neboaiconsulting.com", "https://erp.neboaiconsulting.com"]
+    monkeypatch.setenv("JARVIS_ORIGENES_PANELES", "https://otro.example/")
+    assert paneles_jh.origenes() == ["https://otro.example"]
+
+
+def test_el_estado_dice_si_el_copiloto_es_jarvis(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    monkeypatch.setenv("JARVIS_PASSWORD", "la-del-admin")
+    monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
+    cliente = TestClient(app)
+    cliente.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
+    monkeypatch.delenv("JARVIS_ERP_USUARIOS", raising=False)
+    assert cliente.get("/api/estado").json()["erp"] is False
+    vistos = []
+    monkeypatch.setattr(erp, "en_la_lista", lambda u: vistos.append(u) or True)
+    assert cliente.get("/api/estado").json()["erp"] is True and vistos
+
+
+def test_la_instruccion_pide_hablar_corto(en_erp):
+    texto = paneles_jh.instruccion("erp", ED.id)
+    assert "corto" in texto and "no la describas" in texto and "creele" in texto

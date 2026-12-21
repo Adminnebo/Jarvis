@@ -28,6 +28,7 @@ load_dotenv(RAIZ / ".env", override=True)
 
 from . import (  # noqa: E402 - despues de load_dotenv a proposito
     asistente,
+    erp,
     al_dia,
     claves_propias,
     avisos,
@@ -656,6 +657,8 @@ def estado(peticion: Request):
         "es_admin_org": cuentas.es_admin_org(usuario.id),
         # La pestana Cuentas (JARVIS_SUPERADMINS): el servidor igual la niega a los demas.
         "es_superadmin": claves_propias.es_superadmin(usuario.id),
+        # El Copiloto del Nebo ERP es Jarvis solo para la lista de JARVIS_ERP_USUARIOS.
+        "erp": erp.en_la_lista(usuario.id),
         # Hay sesion que cerrar si se entro con la cookie (no en local sin clave ni con token).
         "puede_salir": acceso.protegido() and peticion.state.dispositivo == "navegador",
         "modelo": os.getenv("OPENAI_MODEL", "gpt-5.6-terra"),
@@ -1561,7 +1564,9 @@ async def ventas_productos_para_cotizaciones(peticion: Request):
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
     try:
-        return puente_cotizaciones.ventas_productos(pedido)
+        # En un hilo: la consulta al gemelo es sincrona y aqui adentro congelaba todo Jarvis
+        # (21 s el 2026-12-21, en medio de una llamada de voz).
+        return await run_in_threadpool(puente_cotizaciones.ventas_productos, pedido)
     except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
         print(f"  Puente de cotizaciones: la consulta fallo: {type(error).__name__}: {error}")
         return JSONResponse(status_code=502, content={"error": "No se pudo leer Nueva Data JH."})
@@ -1591,7 +1596,7 @@ async def factura_para_cotizaciones(peticion: Request):
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
     try:
-        return puente_cotizaciones.factura(numero)
+        return await run_in_threadpool(puente_cotizaciones.factura, numero)
     except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
         print(f"  Puente de cotizaciones (factura): la consulta fallo: {type(error).__name__}: {error}")
         return JSONResponse(status_code=502, content={"error": "No se pudo leer Nueva Data JH."})
@@ -2392,6 +2397,6 @@ def privacidad():
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 app.add_middleware(CORSMiddleware, allow_origins=paneles_jh.origenes(), allow_credentials=False,
-                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "X-Jarvis-Panel"], max_age=600)
+                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "X-Jarvis-Panel", "X-Jarvis-Pase"], max_age=600)
 
 app.mount("/", StaticFiles(directory=WEB), name="web")

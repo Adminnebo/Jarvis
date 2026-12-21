@@ -755,11 +755,15 @@ en la auditoría del ERP). Si el ERP agrega una herramienta, Jarvis la ve sola.
 - Solo para los ids de `JARVIS_ERP_USUARIOS`. A los demás no se les ofrecen las
   herramientas ni el bloque del prompt, y si las llaman igual, no llegan al ERP.
 
-- **Jarvis flotante en la pestaña «ERP» del portal** (panel `erp`): ve lo que hay en la pantalla
-  (lo manda el ERP desde el iframe) y la maneja con `manejar_erp`: abrir, buscar, filtrar, llenar la
-  venta abierta y pulsar botones; guardar, emitir, facturar, cobrar, anular, enviar y descartar solo
-  con `confirmar_en_erp`. Corre con la sesión del ERP de quien mira. Contrato de mensajes en
-  `docs/superpowers/specs/2026-12-21-jarvis-flotante-en-el-erp.md`.
+- **Jarvis es el Copiloto del ERP** en la pestaña «ERP» del portal (panel `erp`; desde 2026-12-21,
+  antes era un Jarvis flotante): el ERP pide al portal el token de la persona y habla directo con
+  Jarvis (por eso `https://erp.neboaiconsulting.com` va en `JARVIS_ORIGENES_PANELES`, que por defecto
+  lo trae, y `/api/estado` dice `erp`). Ve lo que hay en la pantalla y la maneja con `manejar_erp`:
+  abrir, buscar, filtrar, llenar la venta abierta y pulsar botones; guardar, emitir, facturar,
+  cobrar, anular, enviar, descartar y retirar solo con `confirmar_en_erp`. Corre con la sesión del
+  ERP de quien mira. En la voz, lo que pasó de verdad vuelve como respuesta de la herramienta y la
+  pantalla entra con `contexto(texto, "pantalla")`, que reemplaza a la anterior. Contrato en el ERP:
+  `docs/operacion/jarvis-en-pantalla.md`.
 
 | Variable | |
 |---|---|
