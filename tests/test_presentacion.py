@@ -6,7 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import acceso, cerebro, herramientas, paneles_jh, presentacion, supabase_sesion
+from backend import basedatos, acceso, cerebro, herramientas, paneles_jh, presentacion, supabase_sesion
 from backend.main import app
 
 PANEL = {"Authorization": "Bearer ana.jwt.firma", "X-Jarvis-Panel": "presentacion"}
@@ -324,7 +324,12 @@ def test_palanca_desconocida_no_mueve_nada(con_panel):
     assert isinstance(r, str) and "«marcianos»" in r and "No movi nada" in r
     assert "1. Punta Cana y Este (JH)" in r and "Crédito selectivo (Nebo)" in r
     assert json.dumps(presentacion.ultimo_plan("sb-ana")) == antes
+    # Un despliegue reinicia el servidor: el plan sigue en la base y Jarvis lo ve sin recargar la pagina.
     presentacion._planes.clear()
+    assert json.dumps(presentacion.ultimo_plan("sb-ana")) == antes
+    presentacion._planes.clear()
+    with basedatos.conexion() as con:
+        con.execute("DELETE FROM presentacion_planes")
     assert "no hay un master plan" in presentacion.pedir_movimiento("sb-ana", [("1", "jh")])
     paneles_jh._activos.clear()
     assert "presentacion" in presentacion.pedir_movimiento("sb-ana", [("1", "jh")])

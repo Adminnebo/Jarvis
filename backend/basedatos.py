@@ -683,6 +683,14 @@ _ESQUEMA = """
         clave TEXT PRIMARY KEY,
         cuando TEXT NOT NULL
     );
+
+    -- El ultimo master plan de la presentacion por persona (presentacion.py): asi un despliegue
+    -- no lo borra y Jarvis lo sigue viendo aunque la pagina no se haya recargado.
+    CREATE TABLE IF NOT EXISTS presentacion_planes (
+        usuario_id TEXT PRIMARY KEY,
+        plan TEXT NOT NULL,
+        guardado REAL NOT NULL
+    );
 """
 
 

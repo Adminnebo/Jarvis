@@ -448,6 +448,35 @@ MAX_PALANCAS = 9
 CONFIANZAS = ("media", "baja")      # lo que ya funciona es «alta»: un plan nuevo nunca lo es
 _planes: dict[str, tuple[dict, float]] = {}
 
+
+def _poner_plan(usuario_id: str, plan: dict) -> None:
+    """Guarda el ultimo plan de la persona en memoria y en la base: un despliegue reinicia el
+    servidor, y la pagina que ya estaba abierta no lo vuelve a mandar hasta recargarse."""
+    from . import basedatos
+
+    ahora = time.time()
+    with _candado:
+        _planes[usuario_id] = (plan, ahora)
+    try:
+        with basedatos.conexion() as con:
+            con.execute("INSERT OR REPLACE INTO presentacion_planes (usuario_id, plan, guardado) VALUES (?, ?, ?)",
+                        (usuario_id, json.dumps(plan, ensure_ascii=False), ahora))
+    except Exception as error:   # sin base sigue en memoria, como antes
+        print(f"[presentacion] no se pudo guardar el plan en la base: {error!r}")
+
+
+def _plan_guardado(usuario_id: str) -> tuple[dict, float] | None:
+    from . import basedatos
+
+    try:
+        with basedatos.conexion() as con:
+            fila = con.execute("SELECT plan, guardado FROM presentacion_planes WHERE usuario_id = ?",
+                               (usuario_id,)).fetchone()
+        return (json.loads(fila["plan"]), float(fila["guardado"])) if fila else None
+    except Exception as error:
+        print(f"[presentacion] no se pudo leer el plan de la base: {error!r}")
+        return None
+
 INSTRUCCIONES_PLAN = """Eres un estratega comercial senior que conoce a fondo la distribucion de materiales
 electricos en Republica Dominicana. Armas el master plan de JH Electro Alambres (distribuidora de
 cables, alambres, iluminacion, breakers, tuberia y material electrico; tiendas en Santo Domingo y
@@ -617,8 +646,7 @@ def master_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
     plan.update({"meta": d["meta"], "falta": d["falta"], "creado": int(time.time()), "contexto": contexto})
     if d["cierre"]:
         plan["cierre"] = d["cierre"]      # para decir «la venta de 2026» si un texto la nombra con montos ocultos
-    with _candado:
-        _planes[usuario.id] = (plan, time.time())
+    _poner_plan(usuario.id, plan)
     print(f"[presentacion] master plan para {usuario.id}: {len(plan['palancas'])} palancas, "
           f"RD$ {sum(p['monto'] for p in plan['palancas']):,.1f} M de {d['falta']:,.1f} M")
     return plan
@@ -800,8 +828,7 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
             plan["ultimo_cambio"] = {"cambio": "agregar", "nombre": nueva["nombre"]}
         plan["palancas"].sort(key=lambda p: -p["monto"])
     plan["editado"] = int(time.time())
-    with _candado:
-        _planes[usuario.id] = (plan, time.time())
+    _poner_plan(usuario.id, plan)
     print(f"[presentacion] master plan editado por {usuario.id}: {json.dumps(plan['ultimo_cambio'], ensure_ascii=False)}")
     return plan
 
@@ -809,8 +836,7 @@ def editar_plan(usuario, datos, dispositivo: str = "panel-presentacion") -> dict
 def guardar_plan(usuario_id: str, datos) -> None:
     """La pagina avisa el plan que muestra (al cargar o al quitar algo a mano): Jarvis cuenta ese."""
     plan = _plan_de_la_pagina(datos)
-    with _candado:
-        _planes[usuario_id] = (plan, time.time())
+    _poner_plan(usuario_id, plan)
 
 
 def _dueno(valor) -> str | None:
@@ -871,8 +897,7 @@ def pedir_movimiento(usuario_id: str, movimientos) -> ConAdjuntos | str:
     for k, a in pedidos.items():
         nuevo["palancas"][k]["con_nebo"] = a == "nebo"
     ya = [plan["palancas"][k]["nombre"] for k, a in pedidos.items() if plan["palancas"][k]["con_nebo"] == (a == "nebo")]
-    with _candado:
-        _planes[usuario_id] = (nuevo, time.time())   # la proxima respuesta ya cuenta el reparto nuevo
+    _poner_plan(usuario_id, nuevo)   # la proxima respuesta ya cuenta el reparto nuevo
     print(f"[presentacion] {usuario_id} {json.dumps(orden, ensure_ascii=False)}")
     por_dueno = {d: [m["palanca"] for m in orden["movimientos"] if m["a"] == d] for d in DUENOS}
     hecho = "; ".join(f"{', '.join('«' + n + '»' for n in ns)} a {DUENOS[d]}" for d, ns in por_dueno.items() if ns)
@@ -917,6 +942,11 @@ def pedir_edicion(usuario_id: str, cambio: str, palanca: str = "", pedido: str =
 def ultimo_plan(usuario_id: str) -> dict | None:
     with _candado:
         dato = _planes.get(usuario_id)
+    if not dato:
+        dato = _plan_guardado(usuario_id)   # el servidor reinicio: el de la base
+        if dato:
+            with _candado:
+                _planes.setdefault(usuario_id, dato)
     if not dato or time.time() - dato[1] > VIDA:
         return None
     return dato[0]
