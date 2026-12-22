@@ -163,6 +163,8 @@ def instruccion(panel: str, usuario_id: str = "") -> str:
 
         if not erp.en_la_lista(usuario_id):   # sin acceso al ERP: el Jarvis completo, sin el panel
             return JARVIS_COMPLETO.split(" Ademas estas sobre")[0] + "\n\n" + _instruccion(panel, usuario_id)
+        if erp.recortado():                   # JARVIS_ERP_RECORTADO=1: solo lo del ERP (erp.py, «Modo ERP»)
+            return _instruccion(panel, usuario_id)
     return JARVIS_COMPLETO + _instruccion(panel, usuario_id)
 
 
