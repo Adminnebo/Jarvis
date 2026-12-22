@@ -123,14 +123,389 @@
   }
   function $(sel) { return raiz.querySelector(sel); }
 
+  // ---------------------------------------------------------------------------
+  // Pantalla generica de los paneles de JH (backend/panel_pantalla.py). Si el panel no trae su
+  // propio getPantalla/onAccion (KPIs y la presentacion si los traen), el widget lee la pantalla
+  // del DOM y ejecuta las ordenes de manejar_panel con la sesion de quien mira:
+  //   abrir {destino} · buscar {texto} · filtrar {campo, valor} · abrir_fila {fila}
+  //   escribir {campo, texto} · pulsar {boton[, confirmado]}
+  // Lo que paso de verdad va en «Ultima orden» de la pantalla siguiente y, en la voz, vuelve como
+  // respuesta de la herramienta. Los botones que mandan, borran o cambian algo para otros solo se
+  // pulsan con confirmado (el si de la persona, confirmar_en_panel); sin eso aqui tambien se frenan.
+  // ---------------------------------------------------------------------------
+  var DEFINITIVOS = ["enviar", "mandar", "guardar", "borrar", "eliminar", "llamar", "cobrar", "anular",
+    "archivar", "publicar", "programar", "bloquear", "desbloquear", "apagar", "encender", "pagar", "aprobar",
+    "rechazar", "transferir", "confirmar", "subir", "importar", "cerrar sesion", "salir"];
+  var TOPE_GENERICO = 7000, MAX_FILAS = 30, MAX_GRUPOS = 3;
+  var ultimaOrden = "", filasActuales = [], listasConocidas = [];
+
+  function norm(s) {
+    return String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function corto(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+  function esDefinitivo(texto) { var t = norm(texto); return DEFINITIVOS.some(function (p) { return t.indexOf(p) >= 0; }); }
+  function visible(el) {
+    if (!el || !el.isConnected || el.id === "jarvis-widget" || (el.closest && el.closest("#jarvis-widget"))) return false;
+    if (el.closest && el.closest("[hidden],[aria-hidden='true'],template")) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    var cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) !== 0;
+  }
+  function etiqueta(el) {
+    var t = el.getAttribute("aria-label") || "";
+    if (!t && el.tagName === "INPUT") t = el.value || "";
+    var texto = corto(el.innerText || el.textContent || "", 80);
+    if (!t) t = texto;
+    if (!t) t = el.getAttribute("title") || el.getAttribute("placeholder") || "";
+    else if (el.getAttribute("title") && norm(el.getAttribute("title")) !== norm(t) && t.length < 3) t = el.getAttribute("title");
+    return corto(t, 80);
+  }
+  // El texto de una etiqueta sin los campos que lleva dentro (una <label> que envuelve un <select>
+  // traeria tambien sus opciones).
+  function textoEtiqueta(lab) {
+    var copia = lab.cloneNode(true);
+    copia.querySelectorAll("input,select,textarea,button").forEach(function (n) { n.remove(); });
+    return copia.textContent || "";
+  }
+  function etiquetaCampo(el) {
+    var t = "";
+    if (el.labels && el.labels.length) t = textoEtiqueta(el.labels[0]);
+    if (!t && el.id) { try { var l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.innerText; } catch (e) {} }
+    if (!t) t = el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("title") || "";
+    if (!t) { var cerca = el.closest("label"); if (cerca) t = textoEtiqueta(cerca); }
+    if (!t) t = el.getAttribute("name") || el.id || "campo";
+    return corto(t, 60);
+  }
+  function activo(el) {
+    var c = " " + (el.className && el.className.baseVal == null ? el.className : "") + " ";
+    return el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current") || el.getAttribute("aria-pressed") === "true"
+      || /[\s_-](active|activo|activa|selected|current)[\s_-]?/i.test(c) || /--active|--activo|--selected/i.test(c);
+  }
+  function ventanaAbierta() {
+    var lista = Array.prototype.slice.call(document.querySelectorAll(
+      "[role=dialog],[role=alertdialog],dialog[open],[aria-modal='true'],.modal,.dialog,.drawer,.popup"));
+    lista = lista.filter(visible);
+    return lista.length ? lista[lista.length - 1] : null;
+  }
+  function esNav(el) {
+    return !!(el.getAttribute("role") === "tab" || el.closest("nav,[role=navigation],[role=tablist]")
+      || /(^|\s|_|-)(tab|tabs|rail|nav|menu)(\s|_|-|$)/i.test(typeof el.className === "string" ? el.className : ""));
+  }
+  var SEL_BOTON = "button,[role=button],[role=tab],[role=link],a[href],input[type=button],input[type=submit]";
+  var SEL_CAMPO = "input:not([type=hidden]):not([type=file]):not([type=button]):not([type=submit]):not([type=image])"
+    + ",textarea,select,[contenteditable=''],[contenteditable='true']";
+
+  function navegacion() {
+    var vistos = {}, items = [];
+    document.querySelectorAll(SEL_BOTON).forEach(function (el) {
+      if (!esNav(el) || !visible(el)) return;
+      var t = etiqueta(el);
+      if (!t || vistos[norm(t)]) return;
+      vistos[norm(t)] = 1;
+      items.push({ el: el, texto: t, activo: activo(el) });
+    });
+    return items;
+  }
+  function botones(alcance) {
+    var vistos = {}, items = [];
+    alcance.querySelectorAll(SEL_BOTON).forEach(function (el) {
+      if (esNav(el) || !visible(el) || el.closest("tr,[role=row]")) return;
+      var t = etiqueta(el);
+      if (!t || vistos[norm(t)]) return;
+      vistos[norm(t)] = 1;
+      items.push({ el: el, texto: t, desactivado: !!(el.disabled || el.getAttribute("aria-disabled") === "true") });
+    });
+    return items.slice(0, 60);
+  }
+  function campos(alcance) {
+    var items = [];
+    alcance.querySelectorAll(SEL_CAMPO).forEach(function (el) {
+      if (!visible(el)) return;
+      var tipo = (el.getAttribute("type") || "").toLowerCase(), valor;
+      if (el.tagName === "SELECT") {
+        var ops = Array.prototype.map.call(el.options, function (o) { return corto(o.text, 40); });
+        valor = corto(el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : "", 60)
+          + " · opciones: " + (ops.length > 25 ? ops.slice(0, 25).join(" | ") + " … (" + ops.length + ")" : ops.join(" | "));
+      } else if (tipo === "checkbox" || tipo === "radio") valor = el.checked ? "marcado" : "sin marcar";
+      else if (tipo === "password") valor = "(oculto)";
+      else valor = '"' + corto(el.isContentEditable ? el.innerText : el.value, 80) + '"';
+      items.push({ el: el, texto: etiquetaCampo(el), linea: etiquetaCampo(el) + ": " + valor });
+    });
+    return items.slice(0, 30);
+  }
+  function firma(el) {
+    var c = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] || "" : "";
+    return el.tagName + "." + c;
+  }
+  // Las listas de la pantalla: tablas y grupos de 3 o mas hermanos iguales (chats, tarjetas, filas).
+  function grupos(alcance) {
+    var res = [];
+    alcance.querySelectorAll("table").forEach(function (t) {
+      if (!visible(t) || t.closest("#jarvis-widget")) return;
+      var filas = Array.prototype.filter.call(t.querySelectorAll("tbody tr"), visible);
+      if (!filas.length) filas = Array.prototype.filter.call(t.querySelectorAll("tr"), visible).slice(1);
+      if (!filas.length) return;
+      var cab = Array.prototype.map.call(t.querySelectorAll("thead th, thead td"), function (c) { return corto(c.innerText, 30); });
+      res.push({ cont: t, filas: filas, cab: cab, titulo: tituloDe(t) });
+    });
+    var candidatos = [];
+    alcance.querySelectorAll("ul,ol,div,section,[role=list],[role=listbox]").forEach(function (c) {
+      if (c.children.length < 3 || c.closest("table,nav,[role=navigation],[role=tablist],select")) return;
+      var cuenta = {};
+      Array.prototype.forEach.call(c.children, function (h) { var f = firma(h); cuenta[f] = (cuenta[f] || 0) + 1; });
+      var mejor = Object.keys(cuenta).sort(function (a, b) { return cuenta[b] - cuenta[a]; })[0];
+      if (!mejor || cuenta[mejor] < 3) return;
+      var filas = Array.prototype.filter.call(c.children, function (h) {
+        return firma(h) === mejor && visible(h) && corto(h.innerText, 200).length >= 2 && !esNav(h);
+      });
+      if (filas.length < 3) return;
+      // Botones sueltos en fila no son una lista (son una barra de herramientas).
+      if (filas.every(function (h) { return h.matches(SEL_BOTON) && corto(h.innerText, 50).length < 25; })) return;
+      candidatos.push({ cont: c, filas: filas, cab: [], titulo: tituloDe(c) });
+    });
+    // Una lista ya vista sigue siendolo aunque al filtrar le queden 1 o 0 filas.
+    listasConocidas = listasConocidas.filter(function (k) { return k.cont.isConnected; });
+    listasConocidas.forEach(function (k) {
+      if (!visible(k.cont) || !alcance.contains(k.cont) || candidatos.some(function (c) { return c.cont === k.cont; })) return;
+      var filas = Array.prototype.filter.call(k.cont.children, function (h) { return firma(h) === k.firma && visible(h); });
+      candidatos.push({ cont: k.cont, filas: filas, cab: [], titulo: tituloDe(k.cont), conocida: true });
+    });
+    candidatos.forEach(function (c) {
+      if (!c.conocida && !listasConocidas.some(function (k) { return k.cont === c.cont; }) && listasConocidas.length < 20)
+        listasConocidas.push({ cont: c.cont, firma: firma(c.filas[0]) });
+    });
+    candidatos.sort(function (a, b) { return (b.conocida ? 0 : b.filas.length) - (a.conocida ? 0 : a.filas.length) || 0; });
+    candidatos.forEach(function (g) {
+      if (res.length >= MAX_GRUPOS + 2) return;
+      var choca = res.some(function (o) {
+        return o.cont.contains(g.cont) || g.cont.contains(o.cont);
+      });
+      if (!choca) res.push(g);
+    });
+    return res.slice(0, MAX_GRUPOS + 2);
+  }
+  function tituloDe(el) {
+    var t = el.getAttribute("aria-label") || el.id || "";
+    var prev = el.previousElementSibling;
+    if (!t && prev && /^H[1-6]$|HEADER/.test(prev.tagName)) t = prev.innerText;
+    return corto(t, 40);
+  }
+  function avisos() {
+    var vistos = {}, items = [];
+    document.querySelectorAll("[role=alert],[role=status],[aria-live],.toast,.error,.alert,.aviso,.notice").forEach(function (el) {
+      if (!visible(el)) return;
+      var t = corto(el.innerText, 160);
+      if (!t || vistos[t]) return;
+      vistos[t] = 1;
+      items.push(t);
+    });
+    return items.slice(0, 5);
+  }
+
+  function leerPantalla() {
+    if (!document.body) return "";
+    var l = [], ventana = ventanaAbierta(), alcance = ventana || document.body;
+    var ruta = location.pathname + (location.hash || "");
+    l.push("Panel " + (opciones.panel || "") + " de JH · " + corto(document.title, 60) + " · " + ruta
+      + (ventana ? " · ventana «" + corto(etiquetaVentana(ventana), 50) + "»" : ""));
+    var titulos = [];
+    document.querySelectorAll("h1,h2,h3").forEach(function (h) { if (titulos.length < 4 && visible(h)) titulos.push(corto(h.innerText, 60)); });
+    if (titulos.length) l.push("Titulos: " + titulos.join(" | "));
+    var nav = navegacion();
+    if (nav.length) l.push("Navegacion: " + nav.slice(0, 40).map(function (n) { return n.texto + (n.activo ? " (activa)" : ""); }).join(" | "));
+    if (ventana) l.push("Ventana abierta: «" + corto(etiquetaVentana(ventana), 60) + "». Los botones y campos de abajo son de esa ventana.");
+    var bs = botones(alcance);
+    if (bs.length) l.push("Botones: " + bs.map(function (b) { return b.texto + (b.desactivado ? " (desactivado)" : ""); }).join(" | "));
+    var cs = campos(alcance);
+    if (cs.length) l.push("Campos:\n" + cs.map(function (c) { return "- " + c.linea; }).join("\n"));
+    filasActuales = [];
+    grupos(alcance).forEach(function (g) {
+      l.push((g.cont.tagName === "TABLE" ? "Tabla" : "Lista") + (g.titulo ? " «" + g.titulo + "»" : "")
+        + (g.filas.length ? " (" + g.filas.length + " filas visibles" + (g.filas.length > MAX_FILAS ? ", van las primeras " + MAX_FILAS : "") + "):"
+                          : ": sin filas a la vista"));
+      if (g.cab.length) l.push("  columnas: " + g.cab.join(" | "));
+      g.filas.slice(0, MAX_FILAS).forEach(function (f) {
+        filasActuales.push(f);
+        var texto = f.tagName === "TR"
+          ? Array.prototype.map.call(f.children, function (c) { return corto(c.innerText, 40); }).join(" | ")
+          : corto(f.innerText, 160);
+        l.push("  " + filasActuales.length + ". " + texto + (activo(f) ? " (abierta)" : ""));
+      });
+    });
+    var av = avisos();
+    if (av.length) l.push("Avisos: " + av.join(" / "));
+    if (ultimaOrden) l.push("Ultima orden: " + ultimaOrden);
+    var texto = l.join("\n");
+    return texto.length > TOPE_GENERICO ? texto.slice(0, TOPE_GENERICO) + "\n…(recortado)" : texto;
+  }
+  function etiquetaVentana(v) {
+    var t = v.getAttribute("aria-label") || "";
+    if (!t) { var h = v.querySelector("h1,h2,h3,h4,header,[class*=title],[class*=titulo]"); if (h) t = h.innerText; }
+    return t || "sin titulo";
+  }
+
+  // Elegir entre candidatos {el, texto} por lo que dijo Jarvis: igual > empieza > contiene.
+  function elegir(items, buscado) {
+    var q = norm(buscado);
+    if (!q) return { error: "vacio" };
+    var puntos = items.map(function (it) {
+      var t = norm(it.texto);
+      return t === q ? 3 : t.indexOf(q) === 0 ? 2 : (t.indexOf(q) >= 0 || (t.length > 2 && q.indexOf(t) >= 0)) ? 1 : 0;
+    });
+    var max = Math.max.apply(null, puntos.concat([0]));
+    if (!max) return { error: "nada" };
+    var ganadores = items.filter(function (_, i) { return puntos[i] === max; });
+    if (ganadores.length > 1 && max < 3) return { error: "varios", lista: ganadores.slice(0, 6).map(function (g) { return g.texto; }) };
+    return { item: ganadores[0] };
+  }
+  function ponerValor(el, valor) {
+    el.focus();
+    if (el.isContentEditable) {
+      el.textContent = valor;
+    } else if (el.tagName === "SELECT") {
+      el.value = valor;
+    } else {
+      var proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var d = Object.getOwnPropertyDescriptor(proto, "value");
+      if (d && d.set) d.set.call(el, valor); else el.value = valor;   // asi React ve el cambio
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function elegirOpcion(sel, valor) {
+    var ops = Array.prototype.map.call(sel.options, function (o) { return { el: o, texto: o.text }; });
+    var r = elegir(ops, valor);
+    if (!r.item) return r;
+    ponerValor(sel, r.item.el.value);
+    return { item: r.item };
+  }
+  // Espera a que la pagina se quede quieta (nada cambia en 350 ms), como mucho 2,5 s.
+  function quieta() {
+    return new Promise(function (listo) {
+      var ultimo = Date.now(), inicio = Date.now();
+      var obs = new MutationObserver(function () { ultimo = Date.now(); });
+      try { obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) {}
+      (function mirar() {
+        if (Date.now() - ultimo >= 350 && Date.now() - inicio >= 150 || Date.now() - inicio > 2500) { obs.disconnect(); listo(); }
+        else setTimeout(mirar, 80);
+      })();
+    });
+  }
+  function noEncontrado(r, que, buscado) {
+    if (r.error === "varios") return "Hay varios " + que + " que coinciden con «" + buscado + "»: " + r.lista.join(" | ") + ". Pregunta cual.";
+    return "No encontre " + que + " «" + buscado + "» en la pantalla.";
+  }
+  function frenado(texto) {
+    return "No lo pulse: «" + texto + "» manda, borra o cambia algo, y pide el si de la persona (pulsar y confirmar_en_panel).";
+  }
+  function clic(item, confirmado) {
+    if (esDefinitivo(item.texto) && !confirmado) return frenado(item.texto);
+    if (item.el.disabled || item.el.getAttribute("aria-disabled") === "true") return "«" + item.texto + "» esta desactivado.";
+    item.el.click();
+    return "";
+  }
+
+  function hacerOrden(o) {
+    var a = o.accion, ventana = ventanaAbierta(), alcance = ventana || document.body;
+    if (a === "abrir") {
+      var destino = String(o.destino || "");
+      if (destino.charAt(0) === "/") {
+        location.assign(new URL(destino, location.origin).href);
+        return "Abriendo " + destino + " (la pagina se recarga).";
+      }
+      var nav = navegacion().concat(botones(alcance));
+      var r = elegir(nav, destino);
+      if (!r.item) return noEncontrado(r, "una pestana o enlace", destino);
+      return clic(r.item, false) || "Abierto «" + r.item.texto + "».";
+    }
+    if (a === "buscar") {
+      var cajas = campos(alcance).filter(function (c) {
+        var el = c.el, t = norm(c.texto + " " + (el.getAttribute("type") || "") + " " + (el.name || "") + " " + (el.id || ""));
+        return el.tagName !== "SELECT" && /busc|search|filtr|q\b/.test(t);
+      });
+      if (!cajas.length) return "No hay un buscador en esta pantalla.";
+      ponerValor(cajas[0].el, String(o.texto));
+      ["keydown", "keyup"].forEach(function (k) {
+        cajas[0].el.dispatchEvent(new KeyboardEvent(k, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+      });
+      return "Buscado «" + o.texto + "» en «" + cajas[0].texto + "».";
+    }
+    if (a === "filtrar") {
+      var cs = campos(alcance);
+      var listas = cs.filter(function (c) { return c.el.tagName === "SELECT"; });
+      var rl = elegir(listas, o.campo);
+      if (rl.item) {
+        var ro = elegirOpcion(rl.item.el, o.valor);
+        if (!ro.item) return noEncontrado(ro, "una opcion de «" + rl.item.texto + "»", o.valor);
+        return "Filtro «" + rl.item.texto + "»: " + ro.item.texto + ".";
+      }
+      var chips = navegacion().concat(botones(alcance));
+      var rc = elegir(chips, o.valor);
+      if (rc.item) return clic(rc.item, false) || "Filtrado por «" + rc.item.texto + "».";
+      var rt = elegir(cs.filter(function (c) { return c.el.tagName !== "SELECT"; }), o.campo);
+      if (rt.item) { ponerValor(rt.item.el, String(o.valor)); return "«" + rt.item.texto + "»: " + o.valor + "."; }
+      return "No encontre el filtro «" + o.campo + "» ni una pestana «" + o.valor + "».";
+    }
+    if (a === "escribir") {
+      var re = elegir(campos(alcance), o.campo);
+      if (!re.item) return noEncontrado(re, "el campo", o.campo);
+      if (re.item.el.tagName === "SELECT") {
+        var rs = elegirOpcion(re.item.el, o.texto);
+        return rs.item ? "«" + re.item.texto + "»: " + rs.item.texto + "." : noEncontrado(rs, "la opcion", o.texto);
+      }
+      if ((re.item.el.getAttribute("type") || "").toLowerCase() === "password") return "Las claves no las escribo yo.";
+      ponerValor(re.item.el, String(o.texto));
+      return "Escrito en «" + re.item.texto + "» (no se ha enviado).";
+    }
+    if (a === "pulsar") {
+      var rb = elegir(botones(alcance).concat(ventana ? [] : navegacion()), o.boton);
+      if (!rb.item) return noEncontrado(rb, "el boton", o.boton);
+      return clic(rb.item, o.confirmado === true) || "Pulsado «" + rb.item.texto + "».";
+    }
+    if (a === "abrir_fila") {
+      leerPantalla();   // numera de nuevo, en el mismo orden que vio Jarvis
+      var fila = null, n = Number(o.fila);
+      if (String(o.fila).trim() && !isNaN(n) && n >= 1 && n === Math.floor(n)) {
+        fila = filasActuales[n - 1];
+        if (!fila) return "No hay una fila " + n + " en la pantalla (hay " + filasActuales.length + ").";
+      } else {
+        var rf = elegir(filasActuales.map(function (f) { return { el: f, texto: corto(f.innerText, 160) }; }), o.fila);
+        if (!rf.item) return noEncontrado(rf, "una fila", o.fila);
+        fila = rf.item.el;
+      }
+      var destinoFila = fila;
+      if (fila.tagName === "TR") {
+        var enlace = fila.querySelector("a[href]:not([href='#'])");
+        if (enlace && !esDefinitivo(etiqueta(enlace))) destinoFila = enlace;
+      }
+      destinoFila.click();
+      return "Abierta la fila «" + corto(fila.innerText, 80) + "».";
+    }
+    return "Esa orden no la conozco: " + a + ".";
+  }
+
+  // Ejecuta una orden de manejar_panel y devuelve lo que paso, con la pantalla nueva (en la voz eso
+  // vuelve al modelo como respuesta de la herramienta).
+  async function ordenGenerica(adjunto) {
+    var o = (adjunto && adjunto.orden) || {};
+    var resultado;
+    try { resultado = hacerOrden(o); } catch (e) { resultado = "Fallo en la pagina: " + ((e && e.message) || e); }
+    ultimaOrden = corto((o.accion || "") + ": " + resultado, 300);
+    await quieta();
+    return "Ultima orden: " + ultimaOrden + "\n\nPantalla nueva:\n" + leerPantalla();
+  }
+
   // Las ordenes de Jarvis para la pagina (mover la presentacion). Los archivos no se
   // muestran aqui: el widget nunca los pinto.
   // Devuelve una promesa que se cumple cuando la pagina termino (p. ej. cambio un supuesto y recalculo):
   // entonces, en la voz, Jarvis recibe lo que se ve ahora antes de contestar.
+  // Con la pantalla generica (paneles de JH) devuelve lo que paso de verdad con la pantalla nueva: en
+  // la voz, voz.js lo manda al modelo como respuesta de la herramienta.
   function manejarAdjuntos(lista) {
     var pendientes = [];
     (lista || []).forEach(function (a) {
-      // "presentacion": mover la presentacion. "pantalla": manejar la pagina (el ERP en portaljh/erp/).
+      // "presentacion": mover la presentacion. "pantalla": manejar la pagina (KPIs o un panel de JH).
       if (a && (a.tipo === "presentacion" || a.tipo === "pantalla") && opciones.onAccion) {
         try { pendientes.push(Promise.resolve(opciones.onAccion(a))); } catch (e) { console.error("[jarvis] onAccion", e); }
       }
@@ -139,7 +514,12 @@
       return a && ((a.tipo === "presentacion" && a.accion === "ajustar") || a.tipo === "pantalla");
     });
     return Promise.all(pendientes.map(function (p) { return p.catch(function () {}); }))
-      .then(function () { if (cambia) enviarPantalla(true); });
+      .then(function (hechos) {
+        if (cambia) enviarPantalla(true);
+        if (!opciones.pantallaGenerica) return undefined;
+        var textos = hechos.filter(function (h) { return typeof h === "string" && h; });
+        return textos.length ? textos.join("\n\n") : undefined;
+      });
   }
 
   // El guion entero (no cabe en el contexto): se manda antes de cada pregunta y de
@@ -632,13 +1012,20 @@
     if (opciones) return;
     opciones = config || {};
     if (!opciones.panel || typeof opciones.getToken !== "function") return;
+    // Un panel sin su propio lector de pantalla (los de JH: conversaciones, cotizaciones, cobranzas,
+    // marketing, reactivacion) usa el generico del widget. KPIs y la presentacion traen el suyo.
+    if (!opciones.getPantalla && !opciones.onAccion) {
+      opciones.getPantalla = leerPantalla;
+      opciones.onAccion = ordenGenerica;
+      opciones.pantallaGenerica = true;
+    }
     // Solo quien puede usar Jarvis lo ve. Se espera el token: el panel puede tardar en tenerlo.
     for (var intento = 0; intento < 20 && !token(); intento++) await new Promise(function (r) { setTimeout(r, 500); });
     if (!token()) return;
     await arrancar();
   }
 
-  window.JarvisWidget = { init: init, presentador: presentador, abrir: function () {
+  window.JarvisWidget = { init: init, presentador: presentador, _pantalla: { leer: leerPantalla, orden: ordenGenerica }, abrir: function () {
     if (raiz && raiz.querySelector("textarea")) abrir(true);
     else if (raiz && raiz.querySelector(".candado")) { raiz.querySelector(".panel").hidden = false; raiz.querySelector(".orbe").hidden = true; }
   } };

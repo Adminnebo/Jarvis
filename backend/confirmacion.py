@@ -160,8 +160,17 @@ def _emision_erp(usuario_id: str, ahora: float):
     return f"en el ERP: {p.resumen}", "confirmar_en_erp"
 
 
+def _boton_panel(usuario_id: str, ahora: float):
+    from . import panel_pantalla
+
+    p = panel_pantalla.pendiente_de(usuario_id, ahora)
+    if p is None:
+        return None
+    return f"pulsar «{p.boton}» en el panel de JH", "confirmar_en_panel"
+
+
 _REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _mensaje_programado,
-            _master_plan, _ticket, _emision_erp)
+            _master_plan, _ticket, _emision_erp, _boton_panel)
 
 
 def pendientes(usuario_id: str, ahora: float | None = None) -> list[tuple[str, str]]:

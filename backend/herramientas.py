@@ -1382,6 +1382,30 @@ def manejar_kpis(accion: str, argumentos: str = "{}", usuario: str = ""):
 
 
 @herramienta(
+    "Maneja la pantalla del panel de JH que la persona tiene abierto (conversaciones, cotizaciones, "
+    "cobranzas, marketing, reactivacion): abrir una pestana o seccion, buscar, filtrar, abrir una fila o chat, "
+    "llenar un campo o pulsar un boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
+    accion="abrir, buscar, filtrar, abrir_fila, escribir o pulsar.",
+    argumentos='Argumentos en JSON, ej. {"destino": "No leidas"}, {"fila": 3}, {"campo": "Mensaje", '
+               '"texto": "Hola"} o {"boton": "Enviar"}.',
+)
+def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
+    from . import panel_pantalla
+
+    return panel_pantalla.manejar(usuario, accion, argumentos)
+
+
+@herramienta(
+    "Pulsa en el panel de JH el boton que preparaste con manejar_panel (enviar, guardar, eliminar...), "
+    "despues del si de la persona.",
+)
+def confirmar_en_panel(usuario: str = ""):
+    from . import panel_pantalla
+
+    return panel_pantalla.confirmar(usuario)
+
+
+@herramienta(
     "Hace en el ERP lo que preparaste con preparar_en_erp o el boton definitivo que preparaste con "
     "manejar_erp, despues del si de la persona.",
     disponible=_erp_pantalla_disponible,
