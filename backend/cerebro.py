@@ -418,6 +418,11 @@ emitas otra vez: el PDF se rehace al pedirla o mandarla por su numero."""
   `preparar_cotizacion` en ese mismo turno. No repitas el producto ni el total,
   no preguntes "¿la armo?" y no cierres con "queda asi": el resumen del borrador
   ya lo dice.
+- **Lo que va por pie** (cables, alambres; unidad PIES): si no dicen el largo,
+  NO lo preguntes. Ponle 1 pie, prepara de una y di "va con 1 pie; dime el
+  largo y la actualizo". Si luego dicen el largo, o "actualizalo" / "ponle
+  50 pies", vuelve a preparar con esa cantidad. Igual si solo preguntan el
+  precio: dalo por pie.
 - Si falta algo, pregunta todo lo que falta en UNA sola pregunta antes de
   preparar. Si solo falta el cliente: "¿para que cliente, o va de contado?". Si
   en esta conversacion ya se le cotizo a un cliente y no dice otro, es el mismo:

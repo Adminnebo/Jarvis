@@ -343,7 +343,14 @@ def _completar(linea: dict, fila: dict | None, ajuste: str) -> dict:
     }
 
 
-def _leer_productos(productos) -> list[tuple[str, float]]:
+def _por_pie(fila: dict) -> bool:
+    """Si el producto se vende por pie (Und 'PIES' en JH)."""
+    return _texto((fila or {}).get("Und")).upper().startswith("PIE")
+
+
+def _leer_productos(productos) -> list[tuple[str, float | None]]:
+    """Codigo y cantidad de cada producto. Sin cantidad queda None: si es de los
+    que van por pie se pone 1 (preparar lo decide con el catalogo)."""
     import json
 
     if isinstance(productos, str):
@@ -361,6 +368,10 @@ def _leer_productos(productos) -> list[tuple[str, float]]:
         codigo = _texto(item.get("codigo")).upper()
         if not CODIGO.match(codigo):
             raise ErrorCotizacion(f"Codigo invalido: '{codigo}'. Buscalo con buscar_en_fuente.")
+        if _texto(item.get("cantidad")) == "":
+            # Sin cantidad: solo vale si va por pie (se pone 1); se mira con el catalogo.
+            cantidades.setdefault(codigo, None)
+            continue
         try:
             cantidad = float(item.get("cantidad"))
         except (TypeError, ValueError):
@@ -368,7 +379,7 @@ def _leer_productos(productos) -> list[tuple[str, float]]:
         if not 0 < cantidad <= MAX_CANTIDAD:
             raise ErrorCotizacion(f"Cantidad invalida para {codigo}.")
         # El mismo producto dos veces es una sola linea.
-        cantidades[codigo] = cantidades.get(codigo, 0) + cantidad
+        cantidades[codigo] = (cantidades.get(codigo) or 0) + cantidad
 
     if len(cantidades) > MAX_LINEAS:
         raise ErrorCotizacion(f"Son {len(cantidades)} productos; el maximo es {MAX_LINEAS}.")
@@ -564,6 +575,14 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
             "repitelo cifra por cifra: puede que se oyera mal."
         )
 
+    # Lo que va por pie sin largo dicho sale con 1 pie; lo demas sin cantidad se pregunta.
+    sin_cantidad = [codigo for codigo, cantidad in pedidos if cantidad is None]
+    sin_pie = [catalogo[c].get("Descripcion") or c for c in sin_cantidad if not _por_pie(catalogo[c])]
+    if sin_pie:
+        raise ErrorCotizacion(f"Falta la cantidad de: {', '.join(_texto(d) for d in sin_pie)}. Preguntala.")
+    a_un_pie = [_texto(catalogo[c].get("Descripcion")) or c for c in sin_cantidad]
+    pedidos = [(codigo, 1.0 if cantidad is None else cantidad) for codigo, cantidad in pedidos]
+
     ajuste = (_nombre_al_costo(coste["margen"]) if coste else datos_cliente["nivel"])
     lineas = [
         _completar(calcular_linea(catalogo[codigo], cantidad, datos_cliente["nivel"],
@@ -608,7 +627,10 @@ def preparar(id_usuario: str, cliente: str, productos, contado: bool = False,
         f"{len(lineas)} producto(s): {detalle}. Total RD$ {_num(totales['total'])}, "
         f"ITBIS incluido RD$ {_num(totales['itbis'])}."
         + _avisos_de_precio(lineas, refs, datos_cliente) + " "
-        "Resume cliente, cantidad de productos y total, y pregunta UNA sola vez si la emite. "
+        + (f"Va con 1 pie porque no dijeron el largo: {', '.join(a_un_pie)}. Dilo en el resumen "
+           "en pocas palabras (\"va con 1 pie; dime el largo y la actualizo\"); si despues dicen el "
+           "largo o \"actualizalo a N\", vuelve a preparar con esa cantidad. " if a_un_pie else "")
+        + "Resume cliente, cantidad de productos y total, y pregunta UNA sola vez si la emite. "
         + ("Al resumir, di sobre que precio se calculo y el total; el costo de "
            "cada producto no se lee salvo que lo pidan. " if coste else "")
         + "Con su si, o si en el mismo pedido ya dijo que la emitas, llama a emitir_cotizacion "
