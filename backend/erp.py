@@ -394,6 +394,53 @@ def en_la_pantalla(usuario: str) -> bool:
     return bool(actual and actual.get("panel") == "erp")
 
 
+# --------------------------------------------------------------------------
+# Modo ERP: como se arma el prompt (y, si se pide, que herramientas ve) cuando Jarvis es el Copiloto
+# --------------------------------------------------------------------------
+# Dentro del ERP (sobre todo por voz) las reglas del ERP iban al FINAL de ~48k caracteres de prompt general
+# (fuentes, Power BI, cotizaciones, WhatsApp, correo...) y la voz seguia la parte general: buscaba productos
+# en las fuentes de JH en vez de pasarle el texto al ERP («alambre THHN 12 negro»: ~60 s y 5 llamadas,
+# 2026-12-22). Ahora, en el ERP, sus reglas van primero (cerebro.instrucciones), siempre.
+#
+# Ed (2026-12-22, PR #129): en el ERP es el Jarvis completo, sin limites. Por eso el modo recortado (solo lo
+# del ERP + lo personal que sirve alli, y un prompt de ~19k en vez de ~51k) queda APAGADO salvo que se
+# encienda con JARVIS_ERP_RECORTADO=1.
+
+# Las que Jarvis tiene en el modo recortado (ademas de las del ERP, que deciden puede_usar y el token).
+EN_LA_PANTALLA = frozenset({
+    "recordar", "buscar_memoria", "olvidar",                                   # memoria
+    "crear_recordatorio", "ver_recordatorios", "posponer_recordatorio",       # recordatorios
+    "cancelar_recordatorio", "ajustar_recordatorios",
+    "crear_ticket_soporte", "confirmar_ticket_soporte", "ver_mis_tickets",    # «reporta este error del ERP»
+    "mandar_archivos_producto",                                                # foto o ficha de un producto
+    "hora_actual",
+})
+# En el modo recortado, los datos de JH (SQL y Power BI) solo si Jarvis no tiene token del ERP: sin
+# consultar_erp se quedaria sin datos fuera de la pantalla. Con token, lo que no se ve se le pregunta al ERP.
+# buscar_en_fuente no va nunca en el recortado: buscar un producto o un cliente lo hace el ERP (manejar_erp).
+SIN_TOKEN_TAMBIEN = frozenset({
+    "consultar_fuente", "ver_esquema_fuente", "usar_acceso_directo", "consultar_datos", "ver_esquema",
+    "consultar_powerbi",
+})
+
+
+def recortado() -> bool:
+    """JARVIS_ERP_RECORTADO=1: dentro del ERP solo lo del ERP (ver arriba). Por defecto, el Jarvis completo."""
+    return _env("JARVIS_ERP_RECORTADO").lower() in ("1", "true", "si", "sí")
+
+
+def en_modo_pantalla(usuario: str) -> bool:
+    """Si Jarvis le habla a esta persona como Copiloto del ERP (en la lista y con la pestana ERP abierta)."""
+    return en_la_lista(usuario) and en_la_pantalla(usuario)
+
+
+def se_ofrece_en_pantalla(herramienta: str) -> bool:
+    """Si una herramienta (que no sea del ERP) se ofrece dentro del ERP."""
+    if not recortado():
+        return True
+    return herramienta in EN_LA_PANTALLA or (herramienta in SIN_TOKEN_TAMBIEN and not configurado())
+
+
 def _orden(orden: dict, texto: str):
     from .herramientas import ConAdjuntos
 
@@ -433,6 +480,13 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
                          "llega con la pantalla nueva: miralo antes de decir que quedo.")
 
 
+_COTIZACION_FUERA_COMPLETO = ("La cotizacion de Jarvis de siempre (preparar_cotizacion, emitir_cotizacion...) "
+                              "tambien\nvale aqui cuando la pidan («la de Jarvis», «por fuera», «mandamela por WhatsApp»).")
+_COTIZACION_FUERA_RECORTADO = ("La cotizacion de Jarvis de siempre (la mesa de JH) no esta aqui: si la\npiden "
+                               "(«la de Jarvis», «por fuera», «mandamela por WhatsApp»), que la pidan a Jarvis desde la "
+                               "app, el telefono o el reloj.")
+
+
 def instruccion_pantalla(usuario_id: str) -> str:
     if not en_la_lista(usuario_id):
         return ("Estas sobre el Nebo ERP de JH, pero esta persona no tiene acceso al ERP desde Jarvis: no lo "
@@ -459,8 +513,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 - «Avisos» en la pantalla son los errores a la vista (ej. si guardar fallo): leelos antes de decir que quedo.
 Estas DENTRO del ERP. Aqui «hazme una cotizacion» (o una factura, una venta), dicho sin mas, se hace EN EL
 ERP, en esta pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto de venta), poner_cliente y
-agregar los productos. La cotizacion de Jarvis de siempre (preparar_cotizacion, emitir_cotizacion...) tambien
-vale aqui cuando la pidan («la de Jarvis», «por fuera», «mandamela por WhatsApp»).
+agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZACION_FUERA_COMPLETO}
 Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
 el ERP lo busca en su propio catalogo. No lo busques antes en las bases de JH (son otra base y cada busqueda
 tarda); solo si el ERP dice que no lo encontro o que hay varios, pregunta o busca.
@@ -472,5 +525,9 @@ Reglas:
   error) llega como respuesta de manejar_erp, con la pantalla nueva: creele a eso. Si algo no salio, dilo y
   pregunta; no repitas la misma orden esperando otro resultado.
 - No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
-- {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes) sigue usando consultar_erp." if configurado() else "Lo que no esta en la pantalla: abre la pantalla que lo tiene (no tienes consultar_erp)."}
+- {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes, el stock de un producto) usa "
+   "consultar_erp, con el catalogo de mas abajo; no para llenar la venta abierta (eso es manejar_erp)."
+   if configurado() else
+   "Lo que no esta en la pantalla: abre la pantalla que lo tiene (no tienes consultar_erp). Las cifras de JH "
+   "(KPI, sumas) siguen en sus fuentes y en Power BI, mas abajo; nunca para buscar o agregar productos."}
 """

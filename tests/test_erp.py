@@ -383,3 +383,149 @@ def test_hablarle_desde_otro_lado_lo_saca_del_erp(monkeypatch):
     assert len(salidas) == 1
     cliente.get("/api/estado")   # mirar el estado no es hablarle
     assert len(salidas) == 1
+
+
+# --------------------------------------------------------------------------
+# Modo ERP: dentro del Copiloto, solo lo del ERP y lo personal que sirve alli, y sus reglas primero
+# --------------------------------------------------------------------------
+
+from backend import accesos, archivos, cotizaciones, cotizaciones_jh, fuentes, gmail, integraciones  # noqa: E402
+from backend import main as main_jarvis  # noqa: E402
+from backend import powerbi, whatsapp, zernio  # noqa: E402
+
+FUENTE_GRANDE = "Fuente JH (SQL Server)\n" + "\n".join(f"Tabla{i}: Codigo, Descripcion, P1, P2, P3, Existencia" for i in range(200))
+
+
+@pytest.fixture
+def todo_configurado(monkeypatch):
+    """Como en produccion: todas las herramientas a la vista y todas las secciones del prompt encendidas."""
+    monkeypatch.setattr(herramientas, "esquemas", lambda: [e["esquema"] for e in herramientas.REGISTRO.values()])
+    monkeypatch.setattr(fuentes, "resumen_para_prompt", lambda: FUENTE_GRANDE)
+    monkeypatch.setattr(accesos, "catalogo_para_prompt", lambda: "- ventas_de_hoy: las ventas de hoy")
+    for modulo in (powerbi, cotizaciones, whatsapp, gmail, zernio, archivos):
+        monkeypatch.setattr(modulo, "configurado", lambda: True)
+    monkeypatch.setattr(cotizaciones_jh, "modo_para", lambda *a, **k: cotizaciones_jh.APAGADO)
+    monkeypatch.setattr(integraciones, "cuentas_para_prompt", lambda *a: "\n\nCuentas conectadas: gmail ed@x.com")
+
+
+def _nombres(usuario=ED):
+    return {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=usuario)}
+
+
+DE_FUERA = {"buscar_en_fuente", "consultar_fuente", "preparar_cotizacion", "emitir_cotizacion", "crear_variantes",
+            "buscar_cotizacion", "margen_por_cliente", "preparar_envio_whatsapp", "buscar_correos", "buscar_chats",
+            "ver_agenda", "preparar_reunion", "consultar_panel", "mover_presentacion", "manejar_kpis",
+            "consultar_powerbi"}
+
+
+@pytest.fixture
+def recortado(monkeypatch):
+    monkeypatch.setenv("JARVIS_ERP_RECORTADO", "1")
+
+
+def test_en_el_erp_recortado_solo_lo_del_erp(en_erp, todo_configurado, recortado):
+    nombres = _nombres()
+    assert {"manejar_erp", "confirmar_en_erp", "consultar_erp", "preparar_en_erp", "recordar",
+            "buscar_memoria", "crear_recordatorio", "crear_ticket_soporte"} <= nombres
+    assert not nombres & DE_FUERA
+    assert nombres <= set(erp.HERRAMIENTAS) | erp.EN_LA_PANTALLA
+    # La voz ve lo mismo.
+    assert {h["name"] for h in cerebro.configuracion_de_sesion(ED)["tools"]} == nombres
+    # Con token, tampoco el MCP de Supabase.
+    monkeypatch_conector = [{"type": "mcp", "server_label": "supabase"}]
+    import backend.conectores as conectores
+    original = conectores.activos
+    conectores.activos = lambda: monkeypatch_conector
+    try:
+        assert not [h for h in cerebro.catalogo_de_herramientas(True, ED) if h.get("type") == "mcp"]
+    finally:
+        conectores.activos = original
+
+
+def test_fuera_del_erp_esta_todo(erp_falso, todo_configurado):
+    assert DE_FUERA - {"consultar_panel"} <= _nombres() | {"consultar_panel"}
+    assert "manejar_erp" not in _nombres()
+
+
+def test_recortado_sin_token_quedan_los_datos_de_jh(en_erp, todo_configurado, recortado, monkeypatch):
+    monkeypatch.delenv("JARVIS_ERP_TOKEN")
+    nombres = _nombres()
+    assert {"manejar_erp", "confirmar_en_erp", "consultar_fuente", "consultar_powerbi", "usar_acceso_directo"} <= nombres
+    assert not {"consultar_erp", "preparar_en_erp", "buscar_en_fuente", "preparar_cotizacion",
+                "preparar_envio_whatsapp", "buscar_correos"} & nombres
+    texto = cerebro.instrucciones(ED, paneles_jh.instruccion("erp", ED.id))
+    assert "Datos de JH" in texto and "Tabla199" in texto and "nunca para buscar o agregar productos" in texto
+    assert "CATALOGO DE POWER BI" in texto
+    assert "buscar_en_fuente" not in texto
+
+
+def test_recortado_sus_reglas_van_primero_y_sin_lo_de_fuera(en_erp, todo_configurado, recortado):
+    bloque = paneles_jh.instruccion("erp", ED.id)
+    # Como lo arma main.py: la pantalla y luego la instruccion del panel en `extra`.
+    extra = main_jarvis.texto_de_pantalla("Pantalla: /facturas/nueva", "erp") + "\n\n" + bloque
+    texto = cerebro.instrucciones(ED, extra)
+    assert texto.startswith("Eres ")
+    assert texto.index("Eres el Copiloto del Nebo ERP") < texto.index("AL GRANO")
+    assert texto.count("Eres el Copiloto del Nebo ERP") == 1
+    assert texto.rstrip().endswith("Pantalla: /facturas/nueva")
+    # La regla de agregar: el texto tal cual a manejar_erp, sin buscar en las fuentes de JH.
+    assert "No lo busques antes en las bases de JH" in texto
+    assert "no esta aqui" in texto and "Jarvis completo" not in texto
+    # Lo que sigue: identidad, confirmaciones, memoria y el catalogo del ERP.
+    for queda in ("Quien eres", "una sola confirmacion", "Memoria:", "consultar_erp (lo que no esta en la pantalla",
+                  "buscar_productos", "Soporte de Nebo", "Recordatorios:"):
+        assert queda in texto, queda
+    # Lo que sobra dentro del ERP.
+    for sobra in ("Tabla199", "CATALOGO DE POWER BI", "Accesos directos", "preparar_cotizacion` en ese mismo",
+                  "Enviar por WhatsApp", "Correo (el Gmail", "Calendario de", "Cuentas conectadas",
+                  "Otras fuentes de datos", "Lo de siempre (precios, stock"):
+        assert sobra not in texto, sobra
+
+
+def test_el_prompt_recortado_es_mucho_mas_corto(en_erp, todo_configurado, recortado):
+    extra = paneles_jh.instruccion("erp", ED.id)
+    dentro = len(cerebro.instrucciones(ED, extra))
+    paneles_jh.salir(ED.id)
+    fuera = len(cerebro.instrucciones(ED, extra))   # lo que mandaba antes: todo, con el ERP al final
+    print(f"\nprompt fuera del ERP (+ bloque ERP al final, como antes): {fuera}; dentro del ERP: {dentro}")
+    assert dentro < fuera / 2
+
+
+def test_la_pantalla_del_erp_no_pide_cifras_exactas():
+    erp_ = main_jarvis.texto_de_pantalla("Total 83,820", "erp")
+    assert "cifras exactas" not in erp_ and "no la describas" in erp_ and "Total 83,820" in erp_
+    assert "cifras exactas" in main_jarvis.texto_de_pantalla("Grafico", "presentacion")
+    assert main_jarvis.texto_de_pantalla("  ", "erp") == ""
+
+
+def test_quien_no_esta_en_la_lista_no_entra_en_modo_erp(en_erp, todo_configurado):
+    paneles_jh.activar(OTRO.id, "erp", "token-panel")
+    assert not erp.en_modo_pantalla(OTRO.id)
+    nombres = _nombres(OTRO)
+    assert "buscar_en_fuente" in nombres and not set(erp.HERRAMIENTAS) & nombres
+
+
+def test_por_defecto_el_jarvis_completo_con_el_erp_primero(en_erp, todo_configurado):
+    """Ed (#129): en el ERP es el Jarvis completo. Sin JARVIS_ERP_RECORTADO no se esconde nada, pero las
+    reglas del ERP van primero (no al final) y las fuentes y la mesa de cotizaciones avisan que lo de la
+    pantalla va por manejar_erp."""
+    assert DE_FUERA - {"consultar_panel"} <= _nombres() | {"consultar_panel"}
+    assert {"manejar_erp", "consultar_erp", "buscar_en_fuente", "preparar_cotizacion"} <= _nombres()
+    bloque = paneles_jh.instruccion("erp", ED.id)
+    extra = main_jarvis.texto_de_pantalla("Pantalla: /facturas/nueva", "erp") + "\n\n" + bloque
+    texto = cerebro.instrucciones(ED, extra)
+    assert texto.index("Jarvis completo") < texto.index("Eres el Copiloto del Nebo ERP") < texto.index("AL GRANO")
+    assert texto.count("Eres el Copiloto del Nebo ERP") == 1 and texto.count("Jarvis completo") == 1
+    assert texto.rstrip().endswith("Pantalla: /facturas/nueva")
+    assert "tambien\nvale aqui cuando la pidan" in texto
+    assert "las fuentes de JH NO son para agregar ni buscar lo de la pantalla" in texto
+    assert "Dentro del ERP esto es solo cuando piden la de Jarvis de siempre" in texto
+    for queda in ("Tabla199", "CATALOGO DE POWER BI", "Enviar por WhatsApp", "Correo (el Gmail", "Cuentas conectadas"):
+        assert queda in texto, queda
+    # Dentro del ERP el catalogo del ERP va con su encabezado propio, no el de «solo cuando hablen del ERP».
+    assert "consultar_erp (lo que no esta en la pantalla" in texto and "Lo de siempre (precios, stock" not in texto
+    # Fuera del ERP, nada de eso.
+    paneles_jh.salir(ED.id)
+    fuera = cerebro.instrucciones(ED)
+    assert "las fuentes de JH NO son" not in fuera and "Dentro del ERP esto es solo" not in fuera
+    assert "Lo de siempre (precios, stock" in fuera
