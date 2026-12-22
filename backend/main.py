@@ -29,6 +29,7 @@ load_dotenv(RAIZ / ".env", override=True)
 from . import (  # noqa: E402 - despues de load_dotenv a proposito
     asistente,
     erp,
+    cuadre_kpis,
     al_dia,
     claves_propias,
     avisos,
@@ -150,6 +151,8 @@ def al_arrancar():
     recordatorios.arrancar()
     # Los mensajes de WhatsApp que la persona pidio mandar mas tarde (mensajes_programados.py).
     mensajes_programados.arrancar()
+    # Una vez al dia: avisa a los suscritos si el Power BI de JH deja de cuadrar con KPIS (cuadre_kpis.py).
+    cuadre_kpis.arrancar()
     # Si este despliegue trae una version nueva de la app del reloj: avisar a quien tenga una vieja.
     reloj_version.avisar_a_todos_en_segundo_plano()
     # La app de Android: baja la version publicada en GitHub y avisa a quien tenga una vieja.

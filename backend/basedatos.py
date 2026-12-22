@@ -677,6 +677,28 @@ _ESQUEMA = """
     CREATE INDEX IF NOT EXISTS idx_mensajes_programados_estado ON mensajes_programados (estado, enviar);
     CREATE INDEX IF NOT EXISTS idx_mensajes_programados_usuario ON mensajes_programados (usuario_id, enviar);
 
+    -- Alerta diaria del cuadre Power BI contra KPIS (cuadre_kpis.py). Ajustes: una sola fila (id 1);
+    -- sin fila valen los de cuadre_kpis.DEFECTO. Corridas: una por dia de RD (resultado en JSON),
+    -- asi la vuelta del hilo no revisa dos veces el mismo dia.
+    CREATE TABLE IF NOT EXISTS cuadre_kpis_ajustes (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        activo INTEGER NOT NULL,
+        hora TEXT NOT NULL,
+        tolerancia REAL NOT NULL,
+        avisar_si_cuadra INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cuadre_kpis_suscritos (
+        usuario_id TEXT PRIMARY KEY,
+        creado TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cuadre_kpis_corridas (
+        dia TEXT PRIMARY KEY,
+        resultado TEXT NOT NULL,
+        creado TEXT NOT NULL
+    );
+
     -- Datos iniciales que ya se sembraron (ver _SIEMBRAS): cada uno una sola vez por base, asi lo
     -- que despues se edite o se borre en pantalla no vuelve en el proximo despliegue.
     CREATE TABLE IF NOT EXISTS siembras (
