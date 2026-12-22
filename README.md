@@ -764,6 +764,14 @@ en la auditoría del ERP). Si el ERP agrega una herramienta, Jarvis la ve sola.
   ERP de quien mira. En la voz, lo que pasó de verdad vuelve como respuesta de la herramienta y la
   pantalla entra con `contexto(texto, "pantalla")`, que reemplaza a la anterior. Contrato en el ERP:
   `docs/operacion/jarvis-en-pantalla.md`.
+- **La pantalla de los paneles de JH** (conversaciones, cotizaciones, cobranzas, marketing y
+  reactivación; desde 2026-12-22): el widget (`web/jarvis-widget.js`) lee la pantalla del DOM
+  (pestañas, botones, campos, filas numeradas de tablas y listas, ventana abierta, avisos) y la manda
+  como «pantalla»; Jarvis la maneja con `manejar_panel` (abrir, buscar, filtrar, abrir_fila, escribir,
+  pulsar). Los botones que mandan, borran o cambian algo (enviar, guardar, eliminar, llamar, bloquear,
+  apagar…) solo con `confirmar_en_panel`, y la página también los frena sin ese sí. No hace falta tocar
+  los paneles: el lector genérico entra cuando el panel no trae su propio `getPantalla`/`onAccion`
+  (KPIs y la presentación sí). Código en `backend/panel_pantalla.py`.
 - **Dentro o fuera del ERP:** se decide en cada pedido (`/api/chat`, `/api/voz/sdp`, `/api/herramienta`):
   si llega con `X-Jarvis-Panel: erp` está en el Copiloto del ERP (allí una cotización se hace en la
   pantalla del ERP); si llega sin panel (la app, el reloj), sale del ERP (`paneles_jh.salir`), no ve

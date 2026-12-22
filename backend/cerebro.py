@@ -30,6 +30,7 @@ from . import (
     herramientas,
     integraciones,
     memoria,
+    panel_pantalla,
     powerbi,
     whatsapp,
     zernio,
@@ -578,6 +579,9 @@ def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuari
     # El ERP solo para quien esta en la lista (erp.usuarios): a los demas ni se les ofrece.
     catalogo = [h for h in catalogo if h.get("name") not in erp.HERRAMIENTAS
                 or (usuario is not None and erp.puede_usar(usuario.id, h.get("name")))]
+    # La pantalla de los paneles de JH solo con uno abierto: en la app o el reloj no hay que manejar.
+    catalogo = [h for h in catalogo if h.get("name") not in panel_pantalla.HERRAMIENTAS
+                or (usuario is not None and panel_pantalla.puede_usar(usuario.id, h.get("name")))]
     if usuario is not None and erp.recortado() and erp.en_modo_pantalla(usuario.id):
         # Copiloto del ERP recortado (JARVIS_ERP_RECORTADO=1): lo del ERP y lo personal que sirve alli
         # (erp.EN_LA_PANTALLA). Ni las fuentes de JH para buscar productos, ni la mesa de cotizaciones, ni

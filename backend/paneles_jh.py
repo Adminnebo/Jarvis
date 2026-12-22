@@ -194,7 +194,13 @@ def _instruccion(panel: str, usuario_id: str = "") -> str:
             "las bases de datos con tus herramientas normales (consultar_datos, buscar_en_fuente, "
             "consultar_fuente). consultar_panel solo llega a este panel; no intentes llegar a otro panel. "
             "Si la consulta del panel devuelve una lista vacia o un error, dilo tal cual. Si tampoco esta en las "
-            "bases, dilo; no inventes datos." + _acciones(panel))
+            "bases, dilo; no inventes datos." + _acciones(panel) + _pantalla(panel))
+
+
+def _pantalla(panel: str) -> str:
+    from . import panel_pantalla
+
+    return panel_pantalla.instruccion(panel)
 
 
 def _consultas(panel: str) -> str:
