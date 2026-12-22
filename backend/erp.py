@@ -482,6 +482,12 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
 
 _COTIZACION_FUERA_COMPLETO = ("La cotizacion de Jarvis de siempre (preparar_cotizacion, emitir_cotizacion...) "
                               "tambien\nvale aqui cuando la pidan («la de Jarvis», «por fuera», «mandamela por WhatsApp»).")
+# Con varios parecidos y ninguno encaja: en el completo se busca en la base de JH (trae precios); en el recortado no esta.
+_SI_NO_ENCAJA_COMPLETO = ("Si ninguno de la lista encaja, si no dijo el producto entero o si pidio algo que la lista "
+                          "no dice («la mas barata»), buscalo con buscar_en_fuente (trae precios), elige y agrega por codigo.")
+_SI_NO_ENCAJA_RECORTADO = ("Si ninguno de la lista encaja, prueba agregar con otras palabras (la marca, la medida) "
+                           "o abre /productos y busca ahi.")
+
 _COTIZACION_FUERA_RECORTADO = ("La cotizacion de Jarvis de siempre (la mesa de JH) no esta aqui: si la\npiden "
                                "(«la de Jarvis», «por fuera», «mandamela por WhatsApp»), que la pidan a Jarvis desde la "
                                "app, el telefono o el reloj.")
@@ -516,7 +522,10 @@ ERP, en esta pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto 
 agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZACION_FUERA_COMPLETO}
 Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
 el ERP lo busca en su propio catalogo. No lo busques antes en las bases de JH (son otra base y cada busqueda
-tarda); solo si el ERP dice que no lo encontro o que hay varios, pregunta o busca.
+tarda). Si el ERP dice que hay varios («Hay N productos con ...: codigo descripcion; ...»), NO le preguntes a la
+persona: elige tu, como en la app, el que encaja con lo que pidio (marca, modelo, medida, color, talla; la voz
+cambia nombres: «Ferlam» es Fairland, «miguelex» es Miguelez) y vuelve a llamar agregar con SU CODIGO. {_SI_NO_ENCAJA_RECORTADO if recortado() else _SI_NO_ENCAJA_COMPLETO}
+Pregunta solo si de verdad quedan dos o mas igual de validos, y entonces di cuales en una frase corta.
 Lo que se vende por pie (cables, alambres) sin largo dicho: agregalo con cantidad 1, sin preguntar, y di "va
 con 1 pie; dime el largo y lo actualizo". Si luego dicen el largo o "actualizalo", usa cantidad {{linea, N}}.
 Reglas:

@@ -470,6 +470,8 @@ def test_recortado_sus_reglas_van_primero_y_sin_lo_de_fuera(en_erp, todo_configu
     assert texto.rstrip().endswith("Pantalla: /facturas/nueva")
     # La regla de agregar: el texto tal cual a manejar_erp, sin buscar en las fuentes de JH.
     assert "No lo busques antes en las bases de JH" in texto
+    # Con varios parecidos elige el, como en la app, y agrega por codigo; no le pasa la duda a la persona.
+    assert "NO le preguntes a la\npersona: elige tu" in texto and "vuelve a llamar agregar con SU CODIGO" in texto
     assert "no esta aqui" in texto and "Jarvis completo" not in texto
     # Lo que sigue: identidad, confirmaciones, memoria y el catalogo del ERP.
     for queda in ("Quien eres", "una sola confirmacion", "Memoria:", "consultar_erp (lo que no esta en la pantalla",
