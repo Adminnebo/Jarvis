@@ -355,7 +355,9 @@ def test_dentro_del_erp_la_cotizacion_es_en_el_erp_y_fuera_la_de_siempre(en_erp)
     assert "DENTRO del ERP" in dentro and "dicho sin mas, se hace EN EL\nERP" in dentro
     # Ed (2026-12-22): el Jarvis completo tambien dentro del ERP; nada prohibido.
     assert "Jarvis completo" in dentro and "No uses preparar_cotizacion" not in dentro
-    assert "No lo busques antes en las bases de JH" in dentro
+    # Ed (2026-12-22): por nombre busca en la base de JH como en la app (mismo catalogo) y agrega por codigo.
+    assert "buscalo con buscar_en_fuente como en la app" in dentro and "llama agregar con SU CODIGO" in dentro
+    assert "No lo busques antes en las bases de JH" not in dentro
     assert "AHORA NO estas dentro del Nebo ERP" not in cerebro.instrucciones(ED)
     assert "manejar_erp" in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
     # Le habla desde otro lado: deja de estar en el ERP, no ve manejar_erp y la cotizacion es la de siempre.
@@ -468,8 +470,9 @@ def test_recortado_sus_reglas_van_primero_y_sin_lo_de_fuera(en_erp, todo_configu
     assert texto.index("Eres el Copiloto del Nebo ERP") < texto.index("AL GRANO")
     assert texto.count("Eres el Copiloto del Nebo ERP") == 1
     assert texto.rstrip().endswith("Pantalla: /facturas/nueva")
-    # La regla de agregar: el texto tal cual a manejar_erp, sin buscar en las fuentes de JH.
-    assert "No lo busques antes en las bases de JH" in texto
+    # Recortado (sin buscar_en_fuente): el texto tal cual al ERP; con varios parecidos elige el y agrega por codigo.
+    assert "el ERP lo busca en su propio catalogo" in texto and "buscar_en_fuente" not in texto
+    assert "NO le preguntes a la persona: elige tu" in texto and "vuelve a llamar agregar con SU CODIGO" in texto
     assert "no esta aqui" in texto and "Jarvis completo" not in texto
     # Lo que sigue: identidad, confirmaciones, memoria y el catalogo del ERP.
     for queda in ("Quien eres", "una sola confirmacion", "Memoria:", "consultar_erp (lo que no esta en la pantalla",
