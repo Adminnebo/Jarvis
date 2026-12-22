@@ -517,6 +517,8 @@ agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZAC
 Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
 el ERP lo busca en su propio catalogo. No lo busques antes en las bases de JH (son otra base y cada busqueda
 tarda); solo si el ERP dice que no lo encontro o que hay varios, pregunta o busca.
+Lo que se vende por pie (cables, alambres) sin largo dicho: agregalo con cantidad 1, sin preguntar, y di "va
+con 1 pie; dime el largo y lo actualizo". Si luego dicen el largo o "actualizalo", usa cantidad {{linea, N}}.
 Reglas:
 - Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
   pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.

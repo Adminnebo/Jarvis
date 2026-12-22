@@ -501,7 +501,9 @@ def _cotizaciones_disponibles() -> bool:
     "Necesita el Codigo exacto de cada producto; si no lo tienes, buscalo "
     "antes con buscar_en_fuente.",
     disponible=_cotizaciones_disponibles,
-    productos='JSON con los productos y cantidades: [{"codigo": "9681", "cantidad": 100}]',
+    productos='JSON con los productos y cantidades: [{"codigo": "9681", "cantidad": 100}]. '
+              'Lo que se vende por pie (cables, alambres) sin largo dicho va con cantidad 1: '
+              'no preguntes el largo.',
     cliente="Nombre, RNC o codigo del cliente, tal como lo dijo el usuario",
     contado="'si' solo si el cliente no esta registrado y va de contado (precio P1)",
     ciudad="Opcional: ciudad del cliente, si la dijeron",

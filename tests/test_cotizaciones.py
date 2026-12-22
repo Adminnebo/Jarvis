@@ -148,6 +148,27 @@ def test_el_mismo_producto_dos_veces_es_una_linea(catalogo):
     assert len(lineas) == 1 and lineas[0]["cantidad"] == 75
 
 
+def test_lo_que_va_por_pie_sin_largo_sale_con_un_pie_y_lo_dice(catalogo):
+    texto = _preparar(cliente="6177", productos=json.dumps([{"codigo": "9681"}]))
+    lineas = cotizaciones.borrador_de("admin").lineas
+    assert lineas[0]["cantidad"] == 1
+    assert "Va con 1 pie" in texto and "KEYARD ALAMBRE THHN #12 ROJO" in texto
+    assert "actualizalo" in texto
+
+
+def test_actualizar_el_largo_rehace_el_borrador(catalogo):
+    _preparar(cliente="6177", productos=json.dumps([{"codigo": "9681", "cantidad": ""}]))
+    texto = _preparar(cliente="6177", productos=json.dumps([{"codigo": "9681", "cantidad": 50}]))
+    assert cotizaciones.borrador_de("admin").lineas[0]["cantidad"] == 50
+    assert "Va con 1 pie" not in texto
+
+
+def test_lo_que_no_va_por_pie_sin_cantidad_se_pregunta(catalogo):
+    texto = _preparar(cliente="6177", productos=json.dumps([{"codigo": "9681"}, {"codigo": "3790"}]))
+    assert "Falta la cantidad de: BREAKER 2P 40AMP" in texto
+    assert cotizaciones.borrador_de("admin") is None
+
+
 @pytest.mark.parametrize("argumentos, mensaje", [
     ({"cliente": ""}, "Falta el cliente"),
     ({"cliente": "Nadie Existe"}, "No encontre al cliente"),
