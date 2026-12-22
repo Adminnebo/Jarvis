@@ -65,3 +65,11 @@ def test_ordenes_mal_armadas(en_kpis):
 def test_los_argumentos_largos_se_recortan(en_kpis):
     orden = _manejar("filtrar", {"filtro": "vendedor", "valor": "x" * 500})[1][0]["orden"]
     assert len(orden["valor"]) == 120
+
+
+
+def test_tipos_nuevos_del_layout_de_power_bi(en_kpis):
+    for dicho, tipo in (("columnas al 100 %", "cien"), ("Mapa de árbol", "mapa"), ("medidor", "medidor"),
+                        ("columnas apiladas", "columnasapiladas"), ("combo", "combo"), ("dona", "circulo")):
+        assert _manejar("tipo_grafica", {"grafica": "x", "tipo": dicho})[1][0]["orden"]["tipo"] == tipo, dicho
+    assert "no existe" in _manejar("tipo_grafica", {"grafica": "x", "tipo": "radar"})[0]

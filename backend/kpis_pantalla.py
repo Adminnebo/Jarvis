@@ -22,7 +22,11 @@ ACCIONES = {
     "tema": ("tema",),
     "accesos": (),
 }
-TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea", "area", "avance", "anillos")
+TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea", "area", "avance", "anillos",
+         "columnasapiladas", "cien", "combo", "mapa", "medidor")
+# Como lo puede decir la persona -> el nombre del tipo.
+ALIAS_TIPOS = {"columnasal100": "cien", "al100": "cien", "100": "cien", "mapadearbol": "mapa", "treemap": "mapa",
+               "columnasylineas": "combo", "gauge": "medidor", "dona": "circulo", "anillo": "anillos"}
 TEMAS = ("claro", "oscuro")
 
 FUERA = ("Esto solo sirve con la pestana «KPIs» del portal de JH abierta. Fuera de ahi, para cifras de "
@@ -57,7 +61,8 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: str(argumentos[c]).strip()[:120] for c in ACCIONES[accion]}}
     if accion == "tipo_grafica":
-        orden["tipo"] = orden["tipo"].lower().replace("í", "i").replace("á", "a")
+        t = orden["tipo"].lower().replace("í", "i").replace("á", "a").replace(" ", "").replace("%", "")
+        orden["tipo"] = ALIAS_TIPOS.get(t, t)
         if orden["tipo"] not in TIPOS:
             return "Ese tipo no existe. Los que hay: " + ", ".join(TIPOS) + " (cada grafica tiene los suyos)."
     if accion == "tema" and orden["tema"].lower() not in TEMAS:
@@ -89,7 +94,8 @@ Manejas la pagina con `manejar_kpis`:
   "este ano": calcula las fechas tu).
 - quitar_filtros {}: vuelve a los filtros de siempre.
 - tipo_grafica {grafica, tipo}: grafica = su titulo (o parte) tal como sale en «Graficas»; tipo = uno de los que
-  esa grafica admite (barras, columnas, puntos, circulo, apiladas, tabla, linea, area, avance, anillos).
+  esa grafica admite (barras, columnas, puntos, circulo, apiladas, tabla, linea, area, avance, anillos,
+  columnasapiladas, cien = columnas al 100 %, combo = columnas y lineas, mapa = mapa de arbol, medidor).
   "todas" en grafica cambia todas las que admitan ese tipo.
 - tema {claro|oscuro}. accesos {}: abre la pantalla de Accesos (solo super admins).
 Reglas:
