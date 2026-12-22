@@ -241,3 +241,12 @@ def test_lo_que_no_es_del_panel_se_busca_en_las_bases():
         assert "buscar_en_fuente" in texto and "consultar_datos" in texto
         assert "no intentes llegar a otro panel" in texto
         assert "Si algo no esta en estas consultas, dilo" not in texto
+
+
+def test_en_cada_panel_es_el_jarvis_completo():
+    """Ed (2026-12-22): en los paneles es el Jarvis completo y ademas maneja el panel, sin limites."""
+    for panel in ("conversaciones", "cotizaciones", "cobranzas", "marketing", "reactivacion", "kpis"):
+        texto = paneles_jh.instruccion(panel, "u1")
+        assert texto.startswith(paneles_jh.JARVIS_COMPLETO)
+        assert "solo van si lo pide explicitamente" not in texto
+    assert not paneles_jh.instruccion("presentacion", "u1").startswith(paneles_jh.JARVIS_COMPLETO)

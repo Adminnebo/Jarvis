@@ -352,7 +352,10 @@ def test_la_instruccion_pide_hablar_corto(en_erp):
 
 def test_dentro_del_erp_la_cotizacion_es_en_el_erp_y_fuera_la_de_siempre(en_erp):
     dentro = paneles_jh.instruccion("erp", ED.id)
-    assert "DENTRO del ERP" in dentro and "No uses preparar_cotizacion" in dentro
+    assert "DENTRO del ERP" in dentro and "dicho sin mas, se hace EN EL\nERP" in dentro
+    # Ed (2026-12-22): el Jarvis completo tambien dentro del ERP; nada prohibido.
+    assert "Jarvis completo" in dentro and "No uses preparar_cotizacion" not in dentro
+    assert "No lo busques antes en las bases de JH" in dentro
     assert "AHORA NO estas dentro del Nebo ERP" not in cerebro.instrucciones(ED)
     assert "manejar_erp" in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
     # Le habla desde otro lado: deja de estar en el ERP, no ve manejar_erp y la cotizacion es la de siempre.

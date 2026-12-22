@@ -143,8 +143,30 @@ def _parametros(plantilla: str, permitidos: list[str]) -> list[str]:
     return [c for c in ("id", "numero", "codigo") if "{" + c + "}" in plantilla] + list(permitidos)
 
 
+# Ed (2026-12-22): en cada panel es el Jarvis completo y ademas maneja el panel donde esta, sin
+# limitarlo a ninguno de los dos. Va delante de la instruccion de cada panel (no en la presentacion,
+# que es un guion de un evento).
+JARVIS_COMPLETO = (
+    "Aqui eres el Jarvis completo, el mismo de la app: todo lo que haces alla (su WhatsApp y su correo, "
+    "calendario, tareas, Drive, contactos, cotizaciones, las bases de JH, Power BI, memoria, recordatorios, "
+    "tickets...) sigue disponible aqui, sin limites. Ademas estas sobre un panel y puedes verlo y manejarlo. "
+    "Lo que se refiere a lo que se ve va al panel; lo demas, con tus herramientas de siempre. Nunca digas que "
+    "algo no se puede «desde aqui» ni mandes a la persona a la app para hacerlo.\n\n")
+
+
 def instruccion(panel: str, usuario_id: str = "") -> str:
     """Lo que Jarvis tiene que saber estando dentro de un panel."""
+    if panel == "presentacion":
+        return _instruccion(panel, usuario_id)
+    if panel == "erp":
+        from . import erp
+
+        if not erp.en_la_lista(usuario_id):   # sin acceso al ERP: el Jarvis completo, sin el panel
+            return JARVIS_COMPLETO.split(" Ademas estas sobre")[0] + "\n\n" + _instruccion(panel, usuario_id)
+    return JARVIS_COMPLETO + _instruccion(panel, usuario_id)
+
+
+def _instruccion(panel: str, usuario_id: str = "") -> str:
     if panel == "erp":
         from . import erp   # importa herramientas: aqui adentro para no hacer un ciclo
 
@@ -159,10 +181,10 @@ def instruccion(panel: str, usuario_id: str = "") -> str:
         return presentacion.instruccion(usuario_id) + "\n\n" + _consultas(panel)
     p = PANELES[panel]
     return (f"Estas dentro del panel {p['nombre']} de JH. Aqui 'chats', 'conversaciones', 'clientes', "
-            "'cotizaciones', 'cobros' y parecidos son LOS DE ESTE PANEL: para cualquier pregunta sobre ellos "
-            "llama SIEMPRE primero a consultar_panel, antes de responder. No uses buscar_chats, leer_chat, "
-            "buscar_correos ni otras herramientas personales para esto: esas son el WhatsApp y el correo propios "
-            "de la persona y solo van si lo pide explicitamente ('mi WhatsApp', 'mi correo'). "
+            "'cotizaciones', 'cobros' y parecidos, dichos sin mas, son LOS DE ESTE PANEL: para esas preguntas "
+            "llama primero a consultar_panel. Su WhatsApp y su correo propios (buscar_chats, leer_chat, "
+            "buscar_correos...) tambien los usas aqui cuando el pedido va por ahi ('mi WhatsApp', 'mandale un "
+            "correo a...', 'que me escribio Lucas'). "
             + _consultas(panel)
             + "\nAntes de llamar, mira si lo que preguntan puede salir de estas consultas. Si por logica no esta "
             "en este panel (por ejemplo productos, precios, costos, inventario, compras o ventas de JH, cuando "
