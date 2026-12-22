@@ -482,11 +482,22 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
 
 _COTIZACION_FUERA_COMPLETO = ("La cotizacion de Jarvis de siempre (preparar_cotizacion, emitir_cotizacion...) "
                               "tambien\nvale aqui cuando la pidan («la de Jarvis», «por fuera», «mandamela por WhatsApp»).")
-# Con varios parecidos y ninguno encaja: en el completo se busca en la base de JH (trae precios); en el recortado no esta.
-_SI_NO_ENCAJA_COMPLETO = ("Si ninguno de la lista encaja, si no dijo el producto entero o si pidio algo que la lista "
-                          "no dice («la mas barata»), buscalo con buscar_en_fuente (trae precios), elige y agrega por codigo.")
-_SI_NO_ENCAJA_RECORTADO = ("Si ninguno de la lista encaja, prueba agregar con otras palabras (la marca, la medida) "
-                           "o abre /productos y busca ahi.")
+# Como agregar un producto a la venta abierta. El catalogo del ERP de JH es el mismo de la base de JH (mismos
+# codigos, cargado el 2026-12-04): en el completo Jarvis busca como en la app y agrega por codigo; en el recortado
+# no tiene buscar_en_fuente y se lo pasa al ERP.
+_AGREGAR_COMPLETO = """Para agregar productos: si te dan el codigo, agregar con ese codigo de una. Si lo dicen por nombre,
+buscalo con buscar_en_fuente como en la app (es el mismo catalogo de JH, con los mismos codigos), elige tu el que
+encaja (marca, modelo, medida, color, talla; «la mas barata» por el precio; la voz cambia nombres: «Ferlam» es
+Fairland, «miguelex» es Miguelez) y llama agregar con SU CODIGO. Varios productos: una sola busqueda por producto
+y agregalos seguidos. Si el ERP dice que no encontro ese codigo, es que aun no esta en el ERP: prueba una vez
+agregar por el nombre y, si tampoco, dilo en una frase. Pregunta solo si de verdad quedan dos o mas igual de
+validos, y entonces di cuales en una frase corta."""
+_AGREGAR_RECORTADO = """Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
+el ERP lo busca en su propio catalogo. Si el ERP dice que hay varios («Hay N productos con ...: codigo descripcion;
+...»), NO le preguntes a la persona: elige tu el que encaja con lo que pidio (marca, modelo, medida, color, talla;
+la voz cambia nombres: «Ferlam» es Fairland, «miguelex» es Miguelez) y vuelve a llamar agregar con SU CODIGO. Si
+ninguno encaja, prueba agregar con otras palabras (la marca, la medida) o abre /productos y busca ahi. Pregunta
+solo si de verdad quedan dos o mas igual de validos, y entonces di cuales en una frase corta."""
 
 _COTIZACION_FUERA_RECORTADO = ("La cotizacion de Jarvis de siempre (la mesa de JH) no esta aqui: si la\npiden "
                                "(«la de Jarvis», «por fuera», «mandamela por WhatsApp»), que la pidan a Jarvis desde la "
@@ -520,12 +531,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 Estas DENTRO del ERP. Aqui «hazme una cotizacion» (o una factura, una venta), dicho sin mas, se hace EN EL
 ERP, en esta pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto de venta), poner_cliente y
 agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZACION_FUERA_COMPLETO}
-Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
-el ERP lo busca en su propio catalogo. No lo busques antes en las bases de JH (son otra base y cada busqueda
-tarda). Si el ERP dice que hay varios («Hay N productos con ...: codigo descripcion; ...»), NO le preguntes a la
-persona: elige tu, como en la app, el que encaja con lo que pidio (marca, modelo, medida, color, talla; la voz
-cambia nombres: «Ferlam» es Fairland, «miguelex» es Miguelez) y vuelve a llamar agregar con SU CODIGO. {_SI_NO_ENCAJA_RECORTADO if recortado() else _SI_NO_ENCAJA_COMPLETO}
-Pregunta solo si de verdad quedan dos o mas igual de validos, y entonces di cuales en una frase corta.
+{_AGREGAR_RECORTADO if recortado() else _AGREGAR_COMPLETO}
 Lo que se vende por pie (cables, alambres) sin largo dicho: agregalo con cantidad 1, sin preguntar, y di "va
 con 1 pie; dime el largo y lo actualizo". Si luego dicen el largo o "actualizalo", usa cantidad {{linea, N}}.
 Reglas:
