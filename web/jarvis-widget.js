@@ -496,14 +496,27 @@
     return "Ultima orden: " + ultimaOrden + "\n\nPantalla nueva:\n" + leerPantalla();
   }
 
-  // Las ordenes de Jarvis para la pagina (mover la presentacion). Los archivos no se
-  // muestran aqui: el widget nunca los pinto.
+  // La ficha tecnica, la foto o la cotizacion que Jarvis manda al chat: el widget no pinta archivos, pero con el
+  // ERP en pantalla se los pasa a el, que los abre en grande encima (accion ver_archivos). null = no hay que pasar nada.
+  var CLASE_ARCHIVO = { ficha: ["pdf", "Ficha técnica · "], cotizacion: ["pdf", ""], imagen: ["imagen", ""] };
+  function archivosParaElErp(lista) {
+    if (opciones.panel !== "erp") return null;
+    var archivos = (lista || []).filter(function (a) { return a && CLASE_ARCHIVO[a.tipo] && a.url; }).map(function (a) {
+      var c = CLASE_ARCHIVO[a.tipo];
+      return { clase: c[0], url: a.url, titulo: c[1] + (a.titulo || a.codigo || a.numero || "") };
+    });
+    return archivos.length ? { tipo: "pantalla", orden: { accion: "ver_archivos", archivos: archivos } } : null;
+  }
+
+  // Las ordenes de Jarvis para la pagina (mover la presentacion, manejar el ERP o los KPIs).
   // Devuelve una promesa que se cumple cuando la pagina termino (p. ej. cambio un supuesto y recalculo):
   // entonces, en la voz, Jarvis recibe lo que se ve ahora antes de contestar.
   // Con la pantalla generica (paneles de JH) devuelve lo que paso de verdad con la pantalla nueva: en
   // la voz, voz.js lo manda al modelo como respuesta de la herramienta.
   function manejarAdjuntos(lista) {
     var pendientes = [];
+    var archivos = archivosParaElErp(lista);
+    if (archivos) lista = (lista || []).concat(archivos);
     (lista || []).forEach(function (a) {
       // "presentacion": mover la presentacion. "pantalla": manejar la pagina (KPIs o un panel de JH).
       if (a && (a.tipo === "presentacion" || a.tipo === "pantalla") && opciones.onAccion) {
