@@ -515,24 +515,68 @@
   // la voz, voz.js lo manda al modelo como respuesta de la herramienta.
   function manejarAdjuntos(lista) {
     var pendientes = [];
-    var archivos = archivosParaElErp(lista);
+    var archivos = archivosParaElErp(lista), ido = "";
     if (archivos) lista = (lista || []).concat(archivos);
     (lista || []).forEach(function (a) {
       // "presentacion": mover la presentacion. "pantalla": manejar la pagina (KPIs o un panel de JH).
       if (a && (a.tipo === "presentacion" || a.tipo === "pantalla") && opciones.onAccion) {
         try { pendientes.push(Promise.resolve(opciones.onAccion(a))); } catch (e) { console.error("[jarvis] onAccion", e); }
       }
+      // Ir a otra ventana del panel: lo hace el widget, igual en todas. Lo que paso va al modelo.
+      if (a && a.tipo === "ventana") ido = irAVentana(a.destino);
     });
     var cambia = (lista || []).some(function (a) {
       return a && ((a.tipo === "presentacion" && a.accion === "ajustar") || a.tipo === "pantalla");
     });
     return Promise.all(pendientes.map(function (p) { return p.catch(function () {}); }))
       .then(function (hechos) {
+        if (ido) return ido;
         if (cambia) enviarPantalla(true);
         if (!opciones.pantallaGenerica) return undefined;
         var textos = hechos.filter(function (h) { return typeof h === "string" && h; });
         return textos.length ? textos.join("\n\n") : undefined;
       });
+  }
+
+  // Las ventanas del panel, por los enlaces que ya trae la pagina (barra, menu o «Ir a», aunque la lista este cerrada):
+  // asi solo se va a donde esta cuenta puede entrar. Un enlace con `hidden` es de otra clase de cuenta.
+  function irAVentana(destino) {
+    var b = norm(destino).replace(/^(el|la|los|las|a|al) /, ""), inicio = /ecosistema|inicio|home/.test(b);
+    var todas = [], vistas = {};
+    document.querySelectorAll("a[href]").forEach(function (a) {
+      var u;
+      try { u = new URL(a.href, location.href); } catch (e) { return; }
+      if (a.hidden || u.origin !== location.origin || !/^https?:$/.test(u.protocol)) return;
+      // Las ventanas son secciones enteras («/kpis/»), no los enlaces de adentro (un producto, un archivo).
+      if (!/^\/([\w-]+\/)?$/.test(u.pathname)) return;
+      var t = norm(a.textContent.replace(/[^\w\sáéíóúñü.-]/gi, " ") + " " + (a.title || a.getAttribute("aria-label") || "")).replace(/\s+/g, " ").trim();
+      if (!t || vistas[u.href]) return;
+      vistas[u.href] = 1;
+      todas.push({ t: t, url: u.href, nombre: corto(a.textContent, 40) || a.title });
+    });
+    var r = inicio ? todas.filter(function (v) { return /vista=ecosistema/.test(v.url); })[0]
+      : todas.filter(function (v) { return v.t === b; })[0] || todas.filter(function (v) { return v.t.indexOf(b) >= 0; })[0];
+    var url = r && r.url;
+    // La web de una empresa vive en el mismo sitio que el ERP: su inicio es el del ERP.
+    if (!url && inicio && /^\/sitio\//.test(location.pathname)) {
+      url = location.origin + "/?vista=ecosistema";
+      // Dentro del marco del portal, el ERP se abre en el portal.
+      try { if (window.top !== window && document.referrer) { var p = new URL(document.referrer).origin; if (p !== location.origin) url = p + "/erp/?vista=ecosistema"; } } catch (e) { /* sin origen: el ERP suelto */ }
+    }
+    if (!url) {
+      return inicio ? "Esta cuenta no tiene el Ecosistema en esta pagina."
+        : "No hay una ventana «" + destino + "» desde aqui." + (todas.length ? " Hay: " + todas.map(function (v) { return v.nombre; }).join(", ") + "." : "") + " Desde el Ecosistema se llega a todas.";
+    }
+    setTimeout(function () {
+      var a = document.createElement("a");
+      a.href = url;
+      if (window.top !== window) a.target = "_top";
+      a.hidden = true;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }, 400);
+    return "Abriendo la otra ventana. La voz sigue sola alla: no digas nada mas.";
   }
 
   // El guion entero (no cabe en el contexto): se manda antes de cada pregunta y de
@@ -1001,9 +1045,36 @@
     });
   }
 
+  // Si Jarvis se esta reiniciando justo cuando abre la pagina, se vuelve a intentar: antes el orbe no salia hasta recargar.
+  var ESPERAS = [2, 3, 5, 5, 10, 10, 20, 30, 60, 60, 120, 120];
+  async function estadoDeJarvis() {
+    for (var i = 0; ; i++) {
+      var r = null;
+      try { r = await fetch(BASE + "/api/estado", { credentials: "omit", headers: cabeceras() }); } catch (e) { /* sin red o reiniciandose */ }
+      if ((r && r.status < 500) || i >= ESPERAS.length) return r;
+      await new Promise(function (f) { setTimeout(f, ESPERAS[i] * 1000); });
+    }
+  }
+
+  // Venia hablando en la otra ventana del panel y paso a esta: la voz sigue sola (voz.js la dejo apuntada).
+  async function retomarVoz() {
+    if (!encenderVivo || vivo || opciones.getGuion) return;   // la presentacion enciende la suya
+    try {
+      var como = (performance.getEntriesByType("navigation")[0] || {}).type;
+      if (como === "reload" || document.visibilityState !== "visible" || !mismaCasa(document.referrer)) return;
+      var r = await fetch(BASE + "/api/voz/sigue", { method: "POST", credentials: "omit",
+        headers: cabeceras({ "Content-Type": "application/json", "X-Jarvis-Panel": opciones.panel }), body: '{"tomar":true}' });
+      if (r.ok && (await r.json()).sigue && !vivo) await encenderVivo();
+    } catch (e) { /* sin retomar: queda el boton de siempre */ }
+  }
+  function mismaCasa(url) {
+    try { return new URL(url).hostname.split(".").slice(-2).join(".") === location.hostname.split(".").slice(-2).join("."); } catch (e) { return false; }
+  }
+
   async function arrancar() {
     try {
-      var r = await fetch(BASE + "/api/estado", { credentials: "omit", headers: cabeceras() });
+      var r = await estadoDeJarvis();
+      if (!r) return;
       if (r.status === 403) {
         var motivo = await r.json().catch(function () { return {}; });
         if (motivo.codigo === "falta_clave_jarvis" || motivo.codigo === "debe_cambiar_clave") {
@@ -1017,7 +1088,7 @@
       var estado = await r.json();
       nombre = estado.nombre || "Jarvis";
     } catch (e) { return; }
-    var listo = function () { montar(); window.dispatchEvent(new CustomEvent("jarvis:listo")); };
+    var listo = function () { montar(); window.dispatchEvent(new CustomEvent("jarvis:listo")); retomarVoz(); };
     if (document.body) listo(); else document.addEventListener("DOMContentLoaded", listo);
   }
 

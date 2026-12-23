@@ -160,6 +160,14 @@ function esperarCandidatos(conexion, tope = 3000, margen = 150) {
    JH): `base` es el origen de Jarvis, `cabeceras()` las que van en cada llamada
    (el token del panel) y `consulta` lo que se agrega al negociar (panel y contexto).
    Sin opciones todo va como siempre: rutas relativas y la cookie. */
+/* «Apágate», «Jarvis, apaga la voz por favor»: la frase entera, no «apaga el bot» ni «¿se apaga solo?». El modelo tambien
+   tiene su herramienta (apagar_voz) para otras maneras de decirlo; esto es para que nunca dependa de el. */
+export function pideApagarse(texto) {
+  const t = String(texto || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+  return /^(ok |okay |bueno |listo |gracias |eso es todo |ya |oye |jarvis |por favor )*(puedes )?(apagate|apagarte|desconectate|apaga (la|tu) voz( en vivo)?|apaga (el|tu) microfono)( ya| ahora| por favor| gracias| jarvis)*$/.test(t);
+}
+
 export function crearSesionDeVoz(eventos, opciones = {}) {
   const base = opciones.base || "";
   function api(ruta, init = {}) {
@@ -246,6 +254,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   let respuestaPendiente = false;
 
   function pedirRespuesta() {
+    if (apagando) return;
     respuestaPendiente = true;
     intentarResponder();
   }
@@ -315,6 +324,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     canal.addEventListener("message", (mensaje) => manejar(JSON.parse(mensaje.data)));
     canal.addEventListener("open", () => {
       paso("canal abierto");
+      vigilarSalida(true);
       avisar("onEstado", "listo", "Te escucho");
     });
 
@@ -348,7 +358,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
     // El intercambio va por nuestro servidor: llamar a api.openai.com desde
     // aqui lo bloquea CORS salvo en localhost, y ademas expondria la clave.
-    const sdp = await api("/api/voz/sdp" + (opciones.consulta ? "?" + new URLSearchParams(opciones.consulta()) : ""), {
+    const sdp = await api("/api/voz/sdp" + (opciones.consulta ? "?" + new URLSearchParams({ ...opciones.consulta(), apagar: 1 }) : "?apagar=1"), {
       method: "POST",
       body: conexion.localDescription.sdp,
       headers: { "Content-Type": "application/sdp" },
@@ -392,6 +402,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         // La transcripcion se cobra aparte, por duracion, y su uso solo llega
         // aqui. El modelo lo pone el servidor, que es quien lo eligio.
         anotarConsumo(evento.usage, "transcripcion");
+        if (pideApagarse(evento.transcript)) apagar(true);
         break;
 
       // --- Lo que responde Jarvis ---
@@ -510,7 +521,61 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     });
   }
 
+  /* «Apágate»: se deja de escuchar ya y se cierra cuando la respuesta en curso termina, porque su consumo solo llega con
+     ese final. `cortar` es que lo pidio con sus palabras: lo que Jarvis fuera a contestar sobra. */
+  let apagando = false;
+  async function apagar(cortar) {
+    if (apagando || cerrada) return;
+    apagando = true;
+    paso("se apaga a pedido");
+    silenciar(true);
+    const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+    const tope = performance.now() + 2000;
+    if (cortar) {
+      // La respuesta a «apágate» puede arrancar un momento despues que su transcripcion.
+      for (let k = 0; k < 6 && !respuestaActiva && !cerrada; k++) await esperar(50);
+      callar();
+    }
+    while (respuestaActiva && !cerrada && performance.now() < tope) await esperar(50);
+    if (!cortar && sonando) await hastaQueCalle(6000);
+    if (!cerrada) cerrar();
+  }
+
+  /* Al pasar a otra ventana del panel el navegador recarga y la voz se corta: se deja apuntado para que la ventana nueva la
+     retome sola. Solo si se va por un enlace o porque la pagina la lleva (no al cerrar la pestaña ni al recargar). */
+  let yendose = 0;
+  function dejarVoz() {
+    if (cerrada || apagando) return;
+    api("/api/voz/sigue", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+  }
+  // Se avisa apenas empieza a irse: al salir (pagehide) ya no da tiempo al permiso de CORS y el aviso se perdia. Si al salir
+  // ese permiso ya esta, se repite para que cuente desde ahi.
+  function irse() {
+    if (Date.now() - yendose < 1000) return;
+    yendose = Date.now();
+    dejarVoz();
+  }
+  function alTocarEnlace(e) {
+    const a = !e.defaultPrevented && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.composedPath?.().find((n) => n?.tagName === "A" && n.href);
+    if (!a || !/^https?:/.test(a.href) || (a.target && !/^_(self|top|parent)$/.test(a.target)) || a.hasAttribute("download")) return;
+    if (a.href.split("#")[0] !== location.href.split("#")[0]) irse();
+  }
+  function alNavegar(e) {
+    if (e.navigationType !== "reload" && !e.destination?.sameDocument && e.downloadRequest == null) irse();
+  }
+  function alSalir() {
+    if (yendose && Date.now() - yendose < 15000) dejarVoz();
+  }
+  function vigilarSalida(si) {
+    if (!base || typeof window === "undefined") return;   // la app de Jarvis no cambia de ventana
+    const f = si ? "addEventListener" : "removeEventListener";
+    window[f]("click", alTocarEnlace);
+    window[f]("pagehide", alSalir, true);
+    window.navigation?.[f]?.("navigate", alNavegar);
+  }
+
   async function resolverFuncion(item) {
+    if (item.name === "apagar_voz") return apagar(false);
     avisar("onHerramienta", item.name);
     herramientasEnCurso++;
     const inicio = performance.now();
@@ -652,6 +717,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
   function cerrar() {
     cerrada = true;
+    vigilarSalida(false);
     anotarSesion();
     paso("sesion cerrada");
     clearInterval(relojTraza);
