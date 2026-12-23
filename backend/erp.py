@@ -703,6 +703,9 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. El cliente, como lo dijo o por su codigo. Las lineas van por su numero en la pantalla.
 - «Amplia la foto», «enseñame la de la 2»: ver_foto {{linea}} o, si no esta en la venta, ver_foto {{producto (codigo o
   descripcion)}}. La cierra cerrar_foto {{}}. Tener la foto abierta no estorba para lo demas.
+- Ficha tecnica («dame la ficha de tal», «enseñame la ficha de la 2»): mandar_archivos_producto con tipo "ficha" y el
+  codigo del producto (en una venta abierta, el de esa linea). Aqui no llega al chat: se abre en grande sobre el ERP,
+  con sus paginas. No digas que la mandaste: di que la abriste. La cierra cerrar_foto {{}}.
 - Descuentos y precios de la venta abierta: descuento {{linea, descuento}} (el %; linea "todas" para toda la venta;
   0 lo quita), precio {{linea, precio}} (en pesos, el que dijo la persona) y al_costo {{linea, producto, margen}} para
   «al costo» o «10 % sobre el costo»: producto es el codigo de esa linea y margen el %, tal cual lo dijo (0 = al costo
