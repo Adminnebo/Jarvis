@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 
 import httpx
@@ -380,7 +381,9 @@ def confirmar(usuario: str) -> str:
         if not en_la_pantalla(usuario):
             return "Ya no estas en la pestana ERP del portal: abrela y lo preparo otra vez."
         return _orden({"accion": "pulsar", "boton": p.argumentos["boton"]},
-                      f"Listo, pulse «{p.argumentos['boton']}» en el ERP. Mira la pantalla para ver como quedo.")
+                      f"Pulsado «{p.argumentos['boton']}» en el ERP, pero AUN no se sabe si quedo: mira la pantalla "
+                      "nueva. Solo di que quedo si se ve hecho (el documento emitido, con su numero). Si hay un aviso, "
+                      "falta un pago o no hay comprobantes, NO quedo: dilo y di que falta.")
     try:
         d = _llamar(p.accion, p.argumentos) or {}
     except ErrorErp as error:
@@ -528,6 +531,42 @@ def _elegir_por_codigo(producto: str) -> str:
               "solo si quedan dos igual de validos: di en que se diferencian, en una frase.")
 
 
+def _junto(texto) -> str:
+    """Un nombre sin acentos, espacios ni signos: «AB CC Group» y «ABCC group» quedan iguales."""
+    t = unicodedata.normalize("NFD", str(texto or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]", "", t)
+
+
+def _cliente_del_erp(texto: str) -> tuple[str, str]:
+    """(lo que se le manda al ERP, "") o ("", los candidatos para que elija Jarvis).
+
+    El ERP solo pone el cliente si el nombre es exacto o hay un unico resultado; si no, pregunta cual aunque el
+    primero sea el que es (2026-12-23). Aqui se busca antes y se le manda el codigo."""
+    buscado = _junto(texto)
+    if not buscado or not re.search(r"[a-z]", buscado):
+        return texto, ""                      # RNC, codigo o telefono: el ERP lo resuelve
+    try:
+        r = _llamar("buscar_clientes", {"consulta": str(texto).strip()[:100]})
+    except ErrorErp:
+        return texto, ""
+    lista = r if isinstance(r, list) else next((v for v in (r or {}).values() if isinstance(v, list)), [])
+    lista = [c for c in lista if isinstance(c, dict) and c.get("codigo") and c.get("nombre")]
+    exactos = [c for c in lista if _junto(c["nombre"]) == buscado]
+    # «ABCC Asesores» esta entero, y solo, en uno de los nombres. Con pocas letras no basta.
+    dentro = [c for c in lista if len(buscado) >= 6 and buscado in _junto(c["nombre"])]
+    for grupo in (exactos, dentro if not exactos else []):
+        if len(grupo) == 1:
+            return str(grupo[0]["codigo"]), ""
+    if not lista:
+        return texto, ""
+    return "", ("AUN NO se puso el cliente. En el ERP, los que mejor encajan (primero el mas parecido):\n"
+                + "\n".join(f"- {c['codigo']}: {c['nombre']}" for c in lista[:8])
+                + "\nSi uno encaja claramente con lo que dijo (la voz cambia letras y junta siglas: «ABC Asesores» es "
+                  "«AB CC ASESORES GROUP»), llama YA a poner_cliente con su codigo, sin preguntar, y luego di su nombre. "
+                  "Si dos o mas encajan igual, o ninguno, pregunta en una frase nombrando solo esos; si contesta «ese» "
+                  "o «el primero», es el que acabas de nombrar: no vuelvas a pedir el nombre ni el RNC.")
+
+
 def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if not en_la_lista(usuario):
         return SIN_ACCESO
@@ -550,6 +589,10 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
     if accion == "abrir" and not str(orden["ruta"]).startswith("/"):
         return "La ruta va dentro del ERP y empieza con «/» (ej. /facturas)."
+    if accion == "poner_cliente" and permitido(usuario):
+        orden["texto"], candidatos = _cliente_del_erp(orden["texto"])
+        if candidatos:
+            return candidatos
     if accion == "agregar":
         codigo = _codigo_de_producto(orden["producto"])
         if codigo:
@@ -603,11 +646,16 @@ o cifras si no te lo piden. Antes de cada orden no digas nada ("la abro", "voy a
 despues, solo el resultado en pocas palabras ("Abierta: COT-3636, contado, 83,820 pesos.") y sin ofrecer el
 siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`:
 - abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
-  (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; para un documento
+  (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; del menu tambien
+  / (Inicio), /demostracion (Construccion), /seguimiento, /comprobantes-electronicos, /autorizaciones, /mensajes,
+  /caja/turnos (Cierres), /caja/depositos, /compras/ordenes, /compras/recepciones, /compras/facturas, /suplidores,
+  /inventario/reorden, /inventario/conteos, /inventario/valor, /pagos (Por pagar), /bancos, /reportes/dgii,
+  /reportes/itbis, /contabilidad, /configuracion/empresa, /configuracion/ncf, /configuracion/usuarios. Si piden
+  una por su nombre («entra a Seguimiento»), abrela: no digas que no hay boton. Para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
 - En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad}},
-  cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. Las lineas van por su numero en la pantalla.
+  cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. El cliente, como lo dijo o por su codigo. Las lineas van por su numero en la pantalla.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
 - Facturar un documento: «facturar» solo abre el panel de cobro (contado o credito, forma de pago), asi que
@@ -616,6 +664,8 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   pregunta.
 - En /ventas/<id> la venta es solo para leer: para cambiarla, pulsa «editar» primero.
 - «Avisos» en la pantalla son los errores a la vista (ej. si guardar fallo): leelos antes de decir que quedo.
+  Una factura quedo emitida SOLO si la pantalla la muestra emitida, con su numero. Si sigue el panel de cobro o hay
+  un aviso (falta el pago, no quedan comprobantes B01), NO se emitio: dilo asi, nunca «quedo emitida».
 Estas DENTRO del ERP. Aqui «hazme una cotizacion» (o una factura, una venta), dicho sin mas, se hace EN EL
 ERP, en esta pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto de venta), poner_cliente y
 agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZACION_FUERA_COMPLETO}
