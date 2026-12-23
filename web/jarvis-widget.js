@@ -569,7 +569,8 @@
       return inicio ? "Esta cuenta no tiene el Ecosistema en esta pagina."
         : "No hay una ventana «" + destino + "» desde aqui." + (todas.length ? " Hay: " + todas.map(function (v) { return v.nombre; }).join(", ") + "." : "");
     }
-    setTimeout(function () {
+    // En voz, primero termina de decirlo: si no, la pagina cambia y lo corta a media frase.
+    (vivo && vivo.alCallar ? vivo.alCallar() : dormir(400)).then(function () {
       var a = document.createElement("a");
       a.href = url;
       if (window.top !== window) a.target = "_top";
@@ -577,8 +578,8 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-    }, 400);
-    return "Abriendo la otra ventana. La voz sigue sola alla: no digas nada mas.";
+    });
+    return "Se abre apenas termines de hablar. Si no lo dijiste ya, di solo «Vamos a " + destino + "» y nada mas: lo que falte se hace alla.";
   }
 
   // El guion entero (no cabe en el contexto): se manda antes de cada pregunta y de

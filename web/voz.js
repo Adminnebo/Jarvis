@@ -252,6 +252,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   let respuestaActiva = false;
   let herramientasEnCurso = 0;
   let respuestaPendiente = false;
+  let respuestaPedida = 0;       // entre pedirla y que OpenAI diga que empezo hay un hueco: no es silencio
 
   function pedirRespuesta() {
     if (apagando) return;
@@ -263,6 +264,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     if (!respuestaPendiente || respuestaActiva || herramientasEnCurso > 0) return;
     respuestaPendiente = false;
     paso("pide respuesta");
+    respuestaPedida = performance.now();
     enviar({ type: "response.create" });
   }
 
@@ -438,6 +440,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
       case "response.created":
         respuestaActiva = true;
+        respuestaPedida = 0;
         break;
 
       case "response.output_item.done":
@@ -459,6 +462,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         // Un error deja la respuesta cerrada; si no lo reflejamos, el resto
         // de la sesion se queda esperando a una respuesta que ya no existe.
         respuestaActiva = false;
+        respuestaPedida = 0;
         avisar("onError", evento.error?.message || "Error en la sesion de voz.");
         intentarResponder();
         break;
@@ -522,6 +526,19 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       esperas.add(espera);
       reloj = setTimeout(espera.hecho, sonando ? tope : 600);
     });
+  }
+
+  /* Antes de irse a otra ventana: que diga entera su frase («Vamos a KPIs»). La respuesta puede no haber empezado todavia,
+     por eso se pide medio segundo seguido sin nada. Con tope: si algo se enreda, se va igual. */
+  async function alCallar(tope = 9000) {
+    const hasta = performance.now() + tope;
+    for (let desde = 0; !cerrada && performance.now() < hasta;) {
+      const pedida = respuestaPedida && performance.now() - respuestaPedida < 3000;
+      if (ocupada() || pedida) desde = 0;
+      else if (!desde) desde = performance.now();
+      else if (performance.now() - desde >= 500) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   }
 
   /* «Apágate»: se deja de escuchar ya y se cierra cuando la respuesta en curso termina, porque su consumo solo llega con
@@ -746,5 +763,5 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     avisar("onCierre");
   }
 
-  return { conectar, cerrar, escribir, contexto, silenciar, callar, ocupada, adjuntarImagen, espacioParaImagen };
+  return { conectar, cerrar, escribir, contexto, silenciar, callar, alCallar, ocupada, adjuntarImagen, espacioParaImagen };
 }

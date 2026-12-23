@@ -84,8 +84,8 @@ def ir(usuario_id: str, destino: str, luego: str = ""):
     if not puede_usar(usuario_id):
         return "Aqui no hay ventanas que cambiar."
     poner_rumbo(usuario_id, destino, luego, (paneles_jh.activo(usuario_id) or {}).get("panel", ""))
-    return ConAdjuntos(f"Abriendo «{destino}». La voz sigue sola en esa ventana"
-                       + (", y alla haces lo que falta." if _corto(luego, 1) else "."),
+    return ConAdjuntos(f"Abriendo «{destino}». Di solo «Vamos a {destino}» y nada mas: la voz sigue sola en esa ventana, y "
+                       "lo que falte se hace alla.",
                        [{"tipo": "ventana", "destino": destino}])
 
 
@@ -102,6 +102,8 @@ def dejar_voz(usuario_id: str, de: str = "", turnos: list[dict] | None = None) -
     for turno in turnos:
         if turno not in antes.get("turnos", []):
             continuidad.anotar_turno(usuario_id, turno["quien"], turno["texto"], "ventana")
+    if time.time() - _rumbo.get(usuario_id, {}).get("cuando", 0) < VIDA:
+        _rumbo[usuario_id]["cuando"] = time.time()     # se espero a que terminara de hablar: cuenta desde que se va
     _siguen[usuario_id] = {"cuando": time.time(), "de": de if de in QUE_HACE else antes.get("de", ""),
                            "turnos": turnos or antes.get("turnos", [])}
 
