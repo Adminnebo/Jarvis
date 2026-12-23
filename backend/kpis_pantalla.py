@@ -32,6 +32,7 @@ ACCIONES = {
     "ampliar": ("grafica",),
     "volver": (),
     "crear_grafica": (),
+    "recorrer": (),
 }
 TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea", "area", "avance", "anillos",
          "columnasapiladas", "cien", "combo", "mapa", "medidor")
@@ -57,6 +58,14 @@ TOPE_DIBUJOS = 40
 ESTADOS_COMPLETA = {"": "poner", "poner": "poner", "abrir": "poner", "si": "poner", "true": "poner", "entrar": "poner",
                     "quitar": "quitar", "cerrar": "quitar", "no": "quitar", "false": "quitar", "salir": "quitar",
                     "normal": "quitar"}
+# El recorrido mes a mes (portal: kpis/public/recorrido.js), como se diga.
+ESTADOS_RECORRIDO = {"": "", "empezar": "", "iniciar": "", "poner": "", "pausar": "pausar", "pausa": "pausar",
+                     "seguir": "seguir", "continuar": "seguir", "reanudar": "seguir", "parar": "parar",
+                     "terminar": "parar", "quitar": "parar", "detener": "parar", "siguiente": "siguiente",
+                     "anterior": "anterior"}
+PERIODOS = {"": "mes", "mes": "mes", "meses": "mes", "mensual": "mes", "dia": "dia", "dias": "dia", "diario": "dia",
+            "semana": "semana", "semanas": "semana", "semanal": "semana", "ano": "año", "anos": "año", "año": "año",
+            "años": "año", "anual": "año"}
 # Graficos nuevos (portal: kpis/server/graficos.js y crear_grafica en kpis/public/jarvis.js). campo -> largo maximo
 CAMPOS_GRAFICA = {"medida": 120, "de": 160, "por": 30, "serie": 30, "columnas": 300, "filas": 2000, "titulo": 120,
                   "tienda": 2000, "vendedor": 8000, "marca": 4000, "empresa": 1000, "banco": 1000, "moneda": 60,
@@ -196,6 +205,37 @@ def _grafica(argumentos: dict):
     return limpia
 
 
+def _recorrido(argumentos: dict):
+    """La orden del recorrido ya limpia, o el texto del error."""
+    estado = _llano(argumentos.get("estado") or "")
+    if estado not in ESTADOS_RECORRIDO:
+        return "El recorrido se puede empezar, pausar, seguir, parar, o ir al siguiente o al anterior."
+    if ESTADOS_RECORRIDO[estado]:
+        return {"estado": ESTADOS_RECORRIDO[estado]}
+    por = _llano(argumentos.get("por") or "")
+    if por not in PERIODOS:
+        return "El recorrido va por mes, semana, dia o ano."
+    limpia = {"por": PERIODOS[por]}
+    if _texto(argumentos.get("grafica") or ""):
+        limpia["grafica"] = _texto(argumentos["grafica"])[:120]
+    for campo in ("desde", "hasta"):
+        v = _texto(argumentos.get(campo) or "")
+        if v and not _es_fecha(v):
+            return f"«{campo}» va como AAAA-MM-DD (ej. 2026-12-01)."
+        if v:
+            limpia[campo] = v
+    segundos = _texto(argumentos.get("segundos") or "")
+    if segundos:
+        try:
+            n = float(segundos)
+        except ValueError:
+            n = 0
+        if not 1 <= n <= 30:
+            return "«segundos» es cuanto dura cada paso: de 1 a 30."
+        limpia["segundos"] = f"{n:g}"
+    return limpia
+
+
 def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if not en_la_pantalla(usuario):
         return FUERA
@@ -215,6 +255,9 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if accion == "crear_grafica":
         grafica = _grafica(argumentos)
         return grafica if isinstance(grafica, str) else _orden({"accion": accion, **grafica}, HECHO)
+    if accion == "recorrer":
+        recorrido = _recorrido(argumentos)
+        return recorrido if isinstance(recorrido, str) else _orden({"accion": accion, **recorrido}, HECHO)
     if accion == "pantalla_completa":
         estado = ESTADOS_COMPLETA.get(_llano(argumentos.get("estado") if argumentos.get("estado") is not None else ""))
         if not estado:
@@ -310,6 +353,15 @@ Manejas la pagina con `manejar_kpis`:
   Si piden la TENDENCIA de una tabla que no trae fechas, usa la manera 1 con la medida que muestra esa tabla y, si la
   tabla es por vendedor o tienda, serie y top. Los filtros puestos en la pagina se heredan. Otro cambio sobre un grafico
   nuevo («ahora por semana», «solo tres») = crear_grafica otra vez con todo; si es solo la forma, tipo_grafica.
+- recorrer {por, desde, hasta, segundos, grafica}: lo muestra MES A MES, animado: cada 5 segundos pasa al mes siguiente, se
+  va encendiendo y los numeros suben o bajan («muestrame esto mes a mes», «ve pasando los meses», «como fue cambiando»).
+  Recorre lo que este en grande; si no hay nada en grande, la pagina entera. grafica = primero pone esa en grande. por: mes
+  (lo normal), semana, dia o ano. Sin fechas, el ano en curso. «Mes a mes», «ve pasando los meses» o «mes por mes» es
+  SIEMPRE recorrer, no crear_grafica: si lo que nombran ya esta en la pagina, directo («el ranking de cobros mes a mes
+  desde agosto» = recorrer {"grafica": "RANKING ... COBROS", "desde": "2026-08-01"}). Solo si no esta en la pagina, primero
+  crear_grafica con por "vendedor", "tienda"... (nunca por "mes") y enseguida recorrer.
+  Va solo: di una frase corta y no narres cada mes salvo que te lo pidan.
+  Ya en marcha: recorrer {estado: pausar | seguir | siguiente | anterior | parar}.
 - tema {claro|oscuro}. accesos {}: abre la pantalla de Accesos (solo super admins).
 Tambien DIBUJAS, encima de la pagina o en una pizarra en blanco, para senalar y explicar:
 - dibujar {dibujos: [...]}: todos los de una explicacion en UNA llamada. Cada uno: {forma, en, parte, texto, color,

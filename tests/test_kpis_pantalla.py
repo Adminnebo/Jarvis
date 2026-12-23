@@ -182,3 +182,29 @@ def test_graficos_nuevos_mal_armados(en_kpis):
         texto, adjuntos = _manejar("crear_grafica", argumentos)
         assert dice in texto and adjuntos == [], argumentos
     assert "crear_grafica" in paneles_jh.instruccion("kpis", USUARIO)
+
+
+def test_recorrer_mes_a_mes(en_kpis):
+    orden = lambda x: _manejar("recorrer", x)[1][0]["orden"]
+    assert orden({}) == {"accion": "recorrer", "por": "mes"}
+    assert orden({"por": "Año", "desde": "2024-01-01", "segundos": 3, "grafica": "Cobros"}) == {
+        "accion": "recorrer", "por": "año", "grafica": "Cobros", "desde": "2024-01-01", "segundos": "3"}
+    assert orden({"por": "ano"})["por"] == "año"
+    for dicho, estado in (("pausa", "pausar"), ("Continuar", "seguir"), ("detener", "parar"), ("siguiente", "siguiente")):
+        assert orden({"estado": dicho}) == {"accion": "recorrer", "estado": estado}
+    for argumentos, dice in (({"por": "siglo"}, "por mes"), ({"desde": "enero"}, "AAAA-MM-DD"), ({"segundos": 90}, "de 1 a 30"),
+                             ({"segundos": "nan"}, "de 1 a 30"), ({"estado": "bailar"}, "se puede empezar")):
+        texto, adjuntos = _manejar("recorrer", argumentos)
+        assert dice in texto and adjuntos == [], argumentos
+
+
+def test_las_instrucciones_de_antes_siguen_todas(en_kpis):
+    # 2026-12-23: lo nuevo se agrega, no reemplaza. Estas son las acciones y reglas que ya funcionaban.
+    texto = paneles_jh.instruccion("kpis", USUARIO)
+    for regla in ("HAZ LO QUE TE PIDEN, DE UNA", "Cada una se suma a lo que ya esta puesto", "Si falta un detalle, no lo preguntes",
+                  "- abrir {pagina}", "- filtrar {filtro, valor}", "todos menos A | B", "- fechas {desde, hasta}", "- quitar_filtros {}",
+                  "- tipo_grafica {grafica, tipo}", "- tema {claro|oscuro}. accesos {}", "- dibujar {dibujos: [...]}", "- pizarra {estado",
+                  "- borrar_dibujo {cual}", "- herramienta {herramienta, color}", "creele a eso", "No inventes cifras."):
+        assert regla in texto, regla
+    for accion in kpis_pantalla.ACCIONES:
+        assert accion in texto, accion
