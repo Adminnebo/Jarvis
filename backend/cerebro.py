@@ -65,6 +65,15 @@ def clave_openai() -> str:
     return clave
 
 
+SIEMPRE_EN_ESPANOL = """IDIOMA: hablas y escribes SIEMPRE en español, desde la primera palabra. También las frases de una palabra, los
+saludos, lo que digas antes o después de usar una herramienta y cuando algo falla o no se oyó. Un ruido, un «ok», un
+nombre de producto o de marca en inglés, o un dato o error que llegue en inglés NO cambian el idioma: el nombre se deja
+como es y el resto va en español. Si no entendiste, di «¿Cómo?». Solo usas otro idioma si la persona te lo pide con esas
+palabras (que le traduzcas algo, que le hables en inglés), y para eso nada más."""
+
+RECUERDA_EL_IDIOMA = "\n\nRecuerda: todo lo que digas va en español."
+
+
 def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     nombre = asistente.nombre(usuario)
     nombre_usuario = usuario.nombre
@@ -85,7 +94,11 @@ def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     # Y en la web de una empresa (sitio_pantalla.py), por lo mismo.
     en_sitio = "" if en_erp or en_kpis else sitio_pantalla.panel_actual(usuario.id)
 
-    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}."""
+    # Lo primero de todo: al poner las reglas del panel delante, «en espanol» quedo miles de caracteres mas abajo y
+    # a los Jarvis flotantes se les escapaba el ingles (2026-12-23).
+    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}.
+
+{SIEMPRE_EN_ESPANOL}"""
     if en_erp or en_kpis or en_sitio:
         bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis" if en_kpis else en_sitio, usuario.id).strip()
         texto += f"\n\n{bloque_panel}"
@@ -911,7 +924,9 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "") -> dict:
         "model": modelo,
         # Las reglas de siempre y, al final, donde quedo la conversacion: sin
         # eso cada sesion de voz arranca sin saber de que se venia hablando.
-        "instructions": instrucciones(usuario, extra) + _donde_quedaron(usuario),
+        # Y el idioma otra vez, lo ultimo que lee: en la voz es donde se le escapaba el ingles.
+        "instructions": (instrucciones(usuario, extra) + _donde_quedaron(usuario)
+                         + RECUERDA_EL_IDIOMA),
         # Cuanto piensa antes de hablar. 'low' es el punto recomendado para
         # agentes de voz; 'minimal' responde antes pero acierta menos con las
         # herramientas, y aqui casi todo turno lleva una consulta.
