@@ -416,6 +416,10 @@ ACCIONES_PANTALLA = {
     "poner_cliente": ("texto",),
     "agregar": ("producto", "cantidad"),
     "cantidad": ("linea", "cantidad"),
+    "descuento": ("linea", "descuento"),
+    "precio": ("linea", "precio"),
+    # No es una orden del ERP: Jarvis saca el precio del costo de JH y manda «precio» (_precio_al_costo).
+    "al_costo": ("linea", "producto", "margen"),
     "quitar": ("linea",),
     "nota": ("texto",),
     "pulsar": ("boton",),
@@ -531,6 +535,33 @@ def _elegir_por_codigo(producto: str) -> str:
               "solo si quedan dos igual de validos: di en que se diferencian, en una frase.")
 
 
+def _precio_al_costo(orden: dict):
+    """«10 % sobre el costo» en una linea: el precio con la misma cuenta de las cotizaciones de JH (sobre el precio
+    de venta) y el costo del catalogo, que trae el ITBIS adentro igual que los precios del ERP. El ERP solo lo pone
+    si la linea es de ese producto y esta en su unidad base."""
+    from . import cotizaciones, margenes
+
+    codigo = _codigo_de_producto(orden["producto"])
+    if not codigo:
+        return "Para poner el precio desde el costo, pasa en producto el codigo que sale en esa linea."
+    try:
+        margen = cotizaciones._leer_margen(orden["margen"])
+        fila = cotizaciones.productos_del_catalogo([codigo]).get(codigo.upper())
+    except cotizaciones.ErrorCotizacion as error:
+        return str(error)
+    except Exception as error:  # noqa: BLE001 - sin el costo no se toca el precio
+        print(f"[erp] leer el costo en JH fallo ({type(error).__name__})")
+        return "No se cambio el precio: la base de JH no respondio y sin el costo no se puede calcular."
+    costo = margenes.costo_de_fila(fila)
+    if not costo:
+        return f"No se cambio el precio: {codigo} no tiene costo en JH. Dilo y pregunta que precio le ponen."
+    precio = margenes.precio_con_margen(costo, margen)
+    return _orden({"accion": "precio", "linea": orden["linea"], "precio": precio, "producto": codigo},
+                  f"Precio pedido: {precio:.2f} ({cotizaciones._nombre_al_costo(margen)}, contado sobre el precio de "
+                  "venta como JH). Si quedo, llega con la pantalla nueva: miralo antes de decirlo. No digas el costo "
+                  "si no lo piden.")
+
+
 def _junto(texto) -> str:
     """Un nombre sin acentos, espacios ni signos: «AB CC Group» y «ABCC group» quedan iguales."""
     t = unicodedata.normalize("NFD", str(texto or "")).encode("ascii", "ignore").decode().lower()
@@ -599,6 +630,8 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
             orden["producto"] = codigo
         elif not recortado() and (candidatos := _elegir_por_codigo(str(orden["producto"]))):
             return candidatos
+    if accion == "al_costo":
+        return _precio_al_costo(orden)
     if accion == "pulsar":
         boton = str(orden["boton"]).strip().lower()
         orden["boton"] = boton
@@ -656,6 +689,13 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
 - En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad}},
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. El cliente, como lo dijo o por su codigo. Las lineas van por su numero en la pantalla.
+- Descuentos y precios de la venta abierta: descuento {{linea, descuento}} (el %; linea "todas" para toda la venta;
+  0 lo quita), precio {{linea, precio}} (en pesos, el que dijo la persona) y al_costo {{linea, producto, margen}} para
+  «al costo» o «10 % sobre el costo»: producto es el codigo de esa linea y margen el %, tal cual lo dijo (0 = al costo
+  pelado); el precio lo calcula la herramienta, nunca tu. Una llamada por linea. «Quiero un descuento» sin decir
+  cuanto: pregunta solo el %. Si no dice a que linea, es a todas. Un descuento en pesos no existe en el ERP: dilo y
+  ofrece el % o el precio. Si la pantalla avisa que pasa del maximo, que queda bajo el costo o que necesita
+  autorizacion, dilo; no pruebes con otro numero.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
 - Facturar un documento: «facturar» solo abre el panel de cobro (contado o credito, forma de pago), asi que
@@ -680,7 +720,7 @@ Reglas:
   error) llega como respuesta de manejar_erp, con la pantalla nueva: creele a eso. Si algo no salio, dilo y
   pregunta; no repitas la misma orden esperando otro resultado. (Con varios productos parecidos no preguntes:
   elige, como se explica arriba.)
-- No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
+- No inventes precios ni descuentos: los pone el ERP o la persona. No leas ids ni rutas en voz alta.
 - {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes, el stock de un producto) usa "
    "consultar_erp, con el catalogo de mas abajo; no para llenar la venta abierta (eso es manejar_erp)."
    if configurado() else

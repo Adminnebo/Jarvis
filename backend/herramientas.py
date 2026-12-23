@@ -1359,10 +1359,11 @@ def preparar_en_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> s
 
 @herramienta(
     "Maneja la pantalla del ERP que la persona tiene abierta en la pestana «ERP» del portal: abrir una "
-    "pantalla, buscar, filtrar, llenar la venta abierta (cliente, productos, cantidades, nota) o pulsar un "
-    "boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
+    "pantalla, buscar, filtrar, llenar la venta abierta (cliente, productos, cantidades, descuentos, precios, "
+    "nota) o pulsar un boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
     disponible=_erp_pantalla_disponible,
-    accion="abrir, buscar, filtrar, poner_cliente, agregar, cantidad, quitar, nota o pulsar.",
+    accion="abrir, buscar, filtrar, poner_cliente, agregar, cantidad, descuento, precio, al_costo, quitar, nota "
+           "o pulsar.",
     argumentos='Argumentos en JSON, ej. {"producto": "307095", "cantidad": 3} o {"boton": "guardar"}.',
 )
 def manejar_erp(accion: str, argumentos: str = "{}", usuario: str = ""):

@@ -326,6 +326,56 @@ def test_las_ordenes_van_a_la_pagina(en_erp):
     assert en_erp["llamadas"] == []          # la pantalla no pasa por la API de agentes
 
 
+def test_descuento_y_precio_van_a_la_pagina(en_erp):
+    assert _manejar("descuento", {"linea": "todas", "descuento": 10})[1][0]["orden"] == {
+        "accion": "descuento", "linea": "todas", "descuento": 10}
+    assert _manejar("descuento", {"linea": 1, "descuento": 0})[1][0]["orden"]["descuento"] == 0      # 0 lo quita
+    assert _manejar("precio", {"linea": 2, "precio": 950})[1][0]["orden"] == {
+        "accion": "precio", "linea": 2, "precio": 950}
+    assert "Falta descuento" in _manejar("descuento", {"linea": 1})[0]
+
+
+def _con_costo(monkeypatch, filas):
+    def leer(codigos):
+        if isinstance(filas, Exception):
+            raise filas
+        return filas
+    monkeypatch.delenv("JARVIS_COLUMNA_COSTO", raising=False)
+    monkeypatch.setattr(cotizaciones, "productos_del_catalogo", leer)
+
+
+@pytest.mark.parametrize("margen, precio", [(10, 111.11), ("10 %", 111.11), (0, 100.0)])
+def test_al_costo_manda_el_precio_con_la_cuenta_de_jh(en_erp, monkeypatch, margen, precio):
+    _con_costo(monkeypatch, {"900001": {"Codigo": "900001", "costo": 100}})
+    texto, adjuntos = _manejar("al_costo", {"linea": 1, "producto": "900 001", "margen": margen})
+    assert adjuntos[0]["orden"] == {"accion": "precio", "linea": 1, "precio": precio, "producto": "900001"}
+    assert f"{precio:.2f}" in texto and "Si quedo" in texto
+
+
+def test_al_costo_con_un_codigo_de_letras(en_erp, monkeypatch):
+    _con_costo(monkeypatch, {"AB-240": {"Codigo": "AB-240", "costo": 90}})
+    assert _manejar("al_costo", {"linea": 1, "producto": "ab-240", "margen": 10})[1][0]["orden"]["precio"] == 100.0
+
+
+@pytest.mark.parametrize("filas, producto, margen, dice", [
+    ({}, "900001", 10, "no tiene costo"),
+    ({"900001": {"costo": 0}}, "900001", 10, "no tiene costo"),
+    ({"900001": {"costo": 100}}, "900001", "mucho", "no es un numero"),
+    ({"900001": {"costo": 100}}, "900001", 100, "El margen tiene que estar"),
+    ({"900001": {"costo": 100}}, "bomba de agua", 10, "el codigo"),
+    (RuntimeError("sin conexion"), "900001", 10, "no respondio"),
+])
+def test_al_costo_sin_datos_seguros_no_toca_el_precio(en_erp, monkeypatch, filas, producto, margen, dice):
+    _con_costo(monkeypatch, filas)
+    texto, adjuntos = _manejar("al_costo", {"linea": 1, "producto": producto, "margen": margen})
+    assert adjuntos == [] and dice in texto
+
+
+def test_el_prompt_del_erp_explica_los_descuentos(en_erp):
+    prompt = erp.instruccion_pantalla(ED.id)
+    assert "descuento {linea, descuento}" in prompt and "al_costo {linea, producto, margen}" in prompt
+
+
 def test_ordenes_mal_armadas(en_erp):
     assert "empieza con «/»" in _manejar("abrir", {"ruta": "https://otro.com"})[0]
     assert "Falta cantidad" in _manejar("agregar", {"producto": "x"})[0]
