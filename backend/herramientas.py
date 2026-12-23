@@ -1375,9 +1375,10 @@ def manejar_erp(accion: str, argumentos: str = "{}", usuario: str = ""):
     "Maneja la pagina de KPIs (Power BI de JH) que la persona tiene abierta en la pestana «KPIs» del portal: "
     "abrir otra pagina, cambiar filtros o fechas, cambiar el tipo de una grafica, el tema. Las acciones y sus "
     "argumentos vienen en tus instrucciones de este turno.",
-    accion="abrir, filtrar, fechas, quitar_filtros, tipo_grafica, tema o accesos.",
+    accion="abrir, filtrar, fechas, quitar_filtros, tipo_grafica, tema, accesos, dibujar, borrar_dibujo, pizarra o "
+           "herramienta.",
     argumentos='Argumentos en JSON, ej. {"filtro": "tienda", "valor": "La Vega"} o '
-               '{"grafica": "Por tienda", "tipo": "circulo"}. Vacio: {}.',
+               '{"dibujos": [{"forma": "circulo", "en": "Por tienda"}]}. Vacio: {}.',
 )
 def manejar_kpis(accion: str, argumentos: str = "{}", usuario: str = ""):
     from . import kpis_pantalla
