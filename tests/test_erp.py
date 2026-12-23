@@ -783,6 +783,7 @@ def test_cambia_cualquier_campo_de_la_pantalla_sin_preguntar(en_erp):
     assert _manejar("tocar", {"boton": "cambiar (Comprobante)"})[1][0]["orden"]["boton"] == "cambiar (Comprobante)"
     assert _manejar("herramienta", {"nombre": "Cobranzas"})[1][0]["orden"] == {"accion": "herramienta", "nombre": "Cobranzas"}
     assert "Falta nombre" in _manejar("herramienta", {})[0]
+    assert _manejar("tema", {"tema": "oscuro"})[1][0]["orden"] == {"accion": "tema", "tema": "oscuro"}
     assert "Falta valor" in _manejar("cambiar", {"campo": "Sucursal"})[0]
 
 
