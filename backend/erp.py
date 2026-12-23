@@ -423,6 +423,9 @@ ACCIONES_PANTALLA = {
     "quitar": ("linea",),
     "nota": ("texto",),
     "pulsar": ("boton",),
+    # La foto en grande: por «linea» de la venta abierta o por «producto»; basta uno (se ve en manejar).
+    "ver_foto": (),
+    "cerrar_foto": (),
 }
 # Botones que no se pulsan sin el si de la persona.
 # «facturar» no va: en el documento solo abre el panel de cobro, y es «emitir» ahi dentro lo que
@@ -621,6 +624,12 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
+    if accion == "ver_foto":
+        dichos = {c: argumentos[c] for c in ("linea", "producto") if str(argumentos.get(c) or "").strip()}
+        if not dichos:
+            return "Falta la linea (su numero en la pantalla) o el producto para ver_foto."
+        # Con los dos manda la linea: es la que la persona esta mirando.
+        orden.update({"linea": dichos["linea"]} if "linea" in dichos else dichos)
     if accion == "abrir" and not str(orden["ruta"]).startswith("/"):
         return "La ruta va dentro del ERP y empieza con «/» (ej. /facturas)."
     if accion == "poner_cliente" and permitido(usuario):
@@ -692,6 +701,8 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
 - En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad (1 si no la dicen)}},
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. El cliente, como lo dijo o por su codigo. Las lineas van por su numero en la pantalla.
+- «Amplia la foto», «enseñame la de la 2»: ver_foto {{linea}} o, si no esta en la venta, ver_foto {{producto (codigo o
+  descripcion)}}. La cierra cerrar_foto {{}}. Tener la foto abierta no estorba para lo demas.
 - Descuentos y precios de la venta abierta: descuento {{linea, descuento}} (el %; linea "todas" para toda la venta;
   0 lo quita), precio {{linea, precio}} (en pesos, el que dijo la persona) y al_costo {{linea, producto, margen}} para
   «al costo» o «10 % sobre el costo»: producto es el codigo de esa linea y margen el %, tal cual lo dijo (0 = al costo
