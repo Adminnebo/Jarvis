@@ -86,3 +86,19 @@ def test_clave_de():
     assert whatsapp_agenda.clave_de("55@lid", "+1 809 555 0002") == "18095550002"
     assert whatsapp_agenda.clave_de("55@lid") == "55@lid"
     assert whatsapp_agenda.clave_de("58360166617307@lid", "58360166617307") == "58360166617307@lid"
+
+
+def test_sin_su_whatsapp_conectado_valen_los_contactos_guardados(monkeypatch):
+    # Sin conectar, sale por el WhatsApp de Camila: el nombre guardado tiene que servir igual.
+    from backend import whatsapp
+
+    with pytest.raises(whatsapp.ErrorEnvio, match="No encontre a «Marcos»"):
+        whatsapp._destino("u1", "Marcos")
+    whatsapp_agenda.renombrar("u1", "18095550010", "Marcos Prueba")
+    whatsapp_agenda.renombrar("u1", "123@lid", "Marcos sin numero")
+    assert whatsapp._destino("u1", "marcos") == ("18095550010", "Marcos Prueba")
+    with pytest.raises(whatsapp.ErrorEnvio):
+        whatsapp._destino("u2", "Marcos")                    # el contacto es de quien lo guardo
+    whatsapp_agenda.renombrar("u1", "18095550011", "Marcos Otro")
+    with pytest.raises(whatsapp.ErrorEnvio, match="Hay 2 contactos"):
+        whatsapp._destino("u1", "Marcos")

@@ -238,7 +238,7 @@ def _archivo_de_cotizacion(numero: str, id_usuario: str = "") -> dict:
 def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
     """(numero, nombre del contacto). Acepta un numero o el nombre de alguien de los
     contactos o chats del WhatsApp de la persona (whatsapp_chats.contactos_por_nombre)."""
-    from . import parecidos, whatsapp_chats
+    from . import parecidos, whatsapp_agenda, whatsapp_chats
 
     try:
         return normalizar_numero(texto), ""
@@ -250,6 +250,13 @@ def _destino(id_usuario: str, texto: str) -> tuple[str, str]:
     except Exception as error:  # noqa: BLE001 - sin contactos, se pide el numero
         print(f"  AVISO: no se pudieron leer los contactos de WhatsApp: {type(error).__name__}")
         hallados = []
+    if not hallados:
+        # Sin su WhatsApp conectado (sale por el de Camila) no hay chats donde buscar, pero los contactos que
+        # guardo en Jarvis si valen: «mandaselo a Lucas» pedia el numero cada vez (2026-12-23).
+        guardados = [{"nombre": n, "numero": numero} for numero, n in whatsapp_agenda.nombres(id_usuario).items()
+                     if numero.isdigit()]
+        hallados = ([c for c in guardados if parecidos.coincide(texto, c["nombre"])]
+                    or [c for c in guardados if parecidos.parecido(texto, c["nombre"])])
     if len(hallados) == 1:
         return normalizar_numero(hallados[0]["numero"]), hallados[0]["nombre"]
     if not hallados:
