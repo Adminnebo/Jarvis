@@ -150,3 +150,61 @@ def test_en_kpis_sus_reglas_van_primero_y_una_sola_vez(en_kpis):
     assert "Algo mas." in texto and "PANTALLA: ranking" in texto
     paneles_jh._activos.clear()
     assert "HAZ LO QUE TE PIDEN, DE UNA" not in cerebro.instrucciones(usuario)
+
+
+def test_pantalla_completa_en_grande_y_volver(en_kpis):
+    orden = lambda a, x: _manejar(a, x)[1][0]["orden"]
+    assert orden("ampliar", {"grafica": "Cobros"}) == {"accion": "ampliar", "grafica": "Cobros"}
+    assert orden("volver", {}) == {"accion": "volver"}
+    for dicho, estado in ((None, "poner"), ("Poner", "poner"), (True, "poner"), ("sí", "poner"), ("salir", "quitar"), (False, "quitar")):
+        assert orden("pantalla_completa", {} if dicho is None else {"estado": dicho})["estado"] == estado, dicho
+    assert "poner o quitar" in _manejar("pantalla_completa", {"estado": "romper"})[0]
+    assert "Falta grafica" in _manejar("ampliar", {})[0]
+
+
+def test_crear_un_grafico_nuevo(en_kpis):
+    orden = lambda x: _manejar("crear_grafica", x)[1][0]["orden"]
+    assert orden({"medida": ["facturado", "cobrado"], "por": "mes", "desde": "2026-10-01", "hasta": "2026-11-30", "raro": 1}) == {
+        "accion": "crear_grafica", "medida": "facturado | cobrado", "por": "mes", "desde": "2026-10-01", "hasta": "2026-11-30"}
+    assert orden({"de": "PEDIDOS MTD", "top": 5, "tipo": "dona", "orden": "Mayor"}) == {
+        "accion": "crear_grafica", "de": "PEDIDOS MTD", "top": "5", "tipo": "circulo"}
+    sin_final = orden({"medida": "facturado", "serie": "vendedor", "top": "3", "orden": "menos", "desde": "2026-10-01", "hasta": None})
+    assert sin_final["hasta"] >= "2026-12-23" and sin_final["orden"] == "menor" and sin_final["top"] == "3"
+    todos = " | ".join(f"VENDEDOR NUMERO {i} DE JH" for i in range(169))
+    assert orden({"medida": "facturado", "vendedor": todos})["vendedor"] == todos
+
+
+def test_graficos_nuevos_mal_armados(en_kpis):
+    for argumentos, dice in (({}, "Falta medida"), ({"medida": "facturado", "desde": "octubre"}, "AAAA-MM-DD"),
+                             ({"medida": "facturado", "top": "todos"}, "«top»"), ({"medida": "facturado", "top": 0.5}, "«top»"),
+                             ({"medida": "facturado", "top": "inf"}, "«top»"), ({"medida": "facturado", "tipo": "radar"}, "tipo no existe"),
+                             ({"medida": "facturado", "orden": "raro"}, "«orden»")):
+        texto, adjuntos = _manejar("crear_grafica", argumentos)
+        assert dice in texto and adjuntos == [], argumentos
+    assert "crear_grafica" in paneles_jh.instruccion("kpis", USUARIO)
+
+
+def test_recorrer_mes_a_mes(en_kpis):
+    orden = lambda x: _manejar("recorrer", x)[1][0]["orden"]
+    assert orden({}) == {"accion": "recorrer", "por": "mes"}
+    assert orden({"por": "Año", "desde": "2024-01-01", "segundos": 3, "grafica": "Cobros"}) == {
+        "accion": "recorrer", "por": "año", "grafica": "Cobros", "desde": "2024-01-01", "segundos": "3"}
+    assert orden({"por": "ano"})["por"] == "año"
+    for dicho, estado in (("pausa", "pausar"), ("Continuar", "seguir"), ("detener", "parar"), ("siguiente", "siguiente")):
+        assert orden({"estado": dicho}) == {"accion": "recorrer", "estado": estado}
+    for argumentos, dice in (({"por": "siglo"}, "por mes"), ({"desde": "enero"}, "AAAA-MM-DD"), ({"segundos": 90}, "de 1 a 30"),
+                             ({"segundos": "nan"}, "de 1 a 30"), ({"estado": "bailar"}, "se puede empezar")):
+        texto, adjuntos = _manejar("recorrer", argumentos)
+        assert dice in texto and adjuntos == [], argumentos
+
+
+def test_las_instrucciones_de_antes_siguen_todas(en_kpis):
+    # 2026-12-23: lo nuevo se agrega, no reemplaza. Estas son las acciones y reglas que ya funcionaban.
+    texto = paneles_jh.instruccion("kpis", USUARIO)
+    for regla in ("HAZ LO QUE TE PIDEN, DE UNA", "Cada una se suma a lo que ya esta puesto", "Si falta un detalle, no lo preguntes",
+                  "- abrir {pagina}", "- filtrar {filtro, valor}", "todos menos A | B", "- fechas {desde, hasta}", "- quitar_filtros {}",
+                  "- tipo_grafica {grafica, tipo}", "- tema {claro|oscuro}. accesos {}", "- dibujar {dibujos: [...]}", "- pizarra {estado",
+                  "- borrar_dibujo {cual}", "- herramienta {herramienta, color}", "creele a eso", "No inventes cifras."):
+        assert regla in texto, regla
+    for accion in kpis_pantalla.ACCIONES:
+        assert accion in texto, accion

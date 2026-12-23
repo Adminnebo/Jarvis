@@ -28,6 +28,11 @@ ACCIONES = {
     "borrar_dibujo": ("cual",),
     "pizarra": ("estado",),
     "herramienta": ("herramienta",),
+    "pantalla_completa": (),
+    "ampliar": ("grafica",),
+    "volver": (),
+    "crear_grafica": (),
+    "recorrer": (),
 }
 TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea", "area", "avance", "anillos",
          "columnasapiladas", "cien", "combo", "mapa", "medidor")
@@ -49,6 +54,24 @@ ESTADOS_PIZARRA = ("abrir", "cerrar", "limpiar")
 HERRAMIENTAS = ("mover", "lapiz", "resaltador", "laser", "flecha", "rectangulo", "circulo", "texto", "borrador",
                 "deshacer", "rehacer", "cerrar")
 TOPE_DIBUJOS = 40
+# Poner y quitar la pantalla completa, como se diga.
+ESTADOS_COMPLETA = {"": "poner", "poner": "poner", "abrir": "poner", "si": "poner", "true": "poner", "entrar": "poner",
+                    "quitar": "quitar", "cerrar": "quitar", "no": "quitar", "false": "quitar", "salir": "quitar",
+                    "normal": "quitar"}
+# El recorrido mes a mes (portal: kpis/public/recorrido.js), como se diga.
+ESTADOS_RECORRIDO = {"": "", "empezar": "", "iniciar": "", "poner": "", "pausar": "pausar", "pausa": "pausar",
+                     "seguir": "seguir", "continuar": "seguir", "reanudar": "seguir", "parar": "parar",
+                     "terminar": "parar", "quitar": "parar", "detener": "parar", "siguiente": "siguiente",
+                     "anterior": "anterior"}
+PERIODOS = {"": "mes", "mes": "mes", "meses": "mes", "mensual": "mes", "dia": "dia", "dias": "dia", "diario": "dia",
+            "semana": "semana", "semanas": "semana", "semanal": "semana", "ano": "año", "anos": "año", "año": "año",
+            "años": "año", "anual": "año"}
+# Graficos nuevos (portal: kpis/server/graficos.js y crear_grafica en kpis/public/jarvis.js). campo -> largo maximo
+CAMPOS_GRAFICA = {"medida": 120, "de": 160, "por": 30, "serie": 30, "columnas": 300, "filas": 2000, "titulo": 120,
+                  "tienda": 2000, "vendedor": 8000, "marca": 4000, "empresa": 1000, "banco": 1000, "moneda": 60,
+                  "prestamo": 1000}
+ORDENES_GRAFICA = {"mayor": "", "mayores": "", "desc": "", "mas": "", "menor": "menor", "menores": "menor",
+                   "asc": "menor", "menos": "menor"}
 # campo de un dibujo -> largo maximo
 CAMPOS_DIBUJO = {"en": 120, "parte": 120, "texto": 240, "nombre": 60, "desde": 120, "hasta": 120, "puntos": 3000}
 NUMEROS_DIBUJO = ("x", "y", "w", "h", "segundos")
@@ -127,6 +150,92 @@ def _dibujos(argumentos: dict):
     return limpios
 
 
+def _tipo(v) -> str:
+    """El tipo de grafica por su nombre en la pagina («columnas al 100 %» -> cien); "" si no existe."""
+    t = _llano(v).replace(" ", "").replace("%", "")
+    t = ALIAS_TIPOS.get(t, t)
+    return t if t in TIPOS else ""
+
+
+def _es_fecha(v: str) -> bool:
+    return len(v) == 10 and v[4] == "-" and v[7] == "-" and (v[:4] + v[5:7] + v[8:]).isdigit()
+
+
+def _hoy() -> str:
+    """Hoy en la hora de JH: el servidor corre en UTC."""
+    return datetime.now(ZoneInfo("America/Santo_Domingo")).strftime("%Y-%m-%d")
+
+
+def _grafica(argumentos: dict):
+    """La orden de un grafico nuevo ya limpia, o el texto del error. Que exista la medida lo dice la pagina."""
+    limpia = {}
+    for campo, largo in CAMPOS_GRAFICA.items():
+        v = argumentos.get(campo)
+        if v is not None and _texto(v):
+            limpia[campo] = _texto(v)[:largo]
+    if "medida" not in limpia and "de" not in limpia:
+        return ('Falta medida (una de «Medidas para crear_grafica») o de (el titulo de una tabla o grafica de la pagina). '
+                'Ej. {"medida": "facturado", "serie": "vendedor", "top": 5}.')
+    for campo in ("desde", "hasta"):
+        v = _texto(argumentos.get(campo) or "")
+        if v and not _es_fecha(v):
+            return f"«{campo}» va como AAAA-MM-DD (ej. 2026-12-01)."
+        if v:
+            limpia[campo] = v
+    if "desde" in limpia and "hasta" not in limpia:
+        limpia["hasta"] = _hoy()
+    top = _texto(argumentos.get("top") or "")
+    if top:
+        try:
+            n = int(float(top))
+        except (ValueError, OverflowError):
+            n = 0
+        if not 1 <= n <= 200:
+            return "«top» es cuantos se muestran: un numero de 1 a 200."
+        limpia["top"] = str(n)
+    orden = _llano(argumentos.get("orden") or "")
+    if orden and orden not in ORDENES_GRAFICA:
+        return "«orden» es mayor (los que mas) o menor (los que menos)."
+    if ORDENES_GRAFICA.get(orden):
+        limpia["orden"] = ORDENES_GRAFICA[orden]
+    if _texto(argumentos.get("tipo") or ""):
+        limpia["tipo"] = _tipo(argumentos["tipo"])
+        if not limpia["tipo"]:
+            return "Ese tipo no existe. Los que hay: " + ", ".join(TIPOS) + "."
+    return limpia
+
+
+def _recorrido(argumentos: dict):
+    """La orden del recorrido ya limpia, o el texto del error."""
+    estado = _llano(argumentos.get("estado") or "")
+    if estado not in ESTADOS_RECORRIDO:
+        return "El recorrido se puede empezar, pausar, seguir, parar, o ir al siguiente o al anterior."
+    if ESTADOS_RECORRIDO[estado]:
+        return {"estado": ESTADOS_RECORRIDO[estado]}
+    por = _llano(argumentos.get("por") or "")
+    if por not in PERIODOS:
+        return "El recorrido va por mes, semana, dia o ano."
+    limpia = {"por": PERIODOS[por]}
+    if _texto(argumentos.get("grafica") or ""):
+        limpia["grafica"] = _texto(argumentos["grafica"])[:120]
+    for campo in ("desde", "hasta"):
+        v = _texto(argumentos.get(campo) or "")
+        if v and not _es_fecha(v):
+            return f"«{campo}» va como AAAA-MM-DD (ej. 2026-12-01)."
+        if v:
+            limpia[campo] = v
+    segundos = _texto(argumentos.get("segundos") or "")
+    if segundos:
+        try:
+            n = float(segundos)
+        except ValueError:
+            n = 0
+        if not 1 <= n <= 30:
+            return "«segundos» es cuanto dura cada paso: de 1 a 30."
+        limpia["segundos"] = f"{n:g}"
+    return limpia
+
+
 def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if not en_la_pantalla(usuario):
         return FUERA
@@ -143,17 +252,27 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if accion == "dibujar":
         dibujos = _dibujos(argumentos)
         return dibujos if isinstance(dibujos, str) else _orden({"accion": accion, "dibujos": dibujos}, HECHO)
+    if accion == "crear_grafica":
+        grafica = _grafica(argumentos)
+        return grafica if isinstance(grafica, str) else _orden({"accion": accion, **grafica}, HECHO)
+    if accion == "recorrer":
+        recorrido = _recorrido(argumentos)
+        return recorrido if isinstance(recorrido, str) else _orden({"accion": accion, **recorrido}, HECHO)
+    if accion == "pantalla_completa":
+        estado = ESTADOS_COMPLETA.get(_llano(argumentos.get("estado") if argumentos.get("estado") is not None else ""))
+        if not estado:
+            return "La pantalla completa se puede poner o quitar."
+        return _orden({"accion": accion, "estado": estado}, HECHO)
     if accion == "fechas" and _texto(argumentos.get("desde") or "") and not _texto(argumentos.get("hasta") or ""):
         # «Desde enero»: sin final, hasta hoy (hora de JH; el servidor corre en UTC).
-        argumentos = {**argumentos, "hasta": datetime.now(ZoneInfo("America/Santo_Domingo")).strftime("%Y-%m-%d")}
+        argumentos = {**argumentos, "hasta": _hoy()}
     faltan = [c for c in ACCIONES[accion] if _texto(argumentos.get(c, "")) == ""]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: _texto(argumentos[c])[: LARGO.get(c, 120)] for c in ACCIONES[accion]}}
     if accion == "tipo_grafica":
-        t = orden["tipo"].lower().replace("í", "i").replace("á", "a").replace(" ", "").replace("%", "")
-        orden["tipo"] = ALIAS_TIPOS.get(t, t)
-        if orden["tipo"] not in TIPOS:
+        orden["tipo"] = _tipo(orden["tipo"])
+        if not orden["tipo"]:
             return "Ese tipo no existe. Los que hay: " + ", ".join(TIPOS) + " (cada grafica tiene los suyos)."
     if accion == "tema" and orden["tema"].lower() not in TEMAS:
         return "El tema es «claro» u «oscuro»."
@@ -161,8 +280,7 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
         orden["tema"] = orden["tema"].lower()
     if accion == "fechas":
         for c in ("desde", "hasta"):
-            v = orden[c]
-            if len(v) != 10 or v[4] != "-" or v[7] != "-" or not (v[:4] + v[5:7] + v[8:]).isdigit():
+            if not _es_fecha(orden[c]):
                 return f"«{c}» va como AAAA-MM-DD (ej. 2026-12-01)."
     if accion == "pizarra":
         orden["estado"] = _llano(orden["estado"])
@@ -187,7 +305,7 @@ admite y sus datos. Contesta con esas cifras exactas, como quien lo esta viendo,
 enteras si no te lo piden.
 HAZ LO QUE TE PIDEN, DE UNA. Lo que se cambia aqui es solo como se ve la pagina: nada es definitivo, asi que no
 pidas confirmacion ni permiso.
-- Si piden ver, abrir, filtrar, cambiar, comparar, ordenar o senalar algo, llama YA a manejar_kpis en ese mismo turno,
+- Si piden ver, abrir, filtrar, cambiar, comparar, ordenar, agrandar, graficar o senalar algo, llama YA a manejar_kpis en ese mismo turno,
   sin decir nada antes ("la abro", "dame un momento"). Nunca contestes que lo vas a hacer ni expliques como se hace.
 - El orden lo pone la persona y las cosas pueden venir sueltas: «ponme el ranking», luego «solo cinco», luego «de La
   Vega», luego «desde enero». Cada una se suma a lo que ya esta puesto; no vuelvas a preguntar lo anterior.
@@ -215,6 +333,35 @@ Manejas la pagina con `manejar_kpis`:
   esa grafica admite (barras, columnas, puntos, circulo, apiladas, tabla, linea, area, avance, anillos,
   columnasapiladas, cien = columnas al 100 %, combo = columnas y lineas, mapa = mapa de arbol, medidor).
   "todas" en grafica cambia todas las que admitan ese tipo.
+- ampliar {grafica}: esa grafica, tabla o tarjeta sola, en grande, a toda la pantalla («ponme en grande la de cobros»).
+  grafica = su titulo o parte, o el de un grafico nuevo ya creado. Con algo en grande, los filtros, fechas y
+  tipo_grafica siguen valiendo y se ven ahi mismo.
+- volver {}: cierra lo que este en grande y vuelve a la pagina normal («vuelve», «cierra eso», «regresa»). Si no hay nada
+  en grande, saca la pagina de la pantalla completa.
+- pantalla_completa {estado: poner|quitar}: toda la pagina a pantalla completa, sin la barra del portal.
+- crear_grafica: hace un grafico NUEVO y lo abre en grande. Dos maneras:
+  1) {medida, por, serie, top, orden, desde, hasta, tipo, titulo + filtros}: sale de Power BI. medida = una de «Medidas
+     para crear_grafica» de la pantalla (hasta cuatro del mismo tema con |: "facturado | cobrado"). por = mes (tendencia;
+     tambien dia, semana, ano) o tienda, vendedor, marca, empresa, banco... para compararlos. serie = una linea por cada
+     tienda, vendedor... top = solo los N primeros; orden "menor" = los que menos. Filtros: tienda, vendedor, marca,
+     empresa, banco, moneda, prestamo. Sin fechas: la tendencia son los ultimos 12 meses y la comparacion, este mes.
+     «Tendencia de los cinco mejores vendedores de octubre a hoy» = {"medida": "facturado", "por": "mes",
+     "serie": "vendedor", "top": 5, "desde": "2026-10-01"}.
+  2) {de, columnas, filas, top, orden, desde, hasta, tipo, titulo}: con lo que ya esta en la pagina. de = el titulo de esa
+     tabla o grafica; columnas = cuales de sus columnas; filas = cuales filas. «Solo el top 5 de esa tabla» =
+     {"de": "PEDIDOS MTD", "top": 5}.
+  Si piden la TENDENCIA de una tabla que no trae fechas, usa la manera 1 con la medida que muestra esa tabla y, si la
+  tabla es por vendedor o tienda, serie y top. Los filtros puestos en la pagina se heredan. Otro cambio sobre un grafico
+  nuevo («ahora por semana», «solo tres») = crear_grafica otra vez con todo; si es solo la forma, tipo_grafica.
+- recorrer {por, desde, hasta, segundos, grafica}: lo muestra MES A MES, animado: cada 5 segundos pasa al mes siguiente, se
+  va encendiendo y los numeros suben o bajan («muestrame esto mes a mes», «ve pasando los meses», «como fue cambiando»).
+  Recorre lo que este en grande; si no hay nada en grande, la pagina entera. grafica = primero pone esa en grande. por: mes
+  (lo normal), semana, dia o ano. Sin fechas, el ano en curso. «Mes a mes», «ve pasando los meses» o «mes por mes» es
+  SIEMPRE recorrer, no crear_grafica: si lo que nombran ya esta en la pagina, directo («el ranking de cobros mes a mes
+  desde agosto» = recorrer {"grafica": "RANKING ... COBROS", "desde": "2026-08-01"}). Solo si no esta en la pagina, primero
+  crear_grafica con por "vendedor", "tienda"... (nunca por "mes") y enseguida recorrer.
+  Va solo: di una frase corta y no narres cada mes salvo que te lo pidan.
+  Ya en marcha: recorrer {estado: pausar | seguir | siguiente | anterior | parar}.
 - tema {claro|oscuro}. accesos {}: abre la pantalla de Accesos (solo super admins).
 Tambien DIBUJAS, encima de la pagina o en una pizarra en blanco, para senalar y explicar:
 - dibujar {dibujos: [...]}: todos los de una explicacion en UNA llamada. Cada uno: {forma, en, parte, texto, color,
