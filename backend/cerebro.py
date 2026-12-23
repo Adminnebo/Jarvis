@@ -79,13 +79,15 @@ def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     datos_de_jh = not (recortar and erp.configurado())
 
     # En la pestana KPIs pasaba lo mismo que en el ERP: sus reglas al final, y hablaba en vez de hacer (2026-12-23).
-    from . import kpis_pantalla, paneles_jh   # importan herramientas y erp: aqui adentro, como en erp.py
+    from . import kpis_pantalla, paneles_jh, sitio_pantalla   # importan herramientas y erp: aqui adentro, como en erp.py
 
     en_kpis = not en_erp and kpis_pantalla.en_la_pantalla(usuario.id)
+    # Y en la web de una empresa (sitio_pantalla.py), por lo mismo.
+    en_sitio = "" if en_erp or en_kpis else sitio_pantalla.panel_actual(usuario.id)
 
     texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}."""
-    if en_erp or en_kpis:
-        bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis", usuario.id).strip()
+    if en_erp or en_kpis or en_sitio:
+        bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis" if en_kpis else en_sitio, usuario.id).strip()
         texto += f"\n\n{bloque_panel}"
         # main.py la manda tambien en `extra` (al final, junto con la pantalla): no se repite.
         extra = extra.replace(bloque_panel, "").strip()
@@ -274,6 +276,7 @@ sumar, KPI): nunca para buscar o agregar productos o clientes de la venta, eso l
 
 (Dentro del ERP: los productos de la venta se buscan aqui, en List_ProductosIA, y se agregan con manejar_erp por
 su codigo. Los clientes y lo demas de la pantalla van directo a manejar_erp, sin buscarlos aqui.)"""
+        texto += sitio_pantalla.aviso_de_fuentes(en_sitio)
         texto += f"""
 
 Otras fuentes de datos conectadas (con sus columnas ya incluidas):

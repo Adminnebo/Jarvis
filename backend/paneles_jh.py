@@ -80,6 +80,10 @@ PANELES: dict[str, dict] = {
     # Los KPIs del Power BI de JH (portaljh/kpis/): sin consultas propias. Jarvis ve la pagina (la manda
     # la pagina) y la maneja con manejar_kpis; las instrucciones estan en kpis_pantalla.py.
     "kpis": {"nombre": "KPIs (Power BI de JH)", "prefijo": "/kpis", "consultas": {}},
+    # La web publica que una empresa arma en el Nebo ERP, sin consultas propias: Jarvis ve la pagina y la maneja con
+    # manejar_panel (sitio_pantalla.py). `sitio_jh` es la de JH: productos y precios, de su base.
+    "sitio": {"nombre": "Sitio web de la empresa", "prefijo": "", "consultas": {}},
+    "sitio_jh": {"nombre": "Sitio web de JH", "prefijo": "", "consultas": {}},
     # La presentacion del Plan 2027 (portaljh/presentacion): recorre las pantallas de los
     # otros paneles, asi que sus consultas llevan la ruta entera. El guion y la herramienta
     # para moverla estan en presentacion.py.
@@ -177,6 +181,10 @@ def _instruccion(panel: str, usuario_id: str = "") -> str:
         from . import kpis_pantalla
 
         return kpis_pantalla.instruccion(usuario_id)
+    if panel in ("sitio", "sitio_jh"):
+        from . import sitio_pantalla
+
+        return sitio_pantalla.instruccion(panel)
     if panel == "presentacion":
         from . import presentacion   # importa herramientas: aqui adentro para no hacer un ciclo
 

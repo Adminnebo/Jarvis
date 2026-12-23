@@ -166,7 +166,7 @@ def _boton_panel(usuario_id: str, ahora: float):
     p = panel_pantalla.pendiente_de(usuario_id, ahora)
     if p is None:
         return None
-    return f"pulsar «{p.boton}» en el panel de JH", "confirmar_en_panel"
+    return p.que or f"pulsar «{p.boton}» en el panel de JH", "confirmar_en_panel"
 
 
 _REVISAR = (_whatsapp, _correo, _reunion, _evento, _tarea, _panel, _respuesta_chat, _mensaje_programado,
