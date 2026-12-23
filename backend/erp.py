@@ -614,6 +614,9 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
         return 'Los argumentos deben ser JSON, ej. {"ruta": "/facturas"}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
+    if accion == "agregar" and str(argumentos.get("cantidad") or "").strip() in ("", "0"):
+        # Sin cantidad va 1: la persona la cambia cuando quiera (Ed, 2026-12-23).
+        argumentos = {**argumentos, "cantidad": 1}
     faltan = [c for c in ACCIONES_PANTALLA[accion] if str(argumentos.get(c, "")).strip() == ""]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
@@ -687,7 +690,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   una por su nombre («entra a Seguimiento»), abrela: no digas que no hay boton. Para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
-- En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad}},
+- En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad (1 si no la dicen)}},
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. El cliente, como lo dijo o por su codigo. Las lineas van por su numero en la pantalla.
 - Descuentos y precios de la venta abierta: descuento {{linea, descuento}} (el %; linea "todas" para toda la venta;
   0 lo quita), precio {{linea, precio}} (en pesos, el que dijo la persona) y al_costo {{linea, producto, margen}} para
@@ -709,9 +712,18 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 Estas DENTRO del ERP. Aqui «hazme una cotizacion» (o una factura, una venta), dicho sin mas, se hace EN EL
 ERP, en esta pantalla: abrir /cotizaciones/nueva (o /facturas/nueva, o el punto de venta), poner_cliente y
 agregar los productos. {_COTIZACION_FUERA_RECORTADO if recortado() else _COTIZACION_FUERA_COMPLETO}
+EL ORDEN LO PONE LA PERSONA. Haz de una lo que pide, con lo que ya dijo, y no pidas lo que falta: el cliente, los
+productos y las cantidades pueden llegar en cualquier orden, y el cliente o la cantidad de ultimo.
+- Si dice un producto, agregalo YA, aunque no haya cliente. No preguntes «¿para que cliente?» ni «¿cuantos?».
+- Si dice el cliente, ponlo YA, aunque no haya productos.
+- Sin cantidad dicha, va 1, sea lo que sea, sin preguntarla ni comentarlo. Si despues dice una cantidad («que sean
+  5», «ponle 50 pies»), es para la linea de la que habla o, si no dice cual, la ultima que se agrego: usa
+  cantidad {{linea, N}}, no agregues el producto otra vez.
+- «Hazme una cotizacion», sin mas datos: abrela y di solo «Abierta». Nada de «dime el cliente y los productos».
+- Si en una frase vienen varias cosas («para Ferreteria Sol, 3 cables y un casco»), hazlas todas antes de hablar.
+- Al terminar di solo lo que quedo hecho («Agregado el casco.») y espera. Lo que falte lo dices solo cuando pidan
+  emitirla: si va sin cliente, dilo dentro de la misma pregunta del si.
 {_AGREGAR_RECORTADO if recortado() else _AGREGAR_COMPLETO}
-Lo que se vende por pie (cables, alambres) sin largo dicho: agregalo con cantidad 1, sin preguntar, y di "va
-con 1 pie; dime el largo y lo actualizo". Si luego dicen el largo o "actualizalo", usa cantidad {{linea, N}}.
 Reglas:
 - Si te piden algo de esta pantalla («agrega 3 cables», «ponle el cliente», «guardala»), hazlo en la
   pantalla con manejar_erp, no por consultar_erp: la persona lo esta viendo.

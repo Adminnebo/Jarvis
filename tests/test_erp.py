@@ -376,9 +376,22 @@ def test_el_prompt_del_erp_explica_los_descuentos(en_erp):
     assert "descuento {linea, descuento}" in prompt and "al_costo {linea, producto, margen}" in prompt
 
 
+@pytest.mark.parametrize("extra", [{}, {"cantidad": ""}, {"cantidad": None}, {"cantidad": 0}])
+def test_agregar_sin_cantidad_pone_1(en_erp, extra):
+    _, adjuntos = _manejar("agregar", {"producto": "900001", **extra})
+    assert adjuntos[0]["orden"] == {"accion": "agregar", "producto": "900001", "cantidad": 1}
+
+
+def test_en_el_erp_el_orden_lo_pone_la_persona(en_erp):
+    prompt = cerebro.instrucciones(ED)
+    assert "EL ORDEN LO PONE LA PERSONA" in prompt and "aunque no haya cliente" in prompt
+    assert "va 1, sea lo que sea" in prompt
+
+
 def test_ordenes_mal_armadas(en_erp):
     assert "empieza con «/»" in _manejar("abrir", {"ruta": "https://otro.com"})[0]
-    assert "Falta cantidad" in _manejar("agregar", {"producto": "x"})[0]
+    assert "Falta producto" in _manejar("agregar", {"cantidad": 2})[0]
+    assert "Falta cantidad" in _manejar("cantidad", {"linea": 1})[0]
     assert "Las que hay" in _manejar("borrar_todo", {})[0]
 
 
@@ -627,6 +640,7 @@ def test_por_defecto_el_jarvis_completo_con_el_erp_primero(en_erp, todo_configur
     assert "NO son para agregar" not in texto and "producto (codigo o texto)" not in texto
     assert "se buscan aqui, en List_ProductosIA, y se agregan con manejar_erp por\nsu codigo" in texto
     assert "Dentro del ERP esto es solo cuando piden la de Jarvis de siempre" in texto
+    assert "ahi no se pregunta el cliente ni las cantidades" in texto
     for queda in ("Tabla199", "CATALOGO DE POWER BI", "Enviar por WhatsApp", "Correo (el Gmail", "Cuentas conectadas"):
         assert queda in texto, queda
     # Dentro del ERP el catalogo del ERP va con su encabezado propio, no el de «solo cuando hablen del ERP».

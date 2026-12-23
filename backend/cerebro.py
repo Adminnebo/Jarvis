@@ -403,7 +403,8 @@ emitas otra vez: el PDF se rehace al pedirla o mandarla por su numero."""
             numeracion = "Cotizaciones (de Jarvis, numeradas JV-, aparte de las de JH):"
         if en_erp:
             numeracion = ("(Dentro del ERP esto es solo cuando piden la de Jarvis de siempre; dicho sin mas, la "
-                          "cotizacion se hace en la pantalla del ERP.)\n" + numeracion)
+                          "cotizacion se hace en la pantalla del ERP, y ahi no se pregunta el cliente ni las "
+                          "cantidades: el orden lo pone la persona.)\n" + numeracion)
         texto += f"""
 
 {numeracion}
