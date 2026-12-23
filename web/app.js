@@ -815,6 +815,12 @@ function vieneDeUnPanel() {
   return leerMarca("jarvis_desde_panel") === "1";
 }
 
+/** Un panel lo muestra en un marco con su propia barra (portaljh /jarvis/): «Volver al panel»
+    sobra y abriria el panel dentro del marco. Al de arriba, de otro sitio, no se le puede leer. */
+function dentroDelMarcoDeUnPanel() {
+  try { return window.top.location.origin !== location.origin; } catch (_) { return true; }
+}
+
 $("btn-salir").addEventListener("click", async () => {
   if (!(await confirmar("¿Cerrar sesión en Jarvis?", { si: "Cerrar sesión" }))) return;
   try { await fetch("/salir", { method: "POST", credentials: "same-origin" }); } catch (_) { /* igual se va */ }
@@ -1067,7 +1073,7 @@ async function cargarEstado() {
     if (vieneDeUnPanel()) {
       $("nombre-usuario").textContent = estado.usuario;
       $("nombre-usuario").hidden = false;
-      $("btn-volver").hidden = false;
+      $("btn-volver").hidden = dentroDelMarcoDeUnPanel();
     }
     if (!sesionViva) {
       $("meta").textContent =
