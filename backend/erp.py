@@ -692,11 +692,12 @@ despues, solo el resultado en pocas palabras ("Abierta: COT-3636, contado, 83,82
 siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`:
 - abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
   (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; del menu tambien
-  / (Inicio), /demostracion (Construccion), /seguimiento, /comprobantes-electronicos, /autorizaciones, /mensajes,
+  / (Inicio), /?vista=ecosistema (Ecosistema de Nebo: todas las herramientas, no es la Demostracion), /demostracion (Construccion), /seguimiento, /comprobantes-electronicos, /autorizaciones, /mensajes,
   /caja/turnos (Cierres), /caja/depositos, /compras/ordenes, /compras/recepciones, /compras/facturas, /suplidores,
   /inventario/reorden, /inventario/conteos, /inventario/valor, /pagos (Por pagar), /bancos, /reportes/dgii,
   /reportes/itbis, /contabilidad, /configuracion/empresa, /configuracion/ncf, /configuracion/usuarios. Si piden
-  una por su nombre («entra a Seguimiento»), abrela: no digas que no hay boton. Para un documento
+  una por su nombre («entra a Seguimiento»), abrela: no digas que no hay boton. Si no reconoces la que piden, dilo: no
+  abras otra parecida. Para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
 - En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad (1 si no la dicen)}},
