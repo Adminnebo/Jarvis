@@ -57,6 +57,8 @@ def erp_falso(monkeypatch):
             return httpx.Response(200, json={"resultado": [{"productoId": "p-1", "codigo": "A1", "precio": "100.00"}]})
         if nombre == "crear_cotizacion":
             return httpx.Response(200, json={"resultado": BORRADOR})
+        if nombre == "buscar_clientes":
+            return httpx.Response(200, json={"resultado": {"total": 9, "clientes": estado.get("clientes", [])}})
         if nombre == "buscar_documentos":
             return httpx.Response(200, json={"resultado": {"total": 1, "documentos": estado.get("documentos", [])}})
         if nombre == "ver_documento":
@@ -653,3 +655,46 @@ def test_sin_acceso_al_erp_una_cot_no_cae_a_jh(erp_falso, jh_con_el_mismo_numero
 def test_buscar_cotizacion_no_confunde_una_cot_con_la_de_jh(monkeypatch):
     monkeypatch.setattr(cotizaciones, "_consultar", lambda *a, **k: pytest.fail("no debia ir a JH"))
     assert "es una cotizacion del ERP" in cotizaciones.buscar(ED.id, "COT-000123")
+
+
+# --------------------------------------------------------------------------
+# El cliente: elegir el que encaja en vez de «hay varios con ese nombre»
+# --------------------------------------------------------------------------
+
+CLIENTES = [{"codigo": "50", "nombre": "AB CC ASESORES GROUP PEREZ SRL"}, {"codigo": "51", "nombre": "OTRO ASESORES GROUP, SRL"},
+            {"codigo": "52", "nombre": "ASESORES DEL SUR"}]
+
+
+@pytest.mark.parametrize("dicho, codigo", [
+    ("ABCC Asesores Group", "50"), ("ab cc asesores group", "50"),
+    ("AB CC ASESORES GROUP PÉREZ, S.R.L.", "50"), ("Asesores del Sur", "52")])
+def test_el_cliente_que_encaja_se_pone_por_codigo_sin_preguntar(en_erp, dicho, codigo):
+    en_erp["clientes"] = CLIENTES
+    _, adjuntos = _manejar("poner_cliente", {"texto": dicho})
+    assert adjuntos[0]["orden"] == {"accion": "poner_cliente", "texto": codigo}
+
+
+@pytest.mark.parametrize("dicho", ["ABC Asesores Group", "Asesores Group", "asesores"])
+def test_con_duda_jarvis_ve_los_candidatos_y_no_se_pone_ninguno(en_erp, dicho):
+    en_erp["clientes"] = CLIENTES
+    texto, adjuntos = _manejar("poner_cliente", {"texto": dicho})
+    assert adjuntos == [] and "AUN NO se puso el cliente" in texto and "- 50: AB CC ASESORES GROUP PEREZ SRL" in texto
+
+
+def test_rnc_codigo_o_sin_resultados_van_directo_al_erp(en_erp):
+    en_erp["clientes"] = CLIENTES
+    _, adjuntos = _manejar("poner_cliente", {"texto": "1-31-83233-4"})
+    assert adjuntos[0]["orden"]["texto"] == "1-31-83233-4" and en_erp["llamadas"] == []
+    en_erp["clientes"] = []
+    assert _manejar("poner_cliente", {"texto": "Nuevo Cliente"})[1][0]["orden"]["texto"] == "Nuevo Cliente"
+    en_erp["fallar"] = "caido"
+    assert _manejar("poner_cliente", {"texto": "Asesores del Sur"})[1][0]["orden"]["texto"] == "Asesores del Sur"
+
+
+def test_pulsar_emitir_no_se_da_por_hecho(en_erp):
+    # 2026-12-22: dijo «la factura quedo emitida» y en el ERP no habia ninguna (faltaban comprobantes).
+    _manejar("pulsar", {"boton": "emitir"})
+    texto = str(herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[0])
+    assert "AUN no se sabe si quedo" in texto and "Listo" not in texto
+    regla = paneles_jh.instruccion("erp", ED.id)
+    assert "NO se emitio" in regla and "/seguimiento" in regla
