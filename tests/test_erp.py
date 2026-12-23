@@ -335,6 +335,14 @@ def test_descuento_y_precio_van_a_la_pagina(en_erp):
     assert "Falta descuento" in _manejar("descuento", {"linea": 1})[0]
 
 
+def test_la_foto_en_grande_por_linea_o_por_producto(en_erp):
+    assert _manejar("ver_foto", {"linea": 2})[1][0]["orden"] == {"accion": "ver_foto", "linea": 2}
+    assert _manejar("ver_foto", {"producto": "307095"})[1][0]["orden"] == {"accion": "ver_foto", "producto": "307095"}
+    assert _manejar("ver_foto", {"linea": 1, "producto": "307095"})[1][0]["orden"] == {"accion": "ver_foto", "linea": 1}
+    assert _manejar("cerrar_foto", {})[1][0]["orden"] == {"accion": "cerrar_foto"}
+    assert "Falta la linea" in _manejar("ver_foto", {})[0]
+
+
 def _con_costo(monkeypatch, filas):
     def leer(codigos):
         if isinstance(filas, Exception):
