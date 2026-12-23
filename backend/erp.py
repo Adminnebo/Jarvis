@@ -430,6 +430,8 @@ ACCIONES_PANTALLA = {
     "tocar": ("boton",),
     # Un cuadro del «Ecosistema de Nebo» (KPIs, Marketing, Cobranzas...): solo abre una pantalla, no pide el si.
     "herramienta": ("nombre",),
+    # El tema del ERP de quien mira: Claro, Azul u Oscuro.
+    "tema": ("tema",),
     # La foto en grande: por «linea» de la venta abierta o por «producto»; basta uno (se ve en manejar).
     "ver_foto": (),
     "cerrar_foto": (),
@@ -765,6 +767,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
 - NUNCA digas que algo de la pantalla no se puede cambiar sin haberlo intentado. Si no sale en «Campos», puede estar
   detras de un boton («cambiar (Comprobante)»): tocalo y despues cambia el campo. Si de verdad no esta, di donde se
   cambia (otra pantalla, Configuracion) y ofrece abrirla.
+- tema {{tema}}: el tema del ERP, claro, azul u oscuro («ponlo en oscuro», «modo claro»). De una, sin preguntar.
 - herramienta {{nombre}}: abre un cuadro del Ecosistema de Nebo (Conversaciones, Cobranzas, Marketing, KPIs, Logistica,
   Oficina, la web...) desde cualquier pantalla; no hace falta abrir antes el Ecosistema. Usala tambien cuando pidan
   tocar uno de sus cuadros. Las pantallas del ERP de la lista de arriba, con abrir.
