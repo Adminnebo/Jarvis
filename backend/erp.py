@@ -375,11 +375,13 @@ def confirmar(usuario: str) -> str:
     _pendientes.pop(usuario, None)        # antes de hacerlo: un «si» repetido no lo hace dos veces
     if p is None:
         return "No hay nada del ERP preparado (o ya pasaron 10 minutos). Preparalo otra vez."
-    if p.accion != "pulsar" and not permitido(usuario):
+    if p.accion not in ("pulsar", "cambiar", "tocar") and not permitido(usuario):
         return SIN_ACCESO
-    if p.accion == "pulsar":
+    if p.accion in ("pulsar", "cambiar", "tocar"):
         if not en_la_pantalla(usuario):
             return "Ya no estas en la pestana ERP del portal: abrela y lo preparo otra vez."
+        if p.accion != "pulsar":
+            return _orden({**p.argumentos, "confirmado": True}, HECHO_EN_PANTALLA)
         return _orden({"accion": "pulsar", "boton": p.argumentos["boton"]},
                       f"Pulsado «{p.argumentos['boton']}» en el ERP, pero AUN no se sabe si quedo: mira la pantalla "
                       "nueva. Solo di que quedo si se ve hecho (el documento emitido, con su numero). Si hay un aviso, "
@@ -423,6 +425,9 @@ ACCIONES_PANTALLA = {
     "quitar": ("linea",),
     "nota": ("texto",),
     "pulsar": ("boton",),
+    # Cualquier otro campo o boton a la vista, por su nombre en la pantalla («Sucursal», «Vista», la fecha...).
+    "cambiar": ("campo", "valor"),
+    "tocar": ("boton",),
     # La foto en grande: por «linea» de la venta abierta o por «producto»; basta uno (se ve en manejar).
     "ver_foto": (),
     "cerrar_foto": (),
@@ -431,6 +436,13 @@ ACCIONES_PANTALLA = {
 # «facturar» no va: en el documento solo abre el panel de cobro, y es «emitir» ahi dentro lo que
 # factura. Pedir el si en los dos era confirmar dos veces (Ed, 2026-12-21).
 BOTONES_DEFINITIVOS = {"guardar", "emitir", "cobrar", "anular", "enviar", "descartar", "retirar"}
+# Los otros botones (tocar) van por lo que dicen. Los que guardan, mandan, borran o mueven dinero piden el si; la
+# pantalla tambien los frena (DEFINITIVO, campos.ts del ERP) y avisa con «pedir_si» lo que esta lista no conoce.
+_BOTON_DEFINITIVO = re.compile(
+    r"\b(guard|emit|cobr|anul|envi|mand|descart|retir|elimin|borr|reinici|vaci|confirm|pag(ar|o)|aprob|autoriz|rechaz|public|"
+    r"registr|crear|aplic|cerrar (caja|turno|periodo|sesion)|abrir caja|deposit|recib|import|sincroniz|activ|"
+    r"desactiv|restablec|reenvi|convert|factur|conciliar|revert|devol|suspend|invit|procesa|genera|finaliz|"
+    r"subir|si\b)")
 
 
 def en_la_pantalla(usuario: str) -> bool:
@@ -485,6 +497,10 @@ def se_ofrece_en_pantalla(herramienta: str) -> bool:
     if not recortado():
         return True
     return herramienta in EN_LA_PANTALLA or (herramienta in SIN_TOKEN_TAMBIEN and not configurado())
+
+
+HECHO_EN_PANTALLA = ("Hecho en la pantalla del ERP. Lo que paso de verdad (si lo encontro, si hubo un error) "
+                     "llega con la pantalla nueva: miralo antes de decir que quedo.")
 
 
 def _orden(orden: dict, texto: str):
@@ -620,7 +636,10 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if accion == "agregar" and str(argumentos.get("cantidad") or "").strip() in ("", "0"):
         # Sin cantidad va 1: la persona la cambia cuando quiera (Ed, 2026-12-23).
         argumentos = {**argumentos, "cantidad": 1}
-    faltan = [c for c in ACCIONES_PANTALLA[accion] if str(argumentos.get(c, "")).strip() == ""]
+    if accion == "cambiar" and argumentos.get("valor") == "":
+        argumentos = {**argumentos, "valor": " "}      # vaciar el campo
+    faltan = [c for c in ACCIONES_PANTALLA[accion]
+              if str(argumentos.get(c, "")).strip() == "" and not (accion == "cambiar" and argumentos.get(c) == " ")]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
@@ -644,6 +663,8 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
             return candidatos
     if accion == "al_costo":
         return _precio_al_costo(orden)
+    if accion in ("cambiar", "tocar"):
+        return _campo_o_boton(usuario, accion, orden, argumentos)
     if accion == "pulsar":
         boton = str(orden["boton"]).strip().lower()
         orden["boton"] = boton
@@ -652,8 +673,28 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
                                              "", time.time())
             return (f"Listo para pulsar «{boton}» en la pantalla del ERP (di en una frase que va a pasar: el "
                     "documento, el cliente y el total que se ven)." + confirmacion.al_preparar("confirmar_en_erp"))
-    return _orden(orden, "Hecho en la pantalla del ERP. Lo que paso de verdad (si lo encontro, si hubo un error) "
-                         "llega con la pantalla nueva: miralo antes de decir que quedo.")
+    return _orden(orden, HECHO_EN_PANTALLA)
+
+
+def _sin_acentos(texto) -> str:
+    return unicodedata.normalize("NFD", str(texto or "")).encode("ascii", "ignore").decode().lower()
+
+
+def _campo_o_boton(usuario: str, accion: str, orden: dict, argumentos: dict):
+    """Un campo o un boton que la pantalla muestra y no tiene orden propia. Lo que toca algo de la empresa (un boton
+    que guarda o manda, o cualquier cambio en Configuracion, que avisa la pantalla) queda preparado y pide el si."""
+    orden = {c: v if isinstance(v, bool) else str(v).strip()[:1000] for c, v in orden.items()}
+    if accion == "cambiar" and str(argumentos.get("linea") or "").strip():
+        orden["linea"] = str(argumentos["linea"]).strip()
+    pide_si = str(argumentos.get("pedir_si") or "").strip().lower() in ("true", "1", "si", "sí")
+    if accion == "tocar":
+        pide_si = pide_si or bool(_BOTON_DEFINITIVO.search(_sin_acentos(orden["boton"])))
+    if not pide_si:
+        return _orden(orden, HECHO_EN_PANTALLA)
+    que = (f"pulsar «{orden['boton']}»" if accion == "tocar" else f"cambiar {orden['campo']} a «{orden['valor']}»")
+    _pendientes[usuario] = Pendiente(accion, orden, f"{que} en la pantalla del ERP", "", time.time())
+    return (f"Listo para {que} en la pantalla del ERP (di en una frase que va a pasar)."
+            + confirmacion.al_preparar("confirmar_en_erp"))
 
 
 _COTIZACION_FUERA_COMPLETO = ("La cotizacion de Jarvis de siempre (preparar_cotizacion, emitir_cotizacion...) "
@@ -713,6 +754,14 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   cuanto: pregunta solo el %. Si no dice a que linea, es a todas. Un descuento en pesos no existe en el ERP: dilo y
   ofrece el % o el precio. Si la pantalla avisa que pasa del maximo, que queda bajo el costo o que necesita
   autorizacion, dilo; no pruebes con otro numero.
+- cambiar {{campo, valor, linea}}: CUALQUIER otro campo que se ve en la pantalla, por su nombre en «Campos»
+  (Sucursal, Vista, Comprobante, una fecha, un telefono, una casilla con si o no...). Con linea solo si es de «Campos
+  de cada linea» (el almacen de la linea 2). Valor es la opcion o el texto tal como lo dijo la persona.
+- tocar {{boton}}: cualquier boton de «Otros botones», por lo que dice.
+  Si la pantalla responde que falta el si, repite la misma orden con pedir_si en true.
+- NUNCA digas que algo de la pantalla no se puede cambiar sin haberlo intentado. Si no sale en «Campos», puede estar
+  detras de un boton («cambiar (Comprobante)»): tocalo y despues cambia el campo. Si de verdad no esta, di donde se
+  cambia (otra pantalla, Configuracion) y ofrece abrirla.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
 - Facturar un documento: «facturar» solo abre el panel de cobro (contado o credito, forma de pago), asi que
