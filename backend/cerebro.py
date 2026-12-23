@@ -914,7 +914,7 @@ def _donde_quedaron(usuario: acceso.Usuario) -> str:
     Es un extra: un error aqui no puede ser lo que deje a alguien sin voz.
     """
     try:
-        return continuidad.para_prompt(usuario)
+        return continuidad.para_prompt(usuario) + ventanas.de_donde_viene(usuario.id)
     except Exception as fallo:  # noqa: BLE001
         print(f"  Voz: la sesion abre sin contexto ({type(fallo).__name__}: {fallo}).")
         return ""

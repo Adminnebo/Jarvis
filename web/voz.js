@@ -386,6 +386,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         // transcripcion llega tarde, cuando la respuesta ya empezo, y sin esto lo dicho
         // quedaba debajo de lo que contesto Jarvis.
         avisar("onUsuarioEmpieza", evento.item_id);
+        anotarDicho("usuario", "", evento.item_id);
         break;
 
       case "input_audio_buffer.speech_stopped":
@@ -397,6 +398,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         break;
 
       case "conversation.item.input_audio_transcription.completed":
+        anotarDicho("usuario", evento.transcript?.trim(), evento.item_id);
         if (evento.transcript?.trim()) avisar("onUsuario", evento.transcript.trim(), evento.item_id);
         else avisar("onUsuarioDescartado", evento.item_id);   // ruido: no se dijo nada
         // La transcripcion se cobra aparte, por duracion, y su uso solo llega
@@ -425,6 +427,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
       case "response.output_audio_transcript.done":
         avisar("onRespuestaCompleta", evento.transcript || "");
+        anotarDicho("jarvis", evento.transcript);
         break;
 
       case "response.output_item.added":
@@ -546,7 +549,17 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   let yendose = 0;
   function dejarVoz() {
     if (cerrada || apagando) return;
-    api("/api/voz/sigue", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    // Con lo ultimo que se hablo: la voz de alla es una sesion nueva y sin esto no sabria de que venian hablando.
+    const cuerpo = { panel: opciones.consulta?.().panel || "", turnos: dichos.filter((d) => d.texto).slice(-8).map(({ quien, texto }) => ({ quien, texto })) };
+    api("/api/voz/sigue", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => {});
+  }
+  // Lo hablado en esta sesion. La persona reserva su lugar al empezar a hablar: su transcripcion llega cuando Jarvis ya contesta.
+  const dichos = [];
+  function anotarDicho(quien, texto, id) {
+    const lugar = id && dichos.find((d) => d.id === id);
+    if (lugar) lugar.texto = String(texto || "").slice(0, 600);
+    else dichos.push({ quien, id, texto: String(texto || "").slice(0, 600) });
+    if (dichos.length > 24) dichos.shift();
   }
   // Se avisa apenas empieza a irse: al salir (pagehide) ya no da tiempo al permiso de CORS y el aviso se perdia. Si al salir
   // ese permiso ya esta, se repite para que cuente desde ahi.
@@ -636,6 +649,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   }
 
   function escribir(texto) {
+    anotarDicho("usuario", texto);
     enviar({
       type: "conversation.item.create",
       item: {

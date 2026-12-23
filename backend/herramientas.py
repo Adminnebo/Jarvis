@@ -1407,14 +1407,15 @@ def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
 
 @herramienta(
     "Lleva a la persona a otra ventana del panel (Ecosistema, que es el inicio; Conversaciones, Cotizaciones, Cobranzas, "
-    "Reactivacion, Marketing, ERP, KPIs, Jarvis, Logistica, Web...). La voz sigue sola en la ventana nueva. Para moverte "
-    "DENTRO de la ventana abierta no es esta.",
+    "Reactivacion, Marketing, ERP, KPIs, Jarvis, Logistica, Web...). La voz y lo hablado siguen solos en la ventana nueva. "
+    "Para moverte DENTRO de la ventana abierta no es esta.",
     destino='El nombre de la ventana, ej. "Ecosistema" o "KPIs".',
+    luego='Lo que hay que hacer al llegar, si pidio algo mas que ir, ej. "filtra marzo y dime las ventas". Si no, vacio.',
 )
-def ir_a_ventana(destino: str, usuario: str = ""):
+def ir_a_ventana(destino: str, luego: str = "", usuario: str = ""):
     from . import ventanas
 
-    return ventanas.ir(usuario, destino)
+    return ventanas.ir(usuario, destino, luego)
 
 
 @herramienta(

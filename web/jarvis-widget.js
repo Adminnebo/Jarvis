@@ -554,18 +554,20 @@
       vistas[u.href] = 1;
       todas.push({ t: t, url: u.href, nombre: corto(a.textContent, 40) || a.title });
     });
-    var r = inicio ? todas.filter(function (v) { return /vista=ecosistema/.test(v.url); })[0]
-      : todas.filter(function (v) { return v.t === b; })[0] || todas.filter(function (v) { return v.t.indexOf(b) >= 0; })[0];
-    var url = r && r.url;
+    var eco = todas.filter(function (v) { return /vista=ecosistema/.test(v.url); })[0];
+    var r = inicio ? eco : todas.filter(function (v) { return v.t === b; })[0] || todas.filter(function (v) { return v.t.indexOf(b) >= 0; })[0]
+      || todas.filter(function (v) { return v.t.length > 2 && (" " + b + " ").indexOf(" " + v.t + " ") >= 0; })[0];
+    // Sin enlace directo se pasa por el Ecosistema: el destino ya quedo apuntado en Jarvis y el ERP toca el cuadro al llegar.
+    var url = (r || eco || {}).url;
     // La web de una empresa vive en el mismo sitio que el ERP: su inicio es el del ERP.
-    if (!url && inicio && /^\/sitio\//.test(location.pathname)) {
+    if (!url && /^\/sitio\//.test(location.pathname)) {
       url = location.origin + "/?vista=ecosistema";
       // Dentro del marco del portal, el ERP se abre en el portal.
       try { if (window.top !== window && document.referrer) { var p = new URL(document.referrer).origin; if (p !== location.origin) url = p + "/erp/?vista=ecosistema"; } } catch (e) { /* sin origen: el ERP suelto */ }
     }
     if (!url) {
       return inicio ? "Esta cuenta no tiene el Ecosistema en esta pagina."
-        : "No hay una ventana «" + destino + "» desde aqui." + (todas.length ? " Hay: " + todas.map(function (v) { return v.nombre; }).join(", ") + "." : "") + " Desde el Ecosistema se llega a todas.";
+        : "No hay una ventana «" + destino + "» desde aqui." + (todas.length ? " Hay: " + todas.map(function (v) { return v.nombre; }).join(", ") + "." : "");
     }
     setTimeout(function () {
       var a = document.createElement("a");
@@ -1056,15 +1058,22 @@
     }
   }
 
-  // Venia hablando en la otra ventana del panel y paso a esta: la voz sigue sola (voz.js la dejo apuntada).
+  // Venia hablando en la otra ventana del panel y paso a esta: la voz sigue sola (voz.js la dejo apuntada, con lo que se
+  // hablo). `luego` es lo que pidio hacer al llegar («ve a KPIs y dime las ventas»), por voz o por escrito.
   async function retomarVoz() {
-    if (!encenderVivo || vivo || opciones.getGuion) return;   // la presentacion enciende la suya
+    if (vivo || opciones.getGuion) return;   // la presentacion enciende la suya
     try {
       var como = (performance.getEntriesByType("navigation")[0] || {}).type;
       if (como === "reload" || document.visibilityState !== "visible" || !mismaCasa(document.referrer)) return;
       var r = await fetch(BASE + "/api/voz/sigue", { method: "POST", credentials: "omit",
-        headers: cabeceras({ "Content-Type": "application/json", "X-Jarvis-Panel": opciones.panel }), body: '{"tomar":true}' });
-      if (r.ok && (await r.json()).sigue && !vivo) await encenderVivo();
+        headers: cabeceras({ "Content-Type": "application/json", "X-Jarvis-Panel": opciones.panel }), body: JSON.stringify({ tomar: true, panel: opciones.panel }) });
+      var dato = r.ok ? await r.json() : {};
+      if (dato.sigue && !vivo && encenderVivo) {
+        if (!(await encenderVivo()) || !dato.luego) return;
+        for (var i = 0; i < 60 && vivo && !vivoListo; i++) await dormir(200);
+        if (!vivo) return;
+        burbuja("yo", dato.luego); enviarPantalla(true); vivo.escribir(dato.luego);
+      } else if (dato.luego && !vivo) { abrir(true); preguntar(dato.luego); }
     } catch (e) { /* sin retomar: queda el boton de siempre */ }
   }
   function mismaCasa(url) {
