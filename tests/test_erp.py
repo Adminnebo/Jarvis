@@ -770,3 +770,34 @@ def test_pulsar_emitir_no_se_da_por_hecho(en_erp):
     assert "AUN no se sabe si quedo" in texto and "Listo" not in texto
     regla = paneles_jh.instruccion("erp", ED.id)
     assert "NO se emitio" in regla and "/seguimiento" in regla
+
+
+# --- Cualquier campo o boton que se ve en la pantalla (Ed, 2026-12-23: «cambia la sucursal» y decia que no podia) ---
+
+def test_cambia_cualquier_campo_de_la_pantalla_sin_preguntar(en_erp):
+    _, adjuntos = _manejar("cambiar", {"campo": "Sucursal", "valor": "Centro"})
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "cambiar", "campo": "Sucursal", "valor": "Centro"}}]
+    assert _manejar("cambiar", {"campo": "Almacén", "valor": "ALM2", "linea": 2})[1][0]["orden"]["linea"] == "2"
+    assert _manejar("cambiar", {"campo": "Contacto", "valor": ""})[1][0]["orden"]["valor"] == ""      # vaciarlo
+    assert _manejar("cambiar", {"campo": "Desde texto", "valor": True})[1][0]["orden"]["valor"] is True
+    assert _manejar("tocar", {"boton": "cambiar (Comprobante)"})[1][0]["orden"]["boton"] == "cambiar (Comprobante)"
+    assert "Falta valor" in _manejar("cambiar", {"campo": "Sucursal"})[0]
+
+
+def test_un_boton_que_guarda_o_un_cambio_de_la_empresa_piden_el_si(en_erp):
+    for accion, argumentos in (("tocar", {"boton": "Eliminar línea"}), ("tocar", {"boton": "Sí, guardar"}),
+                               ("tocar", {"boton": "Aplicar", "pedir_si": True}),
+                               ("cambiar", {"campo": "Vigencia", "valor": "30", "pedir_si": "true"})):
+        texto, adjuntos = _manejar(accion, argumentos)
+        assert adjuntos == [] and "confirmar_en_erp" in texto, argumentos
+        _, hecho = herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)
+        orden = hecho[0]["orden"]
+        assert orden["confirmado"] is True and orden["accion"] == accion and "pedir_si" not in orden
+        assert herramientas.ejecutar_completo("confirmar_en_erp", "{}", ED.id)[1] == []
+    # Jarvis no se lo salta: «confirmado» solo lo pone la confirmacion.
+    assert "confirmado" not in _manejar("cambiar", {"campo": "Vigencia", "valor": "30", "confirmado": True})[1][0]["orden"]
+
+
+def test_las_reglas_dicen_que_todo_lo_que_se_ve_se_cambia(en_erp):
+    texto = erp.instruccion_pantalla(ED.id)
+    assert "cambiar {campo, valor, linea}" in texto and "NUNCA digas que algo de la pantalla no se puede" in texto
