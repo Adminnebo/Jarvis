@@ -1201,8 +1201,16 @@ async def negociar_voz(peticion: Request):
     return Response(content=respuesta, media_type="application/sdp")
 
 
+class TurnoQueSigue(BaseModel):
+    quien: str = ""
+    texto: str = ""
+
+
 class PeticionDeSeguir(BaseModel):
     tomar: bool = False
+    lleva: bool = False                 # la pagina sabe tocar el cuadro del Ecosistema (el ERP)
+    panel: str = ""
+    turnos: list[TurnoQueSigue] = []    # lo ultimo que se hablo en la ventana que se va
 
 
 @app.post("/api/voz/sigue")
@@ -1210,8 +1218,9 @@ def seguir_la_voz(peticion_http: Request, peticion: PeticionDeSeguir):
     """La voz en vivo pasa de una ventana del panel a la siguiente (ventanas.py): la que se va la deja, la nueva la toma."""
     usuario = peticion_http.state.usuario.id
     if peticion.tomar:
-        return {"sigue": ventanas.tomar_voz(usuario)}
-    ventanas.dejar_voz(usuario)
+        panel = peticion.panel or peticion_http.headers.get("x-jarvis-panel", "")
+        return ventanas.tomar_voz(usuario, panel, peticion.lleva)
+    ventanas.dejar_voz(usuario, peticion.panel, [t.model_dump() for t in peticion.turnos])
     return {"sigue": True}
 
 

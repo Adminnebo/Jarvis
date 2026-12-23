@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from . import confirmacion
+from . import confirmacion, ventanas
 
 URL_POR_DEFECTO = "https://erp.neboaiconsulting.com"
 RUTA_API = "/api/agentes/v1"
@@ -637,6 +637,7 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
         return 'Los argumentos deben ser JSON, ej. {"ruta": "/facturas"}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
+    ventanas.olvidar_rumbo(usuario)
     if accion == "agregar" and str(argumentos.get("cantidad") or "").strip() in ("", "0"):
         # Sin cantidad va 1: la persona la cambia cuando quiera (Ed, 2026-12-23).
         argumentos = {**argumentos, "cantidad": 1}
@@ -647,6 +648,8 @@ def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
+    if accion == "herramienta":
+        ventanas.poner_rumbo(usuario, str(orden["nombre"]), argumentos.get("luego") or "", "erp")
     if accion == "ver_foto":
         dichos = {c: argumentos[c] for c in ("linea", "producto") if str(argumentos.get(c) or "").strip()}
         if not dichos:
@@ -768,7 +771,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   detras de un boton («cambiar (Comprobante)»): tocalo y despues cambia el campo. Si de verdad no esta, di donde se
   cambia (otra pantalla, Configuracion) y ofrece abrirla.
 - tema {{tema}}: el tema del ERP, claro, azul u oscuro («ponlo en oscuro», «modo claro»). De una, sin preguntar.
-- herramienta {{nombre}}: abre un cuadro del Ecosistema de Nebo (Conversaciones, Cobranzas, Marketing, KPIs, Logistica,
+- herramienta {{nombre, luego?}}: abre un cuadro del Ecosistema de Nebo (Conversaciones, Cobranzas, Marketing, KPIs, Logistica,
   Oficina, la web...) desde cualquier pantalla; no hace falta abrir antes el Ecosistema. Usala tambien cuando pidan
   tocar uno de sus cuadros. Las pantallas del ERP de la lista de arriba, con abrir.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan

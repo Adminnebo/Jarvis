@@ -38,6 +38,7 @@ _OTRO_ALFABETO = re.compile(r"[^\x00-ɏ‐-›€]")
 APARATOS = {
     "navegador": "la web", "web": "la web", "lentes": "los lentes",
     "telefono": "el telefono", "reloj": "el reloj", "texto": "el chat",
+    "ventana": "la voz del panel",
 }
 
 _turnos: dict[str, deque] = {}
