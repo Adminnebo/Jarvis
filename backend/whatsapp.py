@@ -213,9 +213,16 @@ def _archivos_de_productos(codigos: str, tipo: str, nombres: str) -> tuple[list[
     return salida, [f"{NOMBRE[t]} de {titulo_de[c]}" for c, t in faltan]
 
 
-def _archivo_de_cotizacion(numero: str) -> dict:
-    from . import cotizaciones
+def _archivo_de_cotizacion(numero: str, id_usuario: str = "") -> dict:
+    from . import cotizaciones, erp
 
+    try:
+        del_erp = erp.cotizacion_para_envio(id_usuario, numero)
+    except erp.ErrorErp as error:
+        raise ErrorEnvio(str(error)) from None
+    if del_erp:
+        return {"tipo": "cotizacion", "archivo": del_erp["url"], **del_erp}
+    numero = re.sub(r"^\s*JH\s*[-#]?\s*(?=\d)", "", str(numero or ""), flags=re.IGNORECASE)   # «JH-123»: la de JH
     if not cotizaciones.configurado():
         raise ErrorEnvio("Las cotizaciones no estan configuradas.")
     try:
@@ -268,7 +275,7 @@ def preparar(id_usuario: str, numero: str, codigos: str = "", tipo: str = "ambas
     if (codigos or "").strip():
         lista, no_hay = _archivos_de_productos(codigos, tipo, nombres)
     if (cotizacion or "").strip():
-        lista.append(_archivo_de_cotizacion(cotizacion))
+        lista.append(_archivo_de_cotizacion(cotizacion, id_usuario))
 
     if not lista:
         detalle = f" No existe {', '.join(no_hay)}." if no_hay else ""
@@ -342,7 +349,7 @@ def _cuerpo(archivo: dict, destino: str) -> dict:
 
     return {
         "number": destino, "mediatype": "document", "mimetype": "application/pdf",
-        "media": cotizaciones.firmar(archivo["ruta"], FIRMA_ENVIO),
+        "media": archivo.get("url") or cotizaciones.firmar(archivo["ruta"], FIRMA_ENVIO),   # url: la del ERP
         "fileName": cotizaciones.nombre_de_archivo(archivo["titulo"], archivo["referencia"]),
         "caption": f"{MARCA} · Cotización {archivo['referencia']}",
     }

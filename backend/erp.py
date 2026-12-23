@@ -18,6 +18,7 @@ Lo unico que Jarvis decide por su cuenta (Ed, 2026-12-21):
 
 import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -214,6 +215,41 @@ def consultar(accion: str, argumentos_json: str = "{}", usuario: str = "") -> st
         texto += ("\nQuedo en BORRADOR: no tiene numero ni se le puede mandar al cliente todavia. "
                   "Para emitirla usa preparar_en_erp con emitir_cotizacion.")
     return texto
+
+
+def cotizacion_para_envio(usuario: str, numero: str) -> dict | None:
+    """La cotizacion del ERP que se pide mandar, con su PDF; None si es de JH o de Jarvis (no del ERP).
+
+    El ERP y JH usan los mismos numeros para cotizaciones distintas: la COT-000123 y la 123 de JH son de
+    clientes distintos, y una salio por la otra (2026-12-23). «COT-» es siempre del ERP, y un numero pelado
+    dicho dentro del ERP tambien, si el ERP lo tiene. Si no se puede saber, ErrorErp: nunca se adivina."""
+    texto = re.sub(r"\s+", "", str(numero or "")).upper()
+    con_cot = re.fullmatch(r"COT[-.#]?(\d{1,9})", texto)
+    pelado = re.fullmatch(r"\d{1,6}", texto) if en_modo_pantalla(usuario) else None    # 1000001+ es de Jarvis
+    if not con_cot and not pelado:
+        return None
+    if not permitido(usuario):
+        if pelado:
+            raise ErrorErp("No se pudo comprobar esa cotizacion en el ERP y en JH ese numero puede ser de otro "
+                           "cliente: no la mandes; dilo en una frase.")
+        raise ErrorErp("Esa cotizacion es del ERP y no tienes acceso al ERP desde Jarvis. No mandes la de JH con "
+                       "ese numero: es otra.")
+    n = int(con_cot.group(1) if con_cot else texto)
+    r = _llamar("buscar_documentos", {"tipo": "cotizacion", "consulta": f"COT-{n:06d}"}) or {}
+    doc = next((d for d in r.get("documentos") or []
+                if re.sub(r"\D", "", str(d.get("numero") or "")).lstrip("0") == str(n)), None)
+    if doc is None:
+        if pelado:
+            return None
+        raise ErrorErp(f"No existe la cotizacion COT-{n:06d} en el ERP.")
+    if doc.get("estado") != "emitido":
+        raise ErrorErp(f"La {doc['numero']} esta en estado «{doc.get('estado')}»: solo se manda una emitida.")
+    enlace = _llamar("enlace_documento", {"tipo": "documento", "id": doc["documentoId"]}) or {}
+    token = re.search(r"/d/([\w-]+)", str(enlace.get("url") or ""))
+    if not token:
+        raise ErrorErp("El ERP no dio el PDF de esa cotizacion. Dilo; no mandes otra en su lugar.")
+    return {"referencia": doc["numero"], "titulo": doc.get("cliente") or "cliente", "total": doc.get("total"),
+            "url": f"{url_base()}/api/publico/enlaces/{token.group(1)}/pdf"}
 
 
 # --------------------------------------------------------------------------
@@ -447,7 +483,52 @@ def _orden(orden: dict, texto: str):
     return ConAdjuntos(texto, [{"tipo": "pantalla", "orden": orden}])
 
 
-def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
+def _codigo_de_producto(producto) -> str:
+    """El codigo si lo que se pide agregar ya es un codigo ('310473', '307 095', 'QO-240'); si es un nombre, ''."""
+    t = str(producto or "").strip()
+    if re.fullmatch(r"[\d\s]+", t):
+        return re.sub(r"\s+", "", t)
+    return t if re.fullmatch(r"(?=.*\d)[\w./-]+", t) else ""
+
+
+def _productos_de_jh(texto: str) -> list[dict]:
+    """Los productos de JH que mejor encajan, con el mismo buscador de la app. [] si no hay o la base no responde."""
+    from . import cotizaciones, fuentes
+
+    for fuente in dict.fromkeys((cotizaciones.fuente_precios(), cotizaciones.fuente_catalogo())):
+        if not fuente:
+            continue
+        try:
+            filas = fuentes.buscar_en_tabla(fuente, "List_ProductosIA", texto, limite=20)
+        except Exception as error:  # noqa: BLE001 - sin JH, lo busca el ERP
+            print(f"[erp] buscar producto en JH fallo ({type(error).__name__})")
+            continue
+        if filas:
+            return filas
+    return []
+
+
+def _elegir_por_codigo(producto: str) -> str:
+    """Lo que se le devuelve a Jarvis cuando quiso agregar por nombre: los candidatos, para que elija el y agregue
+    por codigo. El ERP, por nombre, solo agrega si hay un unico resultado y si no pregunta cual (2026-12-23)."""
+    lineas = []
+    for f in _productos_de_jh(producto):
+        codigo = str(f.get("Codigo") or "").strip()
+        if codigo:
+            marca, precio = str(f.get("Marca") or "").strip(), f.get("P1")
+            lineas.append(f"- {codigo}: {str(f.get('Descripcion') or '').strip()}" + (f" · {marca}" if marca else "")
+                          + (f" · P1 {precio}" if precio else ""))
+    if not lineas:
+        return ""
+    return ("AUN NO se agrego: falta el codigo. En JH, los que mejor encajan:\n"
+            + "\n".join(lineas)
+            + "\nElige tu el que encaja y llama YA a agregar con su codigo, sin decir nada antes ni preguntar cual. "
+              "No le cambies la marca, la medida ni el color que pidio: si ninguno los tiene, prueba una vez mas "
+              "con la marca bien escrita (la voz la cambia: «miguelex» es Miguelez) y, si tampoco, dilo. Pregunta "
+              "solo si quedan dos igual de validos: di en que se diferencian, en una frase.")
+
+
+def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if not en_la_lista(usuario):
         return SIN_ACCESO
     if not en_la_pantalla(usuario):
@@ -457,7 +538,8 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     if accion not in ACCIONES_PANTALLA:
         return "Esa accion no existe. Las que hay: " + ", ".join(ACCIONES_PANTALLA) + "."
     try:
-        argumentos = json.loads(argumentos_json or "{}")
+        # La voz a veces manda el objeto ya armado en vez del texto JSON.
+        argumentos = argumentos_json if isinstance(argumentos_json, dict) else json.loads(argumentos_json or "{}")
     except json.JSONDecodeError:
         return 'Los argumentos deben ser JSON, ej. {"ruta": "/facturas"}.'
     if not isinstance(argumentos, dict):
@@ -468,6 +550,12 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     orden = {"accion": accion, **{c: argumentos[c] for c in ACCIONES_PANTALLA[accion]}}
     if accion == "abrir" and not str(orden["ruta"]).startswith("/"):
         return "La ruta va dentro del ERP y empieza con «/» (ej. /facturas)."
+    if accion == "agregar":
+        codigo = _codigo_de_producto(orden["producto"])
+        if codigo:
+            orden["producto"] = codigo
+        elif not recortado() and (candidatos := _elegir_por_codigo(str(orden["producto"]))):
+            return candidatos
     if accion == "pulsar":
         boton = str(orden["boton"]).strip().lower()
         orden["boton"] = boton
@@ -485,13 +573,13 @@ _COTIZACION_FUERA_COMPLETO = ("La cotizacion de Jarvis de siempre (preparar_coti
 # Como agregar un producto a la venta abierta. El catalogo del ERP de JH es el mismo de la base de JH (mismos
 # codigos, cargado el 2026-12-04): en el completo Jarvis busca como en la app y agrega por codigo; en el recortado
 # no tiene buscar_en_fuente y se lo pasa al ERP.
-_AGREGAR_COMPLETO = """Para agregar productos: si te dan el codigo, agregar con ese codigo de una. Si lo dicen por nombre,
-buscalo con buscar_en_fuente como en la app (es el mismo catalogo de JH, con los mismos codigos), elige tu el que
-encaja (marca, modelo, medida, color, talla; «la mas barata» por el precio; la voz cambia nombres: «Ferlam» es
-Fairland, «miguelex» es Miguelez) y llama agregar con SU CODIGO. Varios productos: una sola busqueda por producto
-y agregalos seguidos. Si el ERP dice que no encontro ese codigo, es que aun no esta en el ERP: prueba una vez
-agregar por el nombre y, si tampoco, dilo en una frase. Pregunta solo si de verdad quedan dos o mas igual de
-validos, y entonces di cuales en una frase corta."""
+_AGREGAR_COMPLETO = """Para agregar productos, siempre por CODIGO. Si lo dicen por nombre, buscalo con buscar_en_fuente como en la
+app (es el mismo catalogo de JH, con los mismos codigos) o llama agregar con el nombre: te devuelve los de JH que
+mejor encajan, sin agregar nada. Elige tu el que encaja (marca, modelo, medida, color, talla; «la mas barata» por
+el precio; la voz cambia nombres: «Ferlam» es Fairland, «miguelex» es Miguelez) y llama agregar con SU CODIGO.
+No digas «hay varias coincidencias» ni pidas la marca o el codigo si puedes elegir. Si el ERP dice que no encontro
+ese codigo, es que aun no esta en el ERP: dilo en una frase. Pregunta solo si de verdad quedan dos o mas igual de
+validos, y entonces di en que se diferencian en una frase corta."""
 _AGREGAR_RECORTADO = """Para agregar un producto en la pantalla pasale a agregar el nombre o el codigo tal como lo dijo la persona:
 el ERP lo busca en su propio catalogo. Si el ERP dice que hay varios («Hay N productos con ...: codigo descripcion;
 ...»), NO le preguntes a la persona: elige tu el que encaja con lo que pidio (marca, modelo, medida, color, talla;
@@ -518,7 +606,7 @@ siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`
   (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; para un documento
   o una fila, la «ruta» que trae la pantalla (ej. /ventas/<id>).
 - buscar {{texto}}, filtrar {{campo, valor}} (los filtros que muestra la pantalla, con sus opciones).
-- En la venta abierta: poner_cliente {{texto}}, agregar {{producto (codigo o texto), cantidad}},
+- En la venta abierta: poner_cliente {{texto}}, agregar {{producto (su codigo), cantidad}},
   cantidad {{linea, cantidad}}, quitar {{linea}}, nota {{texto}}. Las lineas van por su numero en la pantalla.
 - pulsar {{boton}}: solo los de la lista «Botones» de la pantalla. {", ".join(sorted(BOTONES_DEFINITIVOS))} quedan
   preparados y se pulsan con `confirmar_en_erp` despues del si.
@@ -540,7 +628,8 @@ Reglas:
 - Varias cosas seguidas («ponle a Ferreteria Sol y agrega 2 alambres») van como varias llamadas, en orden.
 - Lo que paso de verdad con cada orden (si lo encontro, si hay varios clientes con ese nombre, si hubo un
   error) llega como respuesta de manejar_erp, con la pantalla nueva: creele a eso. Si algo no salio, dilo y
-  pregunta; no repitas la misma orden esperando otro resultado.
+  pregunta; no repitas la misma orden esperando otro resultado. (Con varios productos parecidos no preguntes:
+  elige, como se explica arriba.)
 - No inventes precios: los pone el ERP. No leas ids ni rutas en voz alta.
 - {"Para lo que no esta en la pantalla (otra factura, deudas, ventas del mes, el stock de un producto) usa "
    "consultar_erp, con el catalogo de mas abajo; no para llenar la venta abierta (eso es manejar_erp)."

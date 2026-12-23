@@ -57,6 +57,8 @@ def erp_falso(monkeypatch):
             return httpx.Response(200, json={"resultado": [{"productoId": "p-1", "codigo": "A1", "precio": "100.00"}]})
         if nombre == "crear_cotizacion":
             return httpx.Response(200, json={"resultado": BORRADOR})
+        if nombre == "buscar_documentos":
+            return httpx.Response(200, json={"resultado": {"total": 1, "documentos": estado.get("documentos", [])}})
         if nombre == "ver_documento":
             return httpx.Response(200, json={"resultado": estado["documento"]})
         if nombre == "emitir_cotizacion":
@@ -265,9 +267,57 @@ def test_fuera_de_la_pestana_erp_no_maneja_nada(erp_falso):
     assert "pestana «ERP»" in texto and adjuntos == []
 
 
+def _jh_con(monkeypatch, filas):
+    pedidos = []
+
+    def buscar(fuente, tabla, texto, limite=20):
+        pedidos.append((tabla, texto))
+        if isinstance(filas, Exception):
+            raise filas
+        return filas
+    monkeypatch.setattr(cotizaciones, "fuente_precios", lambda: "precios")
+    monkeypatch.setattr(cotizaciones, "fuente_catalogo", lambda: "catalogo")
+    monkeypatch.setattr(fuentes, "buscar_en_tabla", buscar)
+    return pedidos
+
+
+JET = {"Codigo": "310473 ", "Descripcion": "PC JET DE NADO SWIM JET INVERTER SUPERFICIAL 200 M3/H FAIRLAND",
+       "Marca": "FAIRLAND", "P1": 100.5}
+
+
+def test_agregar_por_nombre_no_llega_al_erp_sino_con_los_codigos_de_jh(en_erp, monkeypatch):
+    # 2026-12-23: por nombre, el ERP contestaba «Hay N productos... dime cual».
+    pedidos = _jh_con(monkeypatch, [JET])
+    texto, adjuntos = _manejar("agregar", {"producto": "jet de nado superficial", "cantidad": 1})
+    assert adjuntos == [] and pedidos == [("List_ProductosIA", "jet de nado superficial")]
+    assert "AUN NO se agrego" in texto and "- 310473: PC JET DE NADO" in texto and "FAIRLAND · P1 100.5" in texto
+    _, adjuntos = _manejar("agregar", {"producto": "310473", "cantidad": 1})
+    assert adjuntos[0]["orden"]["producto"] == "310473" and len(pedidos) == 1     # con codigo no se busca
+
+
+@pytest.mark.parametrize("filas", [[], RuntimeError("sin conexion")])
+def test_si_jh_no_lo_tiene_o_no_responde_lo_busca_el_erp(en_erp, monkeypatch, filas):
+    _jh_con(monkeypatch, filas)
+    _, adjuntos = _manejar("agregar", {"producto": "producto solo del erp", "cantidad": 1})
+    assert adjuntos[0]["orden"]["producto"] == "producto solo del erp"
+
+
+def test_en_el_recortado_el_nombre_va_directo_al_erp(en_erp, monkeypatch):
+    monkeypatch.setenv("JARVIS_ERP_RECORTADO", "1")
+    pedidos = _jh_con(monkeypatch, [JET])
+    _, adjuntos = _manejar("agregar", {"producto": "jet de nado", "cantidad": 1})
+    assert adjuntos[0]["orden"]["producto"] == "jet de nado" and pedidos == []
+
+
+def test_los_argumentos_tambien_valen_como_objeto(en_erp):
+    _, adjuntos = herramientas.ejecutar_completo(
+        "manejar_erp", json.dumps({"accion": "buscar", "argumentos": {"texto": "jet"}}), ED.id)
+    assert adjuntos[0]["orden"] == {"accion": "buscar", "texto": "jet"}
+
+
 def test_las_ordenes_van_a_la_pagina(en_erp):
-    texto, adjuntos = _manejar("agregar", {"producto": "alambre 14", "cantidad": 3})
-    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "agregar", "producto": "alambre 14", "cantidad": 3}}]
+    texto, adjuntos = _manejar("agregar", {"producto": "307 095", "cantidad": 3})
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "agregar", "producto": "307095", "cantidad": 3}}]
     assert "pantalla nueva" in texto
     _, adjuntos = _manejar("abrir", {"ruta": "/facturas"})
     assert adjuntos[0]["orden"] == {"accion": "abrir", "ruta": "/facturas"}
@@ -356,7 +406,7 @@ def test_dentro_del_erp_la_cotizacion_es_en_el_erp_y_fuera_la_de_siempre(en_erp)
     # Ed (2026-12-22): el Jarvis completo tambien dentro del ERP; nada prohibido.
     assert "Jarvis completo" in dentro and "No uses preparar_cotizacion" not in dentro
     # Ed (2026-12-22): por nombre busca en la base de JH como en la app (mismo catalogo) y agrega por codigo.
-    assert "buscalo con buscar_en_fuente como en la app" in dentro and "llama agregar con SU CODIGO" in dentro
+    assert "siempre por CODIGO" in dentro and "llama agregar con SU CODIGO" in dentro
     assert "No lo busques antes en las bases de JH" not in dentro
     assert "AHORA NO estas dentro del Nebo ERP" not in cerebro.instrucciones(ED)
     assert "manejar_erp" in {h["name"] for h in cerebro.catalogo_de_herramientas(con_conectores=False, usuario=ED)}
@@ -521,7 +571,9 @@ def test_por_defecto_el_jarvis_completo_con_el_erp_primero(en_erp, todo_configur
     assert texto.count("Eres el Copiloto del Nebo ERP") == 1 and texto.count("Jarvis completo") == 1
     assert texto.rstrip().endswith("Pantalla: /facturas/nueva")
     assert "tambien\nvale aqui cuando la pidan" in texto
-    assert "las fuentes de JH NO son para agregar ni buscar lo de la pantalla" in texto
+    # Ninguna regla contradice a la de agregar por codigo (la vieja hacia que Jarvis mandara el nombre al ERP).
+    assert "NO son para agregar" not in texto and "producto (codigo o texto)" not in texto
+    assert "se buscan aqui, en List_ProductosIA, y se agregan con manejar_erp por\nsu codigo" in texto
     assert "Dentro del ERP esto es solo cuando piden la de Jarvis de siempre" in texto
     for queda in ("Tabla199", "CATALOGO DE POWER BI", "Enviar por WhatsApp", "Correo (el Gmail", "Cuentas conectadas"):
         assert queda in texto, queda
@@ -532,3 +584,72 @@ def test_por_defecto_el_jarvis_completo_con_el_erp_primero(en_erp, todo_configur
     fuera = cerebro.instrucciones(ED)
     assert "las fuentes de JH NO son" not in fuera and "Dentro del ERP esto es solo" not in fuera
     assert "Lo de siempre (precios, stock" in fuera
+
+
+# --------------------------------------------------------------------------
+# Mandar por WhatsApp la cotizacion del ERP, no la de JH con el mismo numero
+# --------------------------------------------------------------------------
+# Paso el 2026-12-23: se pidio la del ERP y salio la de JH con el mismo numero, de otro cliente.
+
+COT = {"documentoId": "doc-9", "tipo": "cotizacion", "numero": "COT-000123", "estado": "emitido",
+       "cliente": "CLIENTE DEL ERP", "total": "1000.00"}
+
+
+@pytest.fixture
+def jh_con_el_mismo_numero(monkeypatch):
+    pedidas = []
+
+    def archivo(numero):
+        pedidas.append(numero)
+        return {"referencia": "123", "titulo": "OTRO CLIENTE DE JH", "ruta": "123.pdf"}
+    monkeypatch.setattr(cotizaciones, "configurado", lambda: True)
+    monkeypatch.setattr(cotizaciones, "archivo_para_envio", archivo)
+    return pedidas
+
+
+@pytest.mark.parametrize("dicho", ["COT-000123", "cot 123", "123", "000123"])
+def test_en_el_erp_se_manda_la_del_erp(en_erp, jh_con_el_mismo_numero, dicho):
+    en_erp["documentos"] = [COT]
+    archivo = whatsapp._archivo_de_cotizacion(dicho, ED.id)
+    assert (archivo["referencia"], archivo["titulo"]) == ("COT-000123", "CLIENTE DEL ERP")
+    assert whatsapp._cuerpo(archivo, "18095551234")["media"] == "https://erp.prueba/api/publico/enlaces/tok/pdf"
+    assert jh_con_el_mismo_numero == []
+
+
+def test_fuera_del_erp_el_numero_pelado_es_de_jh_y_cot_es_del_erp(erp_falso, jh_con_el_mismo_numero):
+    erp_falso["documentos"] = [COT]
+    assert whatsapp._archivo_de_cotizacion("123", ED.id)["titulo"] == "OTRO CLIENTE DE JH"
+    assert whatsapp._archivo_de_cotizacion("COT-000123", ED.id)["titulo"] == "CLIENTE DEL ERP"
+
+
+def test_en_el_erp_se_puede_pedir_la_de_jh_y_la_serie_de_jarvis(en_erp, jh_con_el_mismo_numero):
+    en_erp["documentos"] = [COT]
+    whatsapp._archivo_de_cotizacion("JH-123", ED.id)
+    whatsapp._archivo_de_cotizacion("1000001", ED.id)
+    en_erp["documentos"] = []                                   # el ERP no la tiene: es de JH
+    whatsapp._archivo_de_cotizacion("4907", ED.id)
+    assert jh_con_el_mismo_numero == ["123", "1000001", "4907"]
+
+
+@pytest.mark.parametrize("preparar", [
+    lambda e: e.update(fallar="caido"),                          # el ERP no contesta
+    lambda e: e.update(documentos=[]),                           # no existe
+    lambda e: e.update(documentos=[{**COT, "estado": "borrador"}]),
+    lambda e: e.update(documentos=[{**COT, "numero": "COT-010123"}]),
+])
+def test_si_no_se_puede_saber_no_sale_la_de_otro_cliente(en_erp, jh_con_el_mismo_numero, preparar):
+    preparar(en_erp)
+    with pytest.raises(whatsapp.ErrorEnvio):
+        whatsapp._archivo_de_cotizacion("COT-000123", ED.id)
+    assert jh_con_el_mismo_numero == []
+
+
+def test_sin_acceso_al_erp_una_cot_no_cae_a_jh(erp_falso, jh_con_el_mismo_numero):
+    with pytest.raises(whatsapp.ErrorEnvio, match="es del ERP"):
+        whatsapp._archivo_de_cotizacion("COT-000123", OTRO.id)
+    assert jh_con_el_mismo_numero == []
+
+
+def test_buscar_cotizacion_no_confunde_una_cot_con_la_de_jh(monkeypatch):
+    monkeypatch.setattr(cotizaciones, "_consultar", lambda *a, **k: pytest.fail("no debia ir a JH"))
+    assert "es una cotizacion del ERP" in cotizaciones.buscar(ED.id, "COT-000123")
