@@ -28,6 +28,8 @@ TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea"
 ALIAS_TIPOS = {"columnasal100": "cien", "al100": "cien", "100": "cien", "mapadearbol": "mapa", "treemap": "mapa",
                "columnasylineas": "combo", "gauge": "medidor", "dona": "circulo", "anillo": "anillos"}
 TEMAS = ("claro", "oscuro")
+# «valor» puede traer muchas opciones juntas (hay 169 vendedores: unas 4.700 letras).
+LARGO = {"valor": 8000}
 
 FUERA = ("Esto solo sirve con la pestana «KPIs» del portal de JH abierta. Fuera de ahi, para cifras de "
          "Power BI usa consultar_powerbi.")
@@ -44,6 +46,13 @@ def _orden(orden: dict, texto: str):
     return ConAdjuntos(texto, [{"tipo": "pantalla", "orden": orden}])
 
 
+def _texto(v) -> str:
+    """El argumento como texto. Una lista (["Ana", "Luis"]) va como la entiende la pagina: «Ana | Luis»."""
+    if isinstance(v, (list, tuple)):
+        return " | ".join(str(x).strip() for x in v if str(x).strip())
+    return str(v).strip()
+
+
 def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     if not en_la_pantalla(usuario):
         return FUERA
@@ -56,10 +65,10 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
         return 'Los argumentos deben ser JSON, ej. {"filtro": "tienda", "valor": "La Vega"}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
-    faltan = [c for c in ACCIONES[accion] if str(argumentos.get(c, "")).strip() == ""]
+    faltan = [c for c in ACCIONES[accion] if _texto(argumentos.get(c, "")) == ""]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
-    orden = {"accion": accion, **{c: str(argumentos[c]).strip()[:120] for c in ACCIONES[accion]}}
+    orden = {"accion": accion, **{c: _texto(argumentos[c])[: LARGO.get(c, 120)] for c in ACCIONES[accion]}}
     if accion == "tipo_grafica":
         t = orden["tipo"].lower().replace("í", "i").replace("á", "a").replace(" ", "").replace("%", "")
         orden["tipo"] = ALIAS_TIPOS.get(t, t)
@@ -89,7 +98,11 @@ Manejas la pagina con `manejar_kpis`:
 - abrir {pagina}: el id de la lista «Paginas» (ej. ventas_general, antiguedad) o su nombre.
 - filtrar {filtro, valor}: un filtro de la lista «Filtros» por su id (ej. tienda, vendedor, periodo, agrupar,
   fecha, top, empresa, moneda) y el valor: una de sus opciones o parte del nombre ("La Vega", "sergio").
-  Valor "todos" lo quita. Varios filtros = varias llamadas, en orden.
+  Todos los filtros de lista aceptan VARIAS opciones en una sola llamada, separadas con | : "Ana Perez | Luis Gomez",
+  meses "1 | 2 | 3", anos "2025 | 2026". "todos menos A | B" deja fuera esas. "todos" quita el filtro.
+  La llamada reemplaza lo elegido: para agregar o quitar una, manda la lista completa como debe quedar.
+  top (el ranking) es cualquier numero, no unos fijos: "3" muestra los tres primeros.
+  Varios filtros = varias llamadas, en orden.
 - fechas {desde, hasta}: AAAA-MM-DD, para las paginas con rango de fechas ("el mes pasado", "noviembre",
   "este ano": calcula las fechas tu).
 - quitar_filtros {}: vuelve a los filtros de siempre.

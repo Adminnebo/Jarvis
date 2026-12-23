@@ -63,8 +63,20 @@ def test_ordenes_mal_armadas(en_kpis):
 
 
 def test_los_argumentos_largos_se_recortan(en_kpis):
-    orden = _manejar("filtrar", {"filtro": "vendedor", "valor": "x" * 500})[1][0]["orden"]
-    assert len(orden["valor"]) == 120
+    orden = _manejar("filtrar", {"filtro": "vendedor" * 50, "valor": "x" * 9000})[1][0]["orden"]
+    assert len(orden["filtro"]) == 120
+    assert len(orden["valor"]) == 8000
+
+
+def test_varias_opciones_en_un_filtro(en_kpis):
+    valor = lambda v: _manejar("filtrar", {"filtro": "vendedor", "valor": v})[1][0]["orden"]["valor"]
+    todos = " | ".join(f"VENDEDOR NUMERO {i} DE JH" for i in range(169))
+    assert valor(todos) == todos, "las 169 opciones llegan enteras"
+    assert valor(["Ana Perez", " Luis Gomez "]) == "Ana Perez | Luis Gomez"
+    assert valor("todos menos Ana Perez") == "todos menos Ana Perez"
+    assert _manejar("filtrar", {"filtro": "top", "valor": 3})[1][0]["orden"]["valor"] == "3"
+    assert "Falta valor" in _manejar("filtrar", {"filtro": "vendedor", "valor": []})[0]
+    assert "VARIAS" in paneles_jh.instruccion("kpis", USUARIO)
 
 
 
