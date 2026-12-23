@@ -78,14 +78,17 @@ def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     # Recortado y con token, lo que no se ve en la pantalla se le pregunta al ERP: los datos de JH sobran.
     datos_de_jh = not (recortar and erp.configurado())
 
-    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}."""
-    if en_erp:
-        from . import paneles_jh   # importa erp: aqui adentro, como en erp.py
+    # En la pestana KPIs pasaba lo mismo que en el ERP: sus reglas al final, y hablaba en vez de hacer (2026-12-23).
+    from . import kpis_pantalla, paneles_jh   # importan herramientas y erp: aqui adentro, como en erp.py
 
-        bloque_erp = paneles_jh.instruccion("erp", usuario.id).strip()
-        texto += f"\n\n{bloque_erp}"
+    en_kpis = not en_erp and kpis_pantalla.en_la_pantalla(usuario.id)
+
+    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}."""
+    if en_erp or en_kpis:
+        bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis", usuario.id).strip()
+        texto += f"\n\n{bloque_panel}"
         # main.py la manda tambien en `extra` (al final, junto con la pantalla): no se repite.
-        extra = extra.replace(bloque_erp, "").strip()
+        extra = extra.replace(bloque_panel, "").strip()
 
     texto += f"""
 
@@ -317,6 +320,11 @@ Como consultar estas fuentes:
   no "el P1 es 164.44"."""
 
     if powerbi.configurado() and datos_de_jh:
+        if en_kpis:
+            texto += """
+
+(En la pestana KPIs, lo que ya sale en la pagina o en otra de sus paginas se contesta y se cambia ahi con
+manejar_kpis; consultar_powerbi es solo para lo que ninguna pagina tiene.)"""
         texto += f"""
 
 KPI de JH (Power BI):
