@@ -186,7 +186,7 @@ def test_dictado_pide_sesion_y_avisa_si_falla(con_panel, monkeypatch):
 def test_voz_en_vivo_lleva_las_instrucciones_del_panel(con_panel, monkeypatch):
     vistos = {}
 
-    def negociar(oferta, usuario, extra=""):
+    def negociar(oferta, usuario, extra="", **_):
         vistos.update(oferta=oferta, usuario=usuario.nombre, extra=extra)
         return "v=0 respuesta"
 
@@ -202,7 +202,7 @@ def test_voz_en_vivo_lleva_las_instrucciones_del_panel(con_panel, monkeypatch):
 
 def test_voz_sin_panel_no_agrega_nada_y_sin_sesion_no_entra(con_panel, monkeypatch):
     vistos = {}
-    monkeypatch.setattr(cerebro, "negociar_webrtc", lambda o, u, extra="": vistos.setdefault("extra", extra) or "v=0")
+    monkeypatch.setattr(cerebro, "negociar_webrtc", lambda o, u, extra="", **_: vistos.setdefault("extra", extra) or "v=0")
     con_panel.post("/api/voz/sdp?panel=inventado", content="v=0", headers={"Authorization": "Bearer ana.jwt.firma"})
     assert vistos["extra"] == ""
     assert con_panel.post("/api/voz/sdp?panel=cobranzas", content="v=0").status_code == 401

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
-PRUEBA = RAIZ / "tests" / "js" / "orden_vivo.test.mjs"
+PRUEBAS = [str(RAIZ / "tests" / "js" / f"{n}.test.mjs") for n in ("orden_vivo", "voz_apagar")]
 
 
 def _node():
@@ -23,6 +23,6 @@ def _node():
 
 @pytest.mark.skipif(not _node(), reason="sin node para correr las pruebas de JS")
 def test_orden_de_la_voz_en_vivo():
-    salida = subprocess.run([_node(), "--test", str(PRUEBA)], cwd=RAIZ,
+    salida = subprocess.run([_node(), "--test", *PRUEBAS], cwd=RAIZ,
                             capture_output=True, text=True, timeout=60)
     assert salida.returncode == 0, salida.stdout + salida.stderr

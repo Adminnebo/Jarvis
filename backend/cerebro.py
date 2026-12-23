@@ -24,6 +24,7 @@ from . import (
     cotizaciones,
     cotizaciones_jh,
     erp,
+    ventanas,
     esquema,
     fuentes,
     gmail,
@@ -612,6 +613,9 @@ def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuari
     # La pantalla de los paneles de JH solo con uno abierto: en la app o el reloj no hay que manejar.
     catalogo = [h for h in catalogo if h.get("name") not in panel_pantalla.HERRAMIENTAS
                 or (usuario is not None and panel_pantalla.puede_usar(usuario.id, h.get("name")))]
+    # Cambiar de ventana, solo desde una del panel (el ERP tiene la suya).
+    catalogo = [h for h in catalogo if h.get("name") not in ventanas.HERRAMIENTAS
+                or (usuario is not None and ventanas.puede_usar(usuario.id))]
     if usuario is not None and erp.recortado() and erp.en_modo_pantalla(usuario.id):
         # Copiloto del ERP recortado (JARVIS_ERP_RECORTADO=1): lo del ERP y lo personal que sirve alli
         # (erp.EN_LA_PANTALLA). Ni las fuentes de JH para buscar productos, ni la mesa de cotizaciones, ni
@@ -916,7 +920,21 @@ def _donde_quedaron(usuario: acceso.Usuario) -> str:
         return ""
 
 
-def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "") -> dict:
+# La hace el navegador (web/voz.js), que es quien tiene el microfono: aqui solo se ofrece, y solo a la pagina que dice
+# que sabe hacerlo (?apagar=1). El reloj y los lentes tienen su propia forma de colgar.
+APAGAR_VOZ = {
+    "type": "function",
+    "name": "apagar_voz",
+    "description": (
+        "Apaga TU voz en vivo: cierra el microfono y dejas de escuchar. Llamala YA, sin decir nada antes ni despues y sin "
+        "preguntar, cuando te digan que te apagues o que cierres la voz («apagate», «ya puedes apagarte», «apaga la voz», "
+        "«eso es todo, apagate»). NO es para apagar un bot, a Camila ni nada de la pantalla, ni para que te calles un "
+        "momento."),
+    "parameters": {"type": "object", "properties": {}},
+}
+
+
+def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "", apagable: bool = False) -> dict:
     modelo = os.getenv("OPENAI_MODELO_VOZ", "gpt-realtime-2.1")
 
     return {
@@ -951,7 +969,7 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "") -> dict:
             },
             "output": {"voice": os.getenv("JARVIS_VOZ", "marin")},
         },
-        "tools": catalogo_de_herramientas(usuario=usuario),
+        "tools": catalogo_de_herramientas(usuario=usuario) + ([APAGAR_VOZ] if apagable else []),
         "tool_choice": "auto",
     }
 
@@ -965,7 +983,7 @@ def ajustes_de_voz() -> dict:
     }
 
 
-def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "") -> str:
+def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "", apagable: bool = False) -> str:
     """Hace el intercambio SDP con OpenAI en nombre del navegador.
 
     El navegador no puede llamar a api.openai.com directamente: el navegador
@@ -982,7 +1000,7 @@ def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "") -
             # Multipart con dos campos sueltos: el SDP crudo y la sesion.
             files={
                 "sdp": (None, sdp_oferta),
-                "session": (None, json.dumps(configuracion_de_sesion(usuario, extra))),
+                "session": (None, json.dumps(configuracion_de_sesion(usuario, extra, apagable))),
             },
         )
 

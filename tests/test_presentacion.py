@@ -80,7 +80,7 @@ def test_el_guion_es_de_cada_persona_y_se_recorta(con_panel):
 def test_la_voz_lleva_el_guion(con_panel, monkeypatch):
     presentacion.guardar("sb-ana", GUION)
     vistos = {}
-    monkeypatch.setattr(cerebro, "negociar_webrtc", lambda oferta, usuario, extra="": vistos.update(extra=extra) or "v=0")
+    monkeypatch.setattr(cerebro, "negociar_webrtc", lambda oferta, usuario, extra="", **_: vistos.update(extra=extra) or "v=0")
     r = con_panel.post("/api/voz/sdp?panel=presentacion&contexto=portada", content="v=0 oferta", headers=PANEL)
     assert r.status_code == 200
     assert "Chats de Camila" in vistos["extra"] and "portada" in vistos["extra"]

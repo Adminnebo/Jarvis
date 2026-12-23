@@ -42,6 +42,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     basedatos,
     calendario,
     cerebro,
+    ventanas,
     voz_lentes,
     conectores,
     consumo,
@@ -1181,7 +1182,8 @@ async def negociar_voz(peticion: Request):
             extra += "\n\n" + abierto
 
     try:
-        respuesta = cerebro.negociar_webrtc(oferta, peticion.state.usuario, extra)
+        respuesta = cerebro.negociar_webrtc(oferta, peticion.state.usuario, extra,
+                                            apagable=peticion.query_params.get("apagar") == "1")
     except Exception as error:  # noqa: BLE001
         return JSONResponse(status_code=502, content={"error": str(error)})
     voz_registro.al_log(peticion.state.dispositivo, "sesion de voz", "abierta")
@@ -1197,6 +1199,20 @@ async def negociar_voz(peticion: Request):
         pass
 
     return Response(content=respuesta, media_type="application/sdp")
+
+
+class PeticionDeSeguir(BaseModel):
+    tomar: bool = False
+
+
+@app.post("/api/voz/sigue")
+def seguir_la_voz(peticion_http: Request, peticion: PeticionDeSeguir):
+    """La voz en vivo pasa de una ventana del panel a la siguiente (ventanas.py): la que se va la deja, la nueva la toma."""
+    usuario = peticion_http.state.usuario.id
+    if peticion.tomar:
+        return {"sigue": ventanas.tomar_voz(usuario)}
+    ventanas.dejar_voz(usuario)
+    return {"sigue": True}
 
 
 class PeticionDeHablar(BaseModel):

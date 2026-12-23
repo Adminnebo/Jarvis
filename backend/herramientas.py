@@ -1406,6 +1406,18 @@ def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
 
 
 @herramienta(
+    "Lleva a la persona a otra ventana del panel (Ecosistema, que es el inicio; Conversaciones, Cotizaciones, Cobranzas, "
+    "Reactivacion, Marketing, ERP, KPIs, Jarvis, Logistica, Web...). La voz sigue sola en la ventana nueva. Para moverte "
+    "DENTRO de la ventana abierta no es esta.",
+    destino='El nombre de la ventana, ej. "Ecosistema" o "KPIs".',
+)
+def ir_a_ventana(destino: str, usuario: str = ""):
+    from . import ventanas
+
+    return ventanas.ir(usuario, destino)
+
+
+@herramienta(
     "Pulsa en el panel de JH el boton que preparaste con manejar_panel (enviar, guardar, eliminar...), "
     "despues del si de la persona.",
 )
