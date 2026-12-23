@@ -82,6 +82,7 @@ def test_lo_que_falta_o_no_existe_no_llega_a_la_pagina(en_tienda):
 
 def test_mandar_la_solicitud_y_cambiar_la_web_piden_un_si(en_tienda):
     for accion, argumentos, dice in (("pulsar", {"boton": "Solicitar cotización"}, "Solicitar"),
+                                     ("pulsar", {"boton": "Crear cotización"}, "Crear"),
                                      ("pulsar", {"boton": "Enviar"}, "Enviar"),
                                      ("ajustar", {"campo": "tema", "valor": "oscuro"}, "tema"),
                                      ("ajustar", {"campo": "publicar"}, "publicar")):

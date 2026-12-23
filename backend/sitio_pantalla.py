@@ -37,8 +37,9 @@ ACCIONES = {
 }
 OPCIONALES = {"foto": ("producto", "numero"), "agregar": ("cantidad",), "filtrar": ("campo",), "ajustar": ("valor",)}
 CON_PRODUCTO = {"ver": "abrio", "foto": "abrio", "agregar": "agrego"}
-# Ademas de los de panel_pantalla.DEFINITIVOS. «Pedir cotizacion» es el boton que manda la solicitud.
-DEFINITIVOS = ("solicitar", "pedir cotizacion", "pedir mi cotizacion")
+# Ademas de los de panel_pantalla.DEFINITIVOS. «Pedir cotizacion» y «Crear cotizacion» mandan
+# la lista a la empresa (la segunda deja hecha la cotizacion).
+DEFINITIVOS = ("solicitar", "pedir cotizacion", "pedir mi cotizacion", "crear cotizacion")
 MAX_TEXTO = 500
 
 HECHO = ("Hecho en la pagina. Lo que paso de verdad (que producto quedo, si no lo encontro) llega con la pantalla "
@@ -168,7 +169,8 @@ EL ORDEN LO PONE LA PERSONA: no pidas lo que falta.
 - Varias cosas en una frase («busca taladros y agrega el primero»): hazlas todas, en orden, antes de hablar.
 - «Hazme una cotizacion», dicho aqui sin mas, es «Mi cotizacion» de esta web. La de Jarvis, solo si la piden asi
   («por WhatsApp», «la de Jarvis»).
-- Lo que manda la solicitud a la empresa y lo que cambia la web para todos (ajustar, publicar) queda preparado y se
+- Con la lista lista y los datos puestos (escribir nombre, telefono…), «Crear cotizacion» la deja hecha ahi mismo.
+- Lo que manda la solicitud o crea la cotizacion y lo que cambia la web para todos (ajustar, publicar) queda preparado y se
   hace con `confirmar_en_panel` tras UN si. Todo lo demas se hace sin preguntar.
 - Lo que paso de verdad vuelve en «Última orden»: creele a eso y, si no salio, dilo. No inventes precios,
   existencias ni descuentos. No leas rutas ni enlaces en voz alta."""
