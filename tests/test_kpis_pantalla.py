@@ -85,3 +85,41 @@ def test_tipos_nuevos_del_layout_de_power_bi(en_kpis):
                         ("columnas apiladas", "columnasapiladas"), ("combo", "combo"), ("dona", "circulo")):
         assert _manejar("tipo_grafica", {"grafica": "x", "tipo": dicho})[1][0]["orden"]["tipo"] == tipo, dicho
     assert "no existe" in _manejar("tipo_grafica", {"grafica": "x", "tipo": "radar"})[0]
+
+
+def test_dibujar_encima_de_la_pagina(en_kpis):
+    dibujar = lambda a: _manejar("dibujar", a)
+    texto, adjuntos = dibujar({"dibujos": [{"forma": "Círculo", "en": "CUENTAS POR PAGAR (RD$)", "color": "Rojo", "raro": 1},
+                                           {"forma": "flecha", "en": "Por tienda", "parte": "La Vega", "texto": "Mira"}]})
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "dibujar", "dibujos": [
+        {"forma": "circulo", "color": "rojo", "en": "CUENTAS POR PAGAR (RD$)"},
+        {"forma": "flecha", "en": "Por tienda", "parte": "La Vega", "texto": "Mira"}]}}]
+    assert "Ultima orden" in texto
+    uno = dibujar({"forma": "encerrar", "en": "x", "color": "blanco"})[1][0]["orden"]["dibujos"]
+    assert uno == [{"forma": "circulo", "color": "tinta", "en": "x"}], "uno suelto, con alias"
+
+
+def test_dibujar_en_la_pizarra(en_kpis):
+    d = _manejar("dibujar", {"dibujos": [{"forma": "caja", "texto": "Venta", "x": "10%", "y": 20, "w": 0},
+                                         {"forma": "flecha", "desde": [10, 20], "hasta": "Cobro"},
+                                         {"forma": "trazo", "puntos": [[1, 2], [3, 4]]}]})[1][0]["orden"]["dibujos"]
+    assert d[0] == {"forma": "rectangulo", "texto": "Venta", "x": 10.0, "y": 20.0, "w": 0.0}
+    assert d[1] == {"forma": "flecha", "desde": "10,20", "hasta": "Cobro"}
+    assert d[2]["puntos"] == "1,2 3,4"
+    assert _manejar("pizarra", {"estado": "Abrir"})[1][0]["orden"] == {"accion": "pizarra", "estado": "abrir"}
+    assert _manejar("herramienta", {"herramienta": "Lápiz", "color": "rojo"})[1][0]["orden"] == {
+        "accion": "herramienta", "herramienta": "lapiz", "color": "rojo"}
+    assert _manejar("borrar_dibujo", {"cual": "todo"})[1][0]["orden"] == {"accion": "borrar_dibujo", "cual": "todo"}
+
+
+def test_dibujos_mal_armados(en_kpis):
+    for argumentos, dice in (({}, "Falta dibujos"), ({"dibujos": []}, "Falta dibujos"), ({"dibujos": ["x"]}, "Falta dibujos"),
+                             ({"forma": "estrella"}, "forma no existe"), ({"forma": "circulo", "color": "rosado"}, "color no existe"),
+                             ({"forma": "texto", "x": "izquierda"}, "como numero"), ({"forma": "texto", "x": "nan"}, "como numero"),
+                             ({"dibujos": [{"forma": "circulo"}] * 41}, "demasiados")):
+        texto, adjuntos = _manejar("dibujar", argumentos)
+        assert dice in texto and adjuntos == [], argumentos
+    assert "Falta cual" in _manejar("borrar_dibujo", {})[0]
+    assert "La pizarra se puede" in _manejar("pizarra", {"estado": "romper"})[0]
+    assert "herramienta no existe" in _manejar("herramienta", {"herramienta": "sierra"})[0]
+    assert "DIBUJAS" in paneles_jh.instruccion("kpis", USUARIO)

@@ -9,6 +9,7 @@ El contrato esta en el portal: jh-panel-completo, kpis/public/jarvis.js.
 """
 
 import json
+import math
 
 from . import paneles_jh
 
@@ -21,6 +22,10 @@ ACCIONES = {
     "tipo_grafica": ("grafica", "tipo"),
     "tema": ("tema",),
     "accesos": (),
+    "dibujar": ("dibujos",),
+    "borrar_dibujo": ("cual",),
+    "pizarra": ("estado",),
+    "herramienta": ("herramienta",),
 }
 TIPOS = ("barras", "columnas", "puntos", "circulo", "apiladas", "tabla", "linea", "area", "avance", "anillos",
          "columnasapiladas", "cien", "combo", "mapa", "medidor")
@@ -31,8 +36,26 @@ TEMAS = ("claro", "oscuro")
 # «valor» puede traer muchas opciones juntas (hay 169 vendedores: unas 4.700 letras).
 LARGO = {"valor": 8000}
 
+# Dibujar encima de la pagina o en la pizarra (portal: kpis/public/dibujo.js).
+FORMAS = ("circulo", "rectangulo", "flecha", "linea", "subrayar", "resaltar", "foco", "texto", "trazo")
+ALIAS_FORMAS = {"encerrar": "circulo", "ovalo": "circulo", "cuadro": "rectangulo", "caja": "rectangulo",
+                "recuadro": "rectangulo", "marcar": "resaltar", "resaltado": "resaltar", "subrayado": "subrayar",
+                "enfocar": "foco", "nota": "texto", "raya": "linea", "dibujo": "trazo"}
+COLORES = ("rojo", "naranja", "amarillo", "verde", "azul", "tinta")
+ALIAS_COLORES = {"blanco": "tinta", "negro": "tinta"}
+ESTADOS_PIZARRA = ("abrir", "cerrar", "limpiar")
+HERRAMIENTAS = ("mover", "lapiz", "resaltador", "laser", "flecha", "rectangulo", "circulo", "texto", "borrador",
+                "deshacer", "rehacer", "cerrar")
+TOPE_DIBUJOS = 40
+# campo de un dibujo -> largo maximo
+CAMPOS_DIBUJO = {"en": 120, "parte": 120, "texto": 240, "nombre": 60, "desde": 120, "hasta": 120, "puntos": 3000}
+NUMEROS_DIBUJO = ("x", "y", "w", "h", "segundos")
+
 FUERA = ("Esto solo sirve con la pestana «KPIs» del portal de JH abierta. Fuera de ahi, para cifras de "
          "Power BI usa consultar_powerbi.")
+
+HECHO = ("Hecho en la pagina de KPIs. Lo que paso de verdad (si encontro la opcion, si hubo un error) llega con la "
+         "pantalla nueva, en «Ultima orden»: miralo antes de decir que quedo.")
 
 
 def en_la_pantalla(usuario: str) -> bool:
@@ -53,6 +76,55 @@ def _texto(v) -> str:
     return str(v).strip()
 
 
+def _llano(v) -> str:
+    return _texto(v).lower().translate(str.maketrans("áéíóú", "aeiou"))
+
+
+def _dibujos(argumentos: dict):
+    """La lista de dibujos ya limpia, o el texto del error. Acepta uno suelto ({"forma": ...}) o {"dibujos": [...]}."""
+    lista = argumentos.get("dibujos", [argumentos] if "forma" in argumentos else None)
+    if isinstance(lista, dict):
+        lista = [lista]
+    if not isinstance(lista, list) or not lista or not all(isinstance(d, dict) for d in lista):
+        return 'Falta dibujos: una lista, ej. {"dibujos": [{"forma": "circulo", "en": "CUENTAS POR PAGAR (RD$)"}]}.'
+    if len(lista) > TOPE_DIBUJOS:
+        return f"Son demasiados dibujos en una llamada (maximo {TOPE_DIBUJOS})."
+    limpios = []
+    for d in lista:
+        forma = _llano(d.get("forma", ""))
+        forma = ALIAS_FORMAS.get(forma, forma)
+        if forma not in FORMAS:
+            return "Esa forma no existe. Las que hay: " + ", ".join(FORMAS) + "."
+        limpio = {"forma": forma}
+        color = _llano(d.get("color", ""))
+        color = ALIAS_COLORES.get(color, color)
+        if color and color not in COLORES:
+            return "Ese color no existe. Los que hay: " + ", ".join(COLORES) + "."
+        if color:
+            limpio["color"] = color
+        for campo, largo in CAMPOS_DIBUJO.items():
+            v = d.get(campo)
+            # Un punto puede venir como [40, 20]; los puntos de un trazo, como [[1, 2], [3, 4]].
+            if isinstance(v, (list, tuple)):
+                v = " ".join(",".join(str(n) for n in p) if isinstance(p, (list, tuple)) else str(p) for p in v) \
+                    if campo == "puntos" else ",".join(str(n) for n in v)
+            if v is not None and str(v).strip():
+                limpio[campo] = str(v).strip()[:largo]
+        for campo in NUMEROS_DIBUJO:
+            v = d.get(campo)
+            if v is None or v == "":
+                continue
+            try:
+                n = float(str(v).replace("%", ""))
+            except ValueError:
+                return f"«{campo}» va como numero (de 0 a 100)."
+            if not math.isfinite(n):
+                return f"«{campo}» va como numero (de 0 a 100)."
+            limpio[campo] = n
+        limpios.append(limpio)
+    return limpios
+
+
 def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     if not en_la_pantalla(usuario):
         return FUERA
@@ -65,6 +137,9 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
         return 'Los argumentos deben ser JSON, ej. {"filtro": "tienda", "valor": "La Vega"}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
+    if accion == "dibujar":
+        dibujos = _dibujos(argumentos)
+        return dibujos if isinstance(dibujos, str) else _orden({"accion": accion, "dibujos": dibujos}, HECHO)
     faltan = [c for c in ACCIONES[accion] if _texto(argumentos.get(c, "")) == ""]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
@@ -83,8 +158,19 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
             v = orden[c]
             if len(v) != 10 or v[4] != "-" or v[7] != "-" or not (v[:4] + v[5:7] + v[8:]).isdigit():
                 return f"«{c}» va como AAAA-MM-DD (ej. 2026-12-01)."
-    return _orden(orden, "Hecho en la pagina de KPIs. Lo que paso de verdad (si encontro la opcion, si hubo un "
-                         "error) llega con la pantalla nueva, en «Ultima orden»: miralo antes de decir que quedo.")
+    if accion == "pizarra":
+        orden["estado"] = _llano(orden["estado"])
+        if orden["estado"] not in ESTADOS_PIZARRA:
+            return "La pizarra se puede: " + ", ".join(ESTADOS_PIZARRA) + "."
+    if accion == "herramienta":
+        orden["herramienta"] = _llano(orden["herramienta"])
+        if orden["herramienta"] not in HERRAMIENTAS:
+            return "Esa herramienta no existe. Las que hay: " + ", ".join(HERRAMIENTAS) + "."
+        color = _llano(argumentos.get("color", ""))
+        color = ALIAS_COLORES.get(color, color)
+        if color in COLORES:
+            orden["color"] = color
+    return _orden(orden, HECHO)
 
 
 def instruccion(usuario_id: str = "") -> str:
@@ -111,6 +197,26 @@ Manejas la pagina con `manejar_kpis`:
   columnasapiladas, cien = columnas al 100 %, combo = columnas y lineas, mapa = mapa de arbol, medidor).
   "todas" en grafica cambia todas las que admitan ese tipo.
 - tema {claro|oscuro}. accesos {}: abre la pantalla de Accesos (solo super admins).
+Tambien DIBUJAS, encima de la pagina o en una pizarra en blanco, para senalar y explicar:
+- dibujar {dibujos: [...]}: todos los de una explicacion en UNA llamada. Cada uno: {forma, en, parte, texto, color,
+  nombre, segundos}. forma: circulo, rectangulo, flecha, linea, subrayar, resaltar, foco (oscurece lo demas),
+  texto o trazo. en = el titulo COMPLETO de una tarjeta, grafica o tabla de esta pagina, tal como sale en la
+  pantalla (hay titulos parecidos); parte = algo de adentro: una barra, tienda, vendedor o fila por su nombre, o
+  "valor" para el numero. texto = un letrero corto, opcional. color: rojo, naranja, amarillo, verde, azul o tinta.
+  segundos = se borra solo (si es solo una senal de paso).
+  Ej.: {"dibujos": [{"forma": "circulo", "en": "CUENTAS POR PAGAR (RD$) (del día)", "texto": "71 % bajo la meta"},
+  {"forma": "flecha", "en": "FACTURACIONES VS COBROS POR TIENDA (RD$) (ACUMULADO)", "parte": "JH LA VEGA"}]}
+- pizarra {estado: abrir|cerrar|limpiar}: el lienzo en blanco, para esquemas y explicaciones. Ahi «en» no sirve
+  para cuadros de la pagina. Cajas y circulos con texto se acomodan solos en fila; el texto es su nombre. Unelos
+  con {"forma": "flecha", "desde": "Venta", "hasta": "Cobro", "texto": "30 días"}. Para ubicar tu: x, y (esquina de
+  arriba a la izquierda), w, h, de 0 a 100 del ancho y del alto. trazo: puntos "x,y x,y x,y" con esa misma escala.
+- borrar_dibujo {cual}: todo, ultimo, jarvis (solo los tuyos) o el nombre, texto o titulo del que sobra.
+- herramienta {herramienta, color}: le pone a la persona en la mano lapiz, resaltador, laser (tinta que desaparece),
+  flecha, rectangulo, circulo, texto o borrador; mover = volver a usar la pagina; deshacer, rehacer, cerrar.
+Dibuja cuando te lo pidan ("encierra", "senala", "marcame", "dibuja", "explicamelo en la pizarra") o cuando te pidan
+explicar algo de la pantalla y senalarlo ayude: uno o dos dibujos bastan. Antes de otra explicacion borra los tuyos;
+los de la persona no los borres sin que lo pida. En «Dibujos» de la pantalla sale lo que la persona marco y sobre que
+cuadro: si dice "esto" o "aqui" despues de marcar algo, se refiere a eso.
 Reglas:
 - Lo que paso de verdad con cada orden llega en «Ultima orden» de la pantalla nueva: creele a eso. Si algo no
   salio (opcion que no existe, varias que coinciden, pagina sin permiso), dilo y pregunta; no repitas la misma
