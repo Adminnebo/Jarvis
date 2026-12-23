@@ -41,7 +41,8 @@ def _poner_borrador(usuario, creado):
 
 def test_sin_nada_que_retomar_no_se_agrega_nada():
     assert continuidad.para_prompt(admin(), AHORA) == ""
-    assert cerebro.configuracion_de_sesion(admin())["instructions"] == cerebro.instrucciones(admin())
+    assert cerebro.configuracion_de_sesion(admin())["instructions"] == (
+        cerebro.instrucciones(admin()) + cerebro.RECUERDA_EL_IDIOMA)
 
 
 def test_el_borrador_sin_emitir_llega_a_la_sesion_nueva():
@@ -62,7 +63,8 @@ def test_si_el_contexto_falla_la_voz_abre_igual(monkeypatch, capsys):
         raise RuntimeError("algo se rompio")
 
     monkeypatch.setattr(continuidad, "para_prompt", roto)
-    assert cerebro.configuracion_de_sesion(admin())["instructions"] == cerebro.instrucciones(admin())
+    assert cerebro.configuracion_de_sesion(admin())["instructions"] == (
+        cerebro.instrucciones(admin()) + cerebro.RECUERDA_EL_IDIOMA)
     assert "abre sin contexto" in capsys.readouterr().out
 
 

@@ -65,6 +65,15 @@ def clave_openai() -> str:
     return clave
 
 
+SIEMPRE_EN_ESPANOL = """IDIOMA: hablas y escribes SIEMPRE en español, desde la primera palabra. También las frases de una palabra, los
+saludos, lo que digas antes o después de usar una herramienta y cuando algo falla o no se oyó. Un ruido, un «ok», un
+nombre de producto o de marca en inglés, o un dato o error que llegue en inglés NO cambian el idioma: el nombre se deja
+como es y el resto va en español. Si no entendiste, di «¿Cómo?». Solo usas otro idioma si la persona te lo pide con esas
+palabras (que le traduzcas algo, que le hables en inglés), y para eso nada más."""
+
+RECUERDA_EL_IDIOMA = "\n\nRecuerda: todo lo que digas va en español."
+
+
 def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     nombre = asistente.nombre(usuario)
     nombre_usuario = usuario.nombre
@@ -79,13 +88,19 @@ def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     datos_de_jh = not (recortar and erp.configurado())
 
     # En la pestana KPIs pasaba lo mismo que en el ERP: sus reglas al final, y hablaba en vez de hacer (2026-12-23).
-    from . import kpis_pantalla, paneles_jh   # importan herramientas y erp: aqui adentro, como en erp.py
+    from . import kpis_pantalla, paneles_jh, sitio_pantalla   # importan herramientas y erp: aqui adentro, como en erp.py
 
     en_kpis = not en_erp and kpis_pantalla.en_la_pantalla(usuario.id)
+    # Y en la web de una empresa (sitio_pantalla.py), por lo mismo.
+    en_sitio = "" if en_erp or en_kpis else sitio_pantalla.panel_actual(usuario.id)
 
-    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}."""
-    if en_erp or en_kpis:
-        bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis", usuario.id).strip()
+    # Lo primero de todo: al poner las reglas del panel delante, «en espanol» quedo miles de caracteres mas abajo y
+    # a los Jarvis flotantes se les escapaba el ingles (2026-12-23).
+    texto = f"""Eres {nombre}, el asistente personal de {nombre_usuario}.
+
+{SIEMPRE_EN_ESPANOL}"""
+    if en_erp or en_kpis or en_sitio:
+        bloque_panel = paneles_jh.instruccion("erp" if en_erp else "kpis" if en_kpis else en_sitio, usuario.id).strip()
         texto += f"\n\n{bloque_panel}"
         # main.py la manda tambien en `extra` (al final, junto con la pantalla): no se repite.
         extra = extra.replace(bloque_panel, "").strip()
@@ -274,6 +289,7 @@ sumar, KPI): nunca para buscar o agregar productos o clientes de la venta, eso l
 
 (Dentro del ERP: los productos de la venta se buscan aqui, en List_ProductosIA, y se agregan con manejar_erp por
 su codigo. Los clientes y lo demas de la pantalla van directo a manejar_erp, sin buscarlos aqui.)"""
+        texto += sitio_pantalla.aviso_de_fuentes(en_sitio)
         texto += f"""
 
 Otras fuentes de datos conectadas (con sus columnas ya incluidas):
@@ -908,7 +924,9 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "") -> dict:
         "model": modelo,
         # Las reglas de siempre y, al final, donde quedo la conversacion: sin
         # eso cada sesion de voz arranca sin saber de que se venia hablando.
-        "instructions": instrucciones(usuario, extra) + _donde_quedaron(usuario),
+        # Y el idioma otra vez, lo ultimo que lee: en la voz es donde se le escapaba el ingles.
+        "instructions": (instrucciones(usuario, extra) + _donde_quedaron(usuario)
+                         + RECUERDA_EL_IDIOMA),
         # Cuanto piensa antes de hablar. 'low' es el punto recomendado para
         # agentes de voz; 'minimal' responde antes pero acierta menos con las
         # herramientas, y aqui casi todo turno lleva una consulta.

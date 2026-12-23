@@ -20,7 +20,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 
-from . import confirmacion, paneles_jh
+from . import confirmacion, paneles_jh, sitio_pantalla
 
 # Los paneles de JH que se manejan con esto (el ERP, KPIs y la presentacion tienen lo suyo).
 PANELES = ("conversaciones", "cotizaciones", "cobranzas", "marketing", "reactivacion")
@@ -55,6 +55,8 @@ class Pendiente:
     boton: str
     panel: str
     creado: float
+    orden: dict | None = None      # en la web de una empresa: la orden entera (sitio_pantalla.py)
+    que: str = ""
 
 
 _pendientes: dict[str, Pendiente] = {}
@@ -80,7 +82,7 @@ def panel_actual(usuario: str) -> str:
 
 def puede_usar(usuario_id: str, herramienta: str) -> bool:
     """Solo se ofrecen con un panel de JH abierto: en la app, el reloj o el ERP no hay pantalla que manejar."""
-    return bool(panel_actual(usuario_id))
+    return bool(panel_actual(usuario_id)) or sitio_pantalla.en_la_pantalla(usuario_id)
 
 
 def _orden(orden: dict, texto: str):
@@ -93,7 +95,9 @@ HECHO = ("Hecho en el panel. Lo que paso de verdad (si lo encontro, si hay vario
          "la pantalla nueva, en «Ultima orden»: miralo antes de decir que quedo.")
 
 
-def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
+def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
+    if sitio_pantalla.en_la_pantalla(usuario):
+        return sitio_pantalla.manejar(usuario, accion, argumentos_json)
     panel = panel_actual(usuario)
     if not panel:
         return FUERA
@@ -101,8 +105,9 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     if accion not in ACCIONES:
         return "Esa accion no existe. Las que hay: " + ", ".join(ACCIONES) + "."
     try:
-        argumentos = json.loads(argumentos_json or "{}")
-    except json.JSONDecodeError:
+        # El modelo a veces los manda ya como objeto, no como texto JSON.
+        argumentos = argumentos_json if isinstance(argumentos_json, dict) else json.loads(argumentos_json or "{}")
+    except (json.JSONDecodeError, TypeError):
         return 'Los argumentos deben ser JSON, ej. {"boton": "Nuevo chat"} o {"fila": 3}.'
     if not isinstance(argumentos, dict):
         return "Los argumentos deben ser un objeto JSON."
@@ -130,8 +135,10 @@ def confirmar(usuario: str):
     _pendientes.pop(usuario, None)       # antes de hacerlo: un «si» repetido no lo pulsa dos veces
     if p is None:
         return "No hay ningun boton del panel preparado (o ya pasaron 10 minutos). Preparalo otra vez."
-    if panel_actual(usuario) != p.panel:
+    if (panel_actual(usuario) or sitio_pantalla.panel_actual(usuario)) != p.panel:
         return "Ya no estas en el panel donde se preparo: vuelve a abrirlo y lo preparo otra vez."
+    if p.orden:
+        return _orden({**p.orden, "confirmado": True}, sitio_pantalla.HECHO)
     return _orden({"accion": "pulsar", "boton": p.boton, "confirmado": True}, HECHO)
 
 

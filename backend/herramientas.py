@@ -1391,10 +1391,12 @@ def manejar_kpis(accion: str, argumentos: str = "{}", usuario: str = ""):
 @herramienta(
     "Maneja la pantalla del panel de JH que la persona tiene abierto (conversaciones, cotizaciones, "
     "cobranzas, marketing, reactivacion): abrir una pestana o seccion, buscar, filtrar, abrir una fila o chat, "
-    "llenar un campo o pulsar un boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
-    accion="abrir, buscar, filtrar, abrir_fila, escribir o pulsar.",
+    "llenar un campo o pulsar un boton. En la web de una empresa: buscar productos, ver uno, abrir su foto y "
+    "armar la cotizacion. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
+    accion="La accion: abrir, buscar, filtrar, abrir_fila, escribir o pulsar; en la web de una empresa, tambien "
+           "ver, foto, agregar, cantidad, quitar, cerrar, volver o ajustar.",
     argumentos='Argumentos en JSON, ej. {"destino": "No leidas"}, {"fila": 3}, {"campo": "Mensaje", '
-               '"texto": "Hola"} o {"boton": "Enviar"}.',
+               '"texto": "Hola"}, {"boton": "Enviar"} o {"producto": "taladro", "cantidad": 2}.',
 )
 def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
     from . import panel_pantalla
