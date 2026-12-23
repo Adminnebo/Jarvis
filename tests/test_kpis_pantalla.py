@@ -123,3 +123,30 @@ def test_dibujos_mal_armados(en_kpis):
     assert "La pizarra se puede" in _manejar("pizarra", {"estado": "romper"})[0]
     assert "herramienta no existe" in _manejar("herramienta", {"herramienta": "sierra"})[0]
     assert "DIBUJAS" in paneles_jh.instruccion("kpis", USUARIO)
+
+
+def test_los_argumentos_tambien_valen_como_objeto(en_kpis):
+    # 2026-12-23: la voz manda el objeto ya armado y la orden se perdia («the JSON object must be str...»).
+    _, adjuntos = herramientas.ejecutar_completo(
+        "manejar_kpis", json.dumps({"accion": "abrir", "argumentos": {"pagina": "ranking"}}), USUARIO)
+    assert adjuntos[0]["orden"] == {"accion": "abrir", "pagina": "ranking"}
+
+
+def test_fechas_sin_final_van_hasta_hoy(en_kpis):
+    for hasta in ({}, {"hasta": ""}, {"hasta": None}):
+        orden = _manejar("fechas", {"desde": "2026-01-01", **hasta})[1][0]["orden"]
+        assert orden["desde"] == "2026-01-01" and len(orden["hasta"]) == 10 and orden["hasta"] >= "2026-12-23"
+    assert "Falta desde" in _manejar("fechas", {"hasta": "2026-11-30"})[0]
+
+
+def test_en_kpis_sus_reglas_van_primero_y_una_sola_vez(en_kpis):
+    from backend import acceso, cerebro
+
+    usuario = acceso.Usuario(USUARIO, "Ed", "admin")
+    bloque = paneles_jh.instruccion("kpis", USUARIO)
+    texto = cerebro.instrucciones(usuario, "Algo mas.\n\n" + bloque + "\n\nPANTALLA: ranking")
+    assert texto.count("HAZ LO QUE TE PIDEN, DE UNA") == 1
+    assert texto.index("HAZ LO QUE TE PIDEN, DE UNA") < texto.index("AL GRANO")
+    assert "Algo mas." in texto and "PANTALLA: ranking" in texto
+    paneles_jh._activos.clear()
+    assert "HAZ LO QUE TE PIDEN, DE UNA" not in cerebro.instrucciones(usuario)

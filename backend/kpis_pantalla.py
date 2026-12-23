@@ -10,6 +10,8 @@ El contrato esta en el portal: jh-panel-completo, kpis/public/jarvis.js.
 
 import json
 import math
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from . import paneles_jh
 
@@ -125,14 +127,15 @@ def _dibujos(argumentos: dict):
     return limpios
 
 
-def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
+def manejar(usuario: str, accion: str, argumentos_json: str | dict = "{}"):
     if not en_la_pantalla(usuario):
         return FUERA
     accion = (accion or "").strip().lower()
     if accion not in ACCIONES:
         return "Esa accion no existe. Las que hay: " + ", ".join(ACCIONES) + "."
     try:
-        argumentos = json.loads(argumentos_json or "{}")
+        # La voz a veces manda el objeto ya armado en vez del texto JSON.
+        argumentos = argumentos_json if isinstance(argumentos_json, dict) else json.loads(argumentos_json or "{}")
     except json.JSONDecodeError:
         return 'Los argumentos deben ser JSON, ej. {"filtro": "tienda", "valor": "La Vega"}.'
     if not isinstance(argumentos, dict):
@@ -140,6 +143,9 @@ def manejar(usuario: str, accion: str, argumentos_json: str = "{}"):
     if accion == "dibujar":
         dibujos = _dibujos(argumentos)
         return dibujos if isinstance(dibujos, str) else _orden({"accion": accion, "dibujos": dibujos}, HECHO)
+    if accion == "fechas" and _texto(argumentos.get("desde") or "") and not _texto(argumentos.get("hasta") or ""):
+        # «Desde enero»: sin final, hasta hoy (hora de JH; el servidor corre en UTC).
+        argumentos = {**argumentos, "hasta": datetime.now(ZoneInfo("America/Santo_Domingo")).strftime("%Y-%m-%d")}
     faltan = [c for c in ACCIONES[accion] if _texto(argumentos.get(c, "")) == ""]
     if faltan:
         return f"Falta {', '.join(faltan)} para {accion}."
@@ -178,8 +184,20 @@ def instruccion(usuario_id: str = "") -> str:
 graficas y filtros. Lo que se ve llega como «pantalla» (en la voz, como dato que reemplaza al anterior): la pagina
 abierta, la lista de paginas, los filtros con su valor y sus opciones, y cada grafica con su tipo, los tipos que
 admite y sus datos. Contesta con esas cifras exactas, como quien lo esta viendo, corto y directo; no leas tablas
-enteras si no te lo piden. Antes de cada orden no digas nada ("la abro", "dame un momento"); despues, solo el
-resultado en pocas palabras.
+enteras si no te lo piden.
+HAZ LO QUE TE PIDEN, DE UNA. Lo que se cambia aqui es solo como se ve la pagina: nada es definitivo, asi que no
+pidas confirmacion ni permiso.
+- Si piden ver, abrir, filtrar, cambiar, comparar, ordenar o senalar algo, llama YA a manejar_kpis en ese mismo turno,
+  sin decir nada antes ("la abro", "dame un momento"). Nunca contestes que lo vas a hacer ni expliques como se hace.
+- El orden lo pone la persona y las cosas pueden venir sueltas: «ponme el ranking», luego «solo cinco», luego «de La
+  Vega», luego «desde enero». Cada una se suma a lo que ya esta puesto; no vuelvas a preguntar lo anterior.
+- Si falta un detalle, no lo preguntes: deja el filtro como esta o usa lo mas normal (sin ano, el actual; «desde enero»
+  sin final, hasta hoy; sin decir grafica, la que se esta hablando o la unica que admite ese tipo).
+- Si no usan el nombre exacto, elige tu lo que encaja: la voz cambia nombres de tiendas, vendedores y paginas. Lo que
+  piden puede estar en otra pagina de la lista: abrela y aplica alli el filtro, todo seguido.
+- Varias cosas en una frase = todas las llamadas, en orden, y hablas una sola vez al final.
+- Despues, una frase de pocas palabras con lo que quedo («Ranking, los cinco primeros.») y espera. No leas cifras que
+  no pidieron, no describas la pagina ni ofrezcas otra cosa: la persona la esta viendo.
 Manejas la pagina con `manejar_kpis`:
 - abrir {pagina}: el id de la lista «Paginas» (ej. ventas_general, antiguedad) o su nombre.
 - filtrar {filtro, valor}: un filtro de la lista «Filtros» por su id (ej. tienda, vendedor, periodo, agrupar,
@@ -189,8 +207,9 @@ Manejas la pagina con `manejar_kpis`:
   La llamada reemplaza lo elegido: para agregar o quitar una, manda la lista completa como debe quedar.
   top (el ranking) es cualquier numero, no unos fijos: "3" muestra los tres primeros.
   Varios filtros = varias llamadas, en orden.
-- fechas {desde, hasta}: AAAA-MM-DD, para las paginas con rango de fechas ("el mes pasado", "noviembre",
-  "este ano": calcula las fechas tu).
+- fechas {desde, hasta}: AAAA-MM-DD (sin hasta = hasta hoy), para las paginas con rango de fechas ("el mes pasado", "noviembre",
+  "este ano": calcula las fechas tu). Si la pagina tiene un solo dia (filtro «fecha»), usa filtrar con ese dia; si
+  pidieron un rango, pon el ultimo dia y di que esa pagina es de un solo dia.
 - quitar_filtros {}: vuelve a los filtros de siempre.
 - tipo_grafica {grafica, tipo}: grafica = su titulo (o parte) tal como sale en «Graficas»; tipo = uno de los que
   esa grafica admite (barras, columnas, puntos, circulo, apiladas, tabla, linea, area, avance, anillos,
@@ -218,8 +237,10 @@ explicar algo de la pantalla y senalarlo ayude: uno o dos dibujos bastan. Antes 
 los de la persona no los borres sin que lo pida. En «Dibujos» de la pantalla sale lo que la persona marco y sobre que
 cuadro: si dice "esto" o "aqui" despues de marcar algo, se refiere a eso.
 Reglas:
-- Lo que paso de verdad con cada orden llega en «Ultima orden» de la pantalla nueva: creele a eso. Si algo no
-  salio (opcion que no existe, varias que coinciden, pagina sin permiso), dilo y pregunta; no repitas la misma
-  orden esperando otro resultado.
+- Lo que paso de verdad con cada orden llega en «Ultima orden» de la pantalla nueva: creele a eso y no digas que
+  quedo si ahi no quedo. Si algo no salio, arreglalo tu antes de hablar: si la opcion no existe, prueba la mas parecida
+  de las que te da; si coinciden varias, la que mejor encaja, y di su nombre completo; si es otra accion o otro filtro,
+  usalo. No repitas la misma orden igual. Pregunta solo si quedan dos igual de validas, en una frase corta. Si es falta
+  de permiso o esa pagina no lo tiene, dilo en una frase.
 - Si te preguntan una cifra que no esta en esta pagina, abre la pagina que la tiene; si ninguna la tiene, usa
   consultar_powerbi si la tienes. No inventes cifras."""
