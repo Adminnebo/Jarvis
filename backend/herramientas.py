@@ -749,7 +749,9 @@ def _whatsapp_disponible() -> bool:
     codigos="Opcional: codigos de productos separados por coma",
     tipo="Para productos: 'imagen', 'ficha' o 'ambas'. Solo lo que pidieron",
     nombres="Opcional: descripcion de cada producto, en el mismo orden y separadas por '|'",
-    cotizacion="Opcional: numero de cotizacion a mandar: de Jarvis (JV-00002 o 1000001) o de JH (3813)",
+    cotizacion="Opcional: numero de cotizacion a mandar: de Jarvis (JV-00002 o 1000001), de JH (3813) o del ERP "
+               "(COT-000123, con su COT-: sin el, 123 es otra, de otro cliente). "
+               "Dentro del ERP, un numero pelado es del ERP; si piden la de JH, JH-123",
 )
 def preparar_envio_whatsapp(numero: str, codigos: str = "", tipo: str = "ambas",
                             nombres: str = "", cotizacion: str = "", usuario: str = "") -> str:
@@ -1361,7 +1363,7 @@ def preparar_en_erp(accion: str, argumentos: str = "{}", usuario: str = "") -> s
     "boton. Las acciones y sus argumentos vienen en tus instrucciones de este turno.",
     disponible=_erp_pantalla_disponible,
     accion="abrir, buscar, filtrar, poner_cliente, agregar, cantidad, quitar, nota o pulsar.",
-    argumentos='Argumentos en JSON, ej. {"producto": "alambre 14", "cantidad": 3} o {"boton": "guardar"}.',
+    argumentos='Argumentos en JSON, ej. {"producto": "307095", "cantidad": 3} o {"boton": "guardar"}.',
 )
 def manejar_erp(accion: str, argumentos: str = "{}", usuario: str = ""):
     from . import erp

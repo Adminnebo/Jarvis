@@ -1509,6 +1509,11 @@ def buscar(id_usuario: str, consulta: str) -> str:
     if not texto:
         raise ErrorCotizacion("Dime de que cliente o que numero de cotizacion busco.")
 
+    # 0. «COT-000123» es del ERP; la 123 de JH es otra, de otro cliente. No se cae al numero.
+    if re.search(r"\bCOT\s*[-.#]?\s*\d", texto, re.IGNORECASE):
+        return (f"«{texto}» es una cotizacion del ERP, no de JH: buscala con consultar_erp (buscar_documentos). "
+                "La de JH con ese mismo numero es de otro cliente; no la uses.")
+
     # 1. Numero JV explicito -> cotizaciones de Jarvis. Si es de la serie que
     # Jarvis guarda en JH ("JV 1000001"), se busca como numero suelto.
     numero_jv = _normalizar_jv(texto)

@@ -269,8 +269,8 @@ sumar, KPI): nunca para buscar o agregar productos o clientes de la venta, eso l
         if en_erp:
             texto += """
 
-(Dentro del ERP, las fuentes de JH NO son para agregar ni buscar lo de la pantalla: eso va directo a
-manejar_erp con el texto tal cual. Usalas para lo demas.)"""
+(Dentro del ERP: los productos de la venta se buscan aqui, en List_ProductosIA, y se agregan con manejar_erp por
+su codigo. Los clientes y lo demas de la pantalla van directo a manejar_erp, sin buscarlos aqui.)"""
         texto += f"""
 
 Otras fuentes de datos conectadas (con sus columnas ya incluidas):

@@ -155,7 +155,7 @@ def test_whatsapp_a_un_solo_contacto_por_nombre_va_de_una(monkeypatch):
     monkeypatch.setattr(whatsapp, "instancia_propia", lambda usuario: ("jarvis-propia", "18495057268"))
     monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", "Jonas Perez"))
     monkeypatch.setattr(whatsapp, "_archivo_de_cotizacion",
-                        lambda ref: {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
+                        lambda ref, _uid="": {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
     texto = whatsapp.preparar("u1", "Jonas", cotizacion="JV-00001")
     assert "llama a confirmar_envio_whatsapp ahora mismo, sin preguntar" in texto
     assert "quedo enviado a Jonas Perez, con ese nombre completo" in texto
@@ -174,7 +174,7 @@ def test_whatsapp_a_un_numero_dado_puede_ir_de_una(monkeypatch):
     monkeypatch.setattr(whatsapp, "instancia_propia", lambda usuario: ("jarvis-propia", "18495057268"))
     monkeypatch.setattr(whatsapp, "_destino", lambda usuario, numero: ("18095550000", ""))
     monkeypatch.setattr(whatsapp, "_archivo_de_cotizacion",
-                        lambda ref: {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
+                        lambda ref, _uid="": {"tipo": "cotizacion", "referencia": ref, "titulo": "CLIENTE"})
     texto = whatsapp.preparar("u1", "8095550000", cotizacion="JV-00001")
     assert "llama a confirmar_envio_whatsapp ahora mismo, sin preguntar" in texto
 
