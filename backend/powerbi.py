@@ -22,6 +22,7 @@ Detalle del diseno y de las medidas: Jarvis-investigaciones/KPI-jarvis-diagnosti
 PowerBI-medidas-V9.md (fuera del repo).
 """
 
+import difflib
 import json
 import os
 import sys
@@ -43,10 +44,12 @@ LOGIN = "https://login.microsoftonline.com"
 # reemplaza en cuanto exista (JARVIS_POWERBI_CLIENT_ID).
 CLIENTE_PUBLICO = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
 
-# Espacio «JH ELECTROALAMBRES» y sus dos conjuntos de datos de KPI.
+# Espacio «JH ELECTROALAMBRES» y sus conjuntos de datos de KPI.
 GRUPO_JH = "41c102f4-38d1-4190-959c-b9426f7bf114"
 DATASET_KPI_JH = "be38a0c3-92a3-4aec-aed5-756fba43010f"        # JH ELECTROALAMBRES V9 sql server
 DATASET_GERENCIA_JH = "c25be0b9-388b-4844-a398-7ece9ab4fca6"   # KPI'S POR GERENCIA V1
+DATASET_MARCAS_JH = "4ab79b1f-3e57-492b-9bb8-331fab112adc"     # Reunión Marcas Azure
+INFORMES = {"kpi": "JH ELECTROALAMBRES V9", "gerencia": "KPI'S POR GERENCIA", "marcas": "Reunión Marcas Azure"}
 
 RD = timezone(timedelta(hours=-4))   # Republica Dominicana, sin horario de verano
 MAX_FILAS = 60
@@ -75,6 +78,8 @@ def grupo() -> str:
 def dataset(cual: str) -> str:
     if cual == "gerencia":
         return _env("JARVIS_POWERBI_DATASET_GERENCIA", DATASET_GERENCIA_JH)
+    if cual == "marcas":
+        return _env("JARVIS_POWERBI_DATASET_MARCAS", DATASET_MARCAS_JH)
     return _env("JARVIS_POWERBI_DATASET_KPI", DATASET_KPI_JH)
 
 
@@ -368,6 +373,7 @@ PRE = "Hist_BalancesPrestamos"
 CON = "Hist_ContabEstadoIngresos"
 VE = "Hist_VentasEmpresa"
 ANT = "Hist_AnalisisAntiguedadClientes"
+MAR = "Hist_VentasVendedorMarcas"
 
 
 def _rango_texto(desde: date, hasta: date) -> str:
@@ -585,12 +591,74 @@ def _antiguedad_cxc(p):
     return "gerencia", q, f"Antiguedad de saldos por cobrar al {corte.strftime('%d-%m-%Y')}"
 
 
+_marcas: tuple[float, list[str]] = (0.0, [])
+
+
+def _lista_marcas() -> list[str]:
+    """Las marcas del informe, tal como estan escritas. Cache de una hora."""
+    global _marcas
+    if not _marcas[1] or time.time() - _marcas[0] > 3600:
+        filas = dax("marcas", f"EVALUATE VALUES({_c(MAR, 'MARCA')})")
+        _marcas = (time.time(), sorted(str(v) for f in filas for v in f.values() if v))
+    return _marcas[1]
+
+
+def _elegir_marcas(dicho) -> list[str]:
+    """De lo que dijeron («leviton», «eaton | siemens») a las marcas exactas. Si hay una igual manda esa: «LS»
+    no arrastra a todas las que llevan esas dos letras, que sumadas darian una cifra falsa."""
+    partes = dicho if isinstance(dicho, (list, tuple)) else str(dicho).split("|")
+    hay, elegidas = _lista_marcas(), []
+    for parte in (str(x).strip() for x in partes):
+        if not parte:
+            continue
+        q = parte.casefold()
+        suyas = ([m for m in hay if m.strip().casefold() == q]
+                 or [m for m in hay if q in m.casefold()])
+        if not suyas:
+            parecidas = difflib.get_close_matches(parte.upper(), [m.strip() for m in hay], n=5, cutoff=0.5)
+            raise ErrorPowerBI(f"no hay una marca «{parte}» en el informe."
+                               + (f" Parecidas: {', '.join(parecidas)}. Vuelve a llamar con la que encaje." if parecidas else ""))
+        elegidas += [m for m in suyas if m not in elegidas]
+    return elegidas
+
+
+def _ventas_por_marca(p):
+    desde, hasta = _rango(p)
+    agrupar = _opcion(p, "agrupar", ("marca", "vendedor", "marca y vendedor", "mes", "total"))
+    orden = {"facturado": "Facturado", "pedidos": "Pedidos"}[_opcion(p, "orden", ("facturado", "pedidos"))]
+    marca, vendedor, fecha = _c(MAR, "MARCA"), _c(MAR, "VENDEDOR"), _c(MAR, "FECHA")
+    filtros = [_entre(MAR, "FECHA", desde, hasta)]
+    cuales = ""
+    if p.get("marca"):
+        elegidas = _elegir_marcas(p["marca"])
+        if elegidas:
+            filtros.append(f"TREATAS({{{', '.join(_texto(m) for m in elegidas)}}}, {marca})")
+            nombres = [m.strip() for m in elegidas]
+            cuales = " de " + ", ".join(nombres[:12]) + (f" y {len(nombres) - 12} mas" if len(nombres) > 12 else "")
+    if p.get("vendedor"):
+        filtros.append(_contiene(MAR, "VENDEDOR", p["vendedor"]))
+    facturado = f"SUM({_c(MAR, 'MONTO FACTURADO (RD$)')})"
+    medidas = [("Facturado", facturado), ("Pedidos", f"SUM({_c(MAR, 'MONTO DEL PEDIDO')})")]
+    titulo = f"Ventas por marca{cuales} {_rango_texto(desde, hasta)}"
+    if agrupar == "mes":
+        base = _resumen([fecha], filtros, medidas).removeprefix("EVALUATE ")
+        q = (f'EVALUATE GROUPBY(ADDCOLUMNS({base}, "Mes", FORMAT({fecha}, "yyyy-MM")), [Mes], '
+             '"Facturado", SUMX(CURRENTGROUP(), [Facturado]), "Pedidos", SUMX(CURRENTGROUP(), [Pedidos])) '
+             "ORDER BY [Mes]")
+        return "marcas", q, titulo + ", mes por mes"
+    grupos = {"marca": [marca], "vendedor": [vendedor], "marca y vendedor": [marca, vendedor], "total": []}[agrupar]
+    if agrupar in ("marca", "vendedor"):   # que parte es de todas las marcas (o de todos los vendedores)
+        medidas.append(("% de lo facturado", f"DIVIDE({facturado}, CALCULATE({facturado}, ALL({grupos[0]})))"))
+    q = _resumen(grupos, filtros, medidas, orden=orden if grupos else "", top=_top(p, 20) if grupos else 0)
+    return "marcas", q, titulo + ("" if agrupar == "total" else f", por {agrupar}")
+
+
 _MONTOS = {"Facturado", "Cobrado", "Pedidos", "Ganancia bruta", "Meta facturado", "Meta cobrado", "Costo",
            "Ganancia neta", "Meta facturacion", "Meta cobros", "CxC", "CxP", "Inventario", "CxP + prestamos",
            "Balance", "En transito", "Total", "Ingresos", "Costos", "Gastos", "Ganancia", "Credito",
            "Contado", "Monto pedidos", "Mas de 30 dias", "Meta CxC", "Meta CxP",
            "Meta CxP + prestamos", "Meta inventario"} | {a for a, _ in _RANGOS}
-_PCTS = {"% facturado", "% cobrado", "% pedidos", "Margen bruto", "Margen neto"}
+_PCTS = {"% facturado", "% cobrado", "% pedidos", "Margen bruto", "Margen neto", "% de lo facturado"}
 
 CATALOGO: dict[str, Consulta] = {
     "ventas_por_tienda": Consulta(
@@ -602,6 +670,18 @@ CATALOGO: dict[str, Consulta] = {
         {"desde": "", "hasta": "", "vendedor": "parte del nombre, opcional", "tienda": f"opcional: {_TIENDAS}",
          "top": "cuantos, por defecto 15"},
         _ventas_por_vendedor),
+    "ventas_por_marca": Consulta(
+        "Facturado y pedidos por marca de producto (informe Reunión Marcas Azure, paginas INFORME DE MARCAS y VENTA "
+        "POR MARCA). Para 'ventas por marca', 'que marca vende mas', 'cuanto se vendio de tal marca', 'quien vende "
+        "mas de tal marca' (marca + agrupar vendedor), 'como va tal marca' (agrupar mes).",
+        {"desde": "AAAA-MM-DD, por defecto el dia 1 del mes", "hasta": "por defecto hoy",
+         "marca": "una o varias separadas con |, opcional", "vendedor": "parte del nombre, opcional",
+         "agrupar": "marca | vendedor | marca y vendedor | mes | total (por defecto marca)",
+         "orden": "facturado | pedidos", "top": "cuantos, por defecto 20"},
+        _ventas_por_marca,
+        montos="Montos en pesos, como los trae el informe de marcas.",
+        nota="Dilo solo si preguntan por eso: lo cobrado no viene por marca, y la suma de las marcas puede no dar "
+             "igual que el total de ventas del informe general (para el total usa ventas_por_tienda)."),
     "avance_metas": Consulta(
         "Lo facturado, cobrado y pedido en el mes, la semana o el año en curso contra la meta, con el % "
         "de cumplimiento (paginas VENTAS TD% y KPIS GENERALES B). Para 'como vamos', 'vamos a la meta'.",
@@ -719,7 +799,7 @@ def consultar(nombre: str, parametros: str | dict = "{}") -> str:
     except ErrorPowerBI as error:
         return (f"Error: {error} Si urge, usa la fuente KPIS con consultar_fuente y di claramente que el "
                 f"dato sale de la base y no de Power BI.")
-    informe = "JH ELECTROALAMBRES V9" if cual == "kpi" else "KPI'S POR GERENCIA"
+    informe = INFORMES[cual]
     cuando = actualizado(cual)
     lineas = [f"{encabezado}. Fuente: Power BI de JH («{informe}»{', ' + cuando if cuando else ''}). "
               f"{consulta.montos}"]

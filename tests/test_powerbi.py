@@ -17,6 +17,7 @@ def pbi(monkeypatch):
     monkeypatch.setattr(powerbi, "hoy_rd", lambda: date(2026, 12, 21))
     powerbi.olvidar_token()
     powerbi._refrescos.clear()
+    monkeypatch.setattr(powerbi, "_marcas", (0.0, []))
     estado = {"dax": [], "respuestas": [], "login": []}
 
     def manejar(request: httpx.Request) -> httpx.Response:
@@ -170,3 +171,39 @@ def test_vendedor_sin_meta_no_dice_infinity(pbi):
                          [{"x[VENDEDOR]": "ANA", "[% facturado]": "Infinity", "[% cobrado]": "NaN"}]]
     texto = powerbi.consultar("avance_metas", {"agrupar": "vendedor"})
     assert "% facturado: sin meta" in texto and "Infinity" not in texto and "NaN" not in texto
+
+
+_LISTA = [{"Hist_VentasVendedorMarcas[MARCA]": m} for m in ("ACME", "LS", "PULSAR", "ACME PRO", None)]
+
+
+def test_ventas_por_marca_va_al_informe_de_marcas(pbi, monkeypatch):
+    rutas = []
+    api = powerbi._api
+    monkeypatch.setattr(powerbi, "_api", lambda m, r, **k: (rutas.append(r), api(m, r, **k))[1])
+    pbi["respuestas"] = [[{"Hist_VentasVendedorMarcas[MARCA]": "ACME", "[Facturado]": 1500.0, "[Pedidos]": 20.0,
+                           "[% de lo facturado]": 0.25}]]
+    texto = powerbi.consultar("ventas_por_marca", {})
+    assert all(powerbi.DATASET_MARCAS_JH in r for r in rutas)
+    assert "RD$ 1,500.00" in texto and "25.0 %" in texto and "Reunión Marcas Azure" in texto
+    assert "[MONTO FACTURADO (RD$)]" in pbi["dax"][0] and "DATE(2026,12,1)" in pbi["dax"][0]
+    assert pbi["dax"][0].startswith("EVALUATE TOPN(20,")
+
+
+def test_una_marca_igual_no_arrastra_a_las_que_la_contienen(pbi):
+    pbi["respuestas"] = [_LISTA, []]
+    powerbi.consultar("ventas_por_marca", {"marca": "ls | acme", "agrupar": "vendedor"})
+    assert 'TREATAS({"LS", "ACME"}, ' in pbi["dax"][1] and "PULSAR" not in pbi["dax"][1]
+    pbi["respuestas"] = [[]]
+    powerbi.consultar("ventas_por_marca", {"marca": "puls", "agrupar": "mes"})
+    assert '{"PULSAR"}' in pbi["dax"][2] and "GROUPBY(" in pbi["dax"][2]   # la lista ya estaba guardada
+
+
+def test_una_marca_que_no_existe_da_las_parecidas(pbi):
+    pbi["respuestas"] = [_LISTA]
+    texto = powerbi.consultar("ventas_por_marca", {"marca": "pulsor"})
+    assert texto.startswith("Error") and "PULSAR" in texto and len(pbi["dax"]) == 1
+
+
+def test_en_kpis_sabe_donde_estan_las_marcas(pbi):
+    from backend import kpis_pantalla
+    assert "marcas_informe" in kpis_pantalla.instruccion() and "ventas_por_marca" in kpis_pantalla.instruccion()

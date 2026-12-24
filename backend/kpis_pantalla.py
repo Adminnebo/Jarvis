@@ -389,5 +389,7 @@ Reglas:
   de las que te da; si coinciden varias, la que mejor encaja, y di su nombre completo; si es otra accion o otro filtro,
   usalo. No repitas la misma orden igual. Pregunta solo si quedan dos igual de validas, en una frase corta. Si es falta
   de permiso o esa pagina no lo tiene, dilo en una frase.
+- Ventas por marca (Leviton, Eaton...): si quieren verlas, abre marcas_informe («INFORME DE MARCAS») y filtra por
+  marca o vendedor; si solo preguntan la cifra y no esta a la vista, usa consultar_powerbi con ventas_por_marca.
 - Si te preguntan una cifra que no esta en esta pagina, abre la pagina que la tiene; si ninguna la tiene, usa
   consultar_powerbi si la tienes. No inventes cifras."""
