@@ -391,5 +391,6 @@ Reglas:
   de permiso o esa pagina no lo tiene, dilo en una frase.
 - Ventas por marca (Leviton, Eaton...): si quieren verlas, abre marcas_informe («INFORME DE MARCAS») y filtra por
   marca o vendedor; si solo preguntan la cifra y no esta a la vista, usa consultar_powerbi con ventas_por_marca.
+  La rentabilidad por marca (costo, ganancia, margen) no sale en ninguna pagina: siempre con ventas_por_marca.
 - Si te preguntan una cifra que no esta en esta pagina, abre la pagina que la tiene; si ninguna la tiene, usa
   consultar_powerbi si la tienes. No inventes cifras."""

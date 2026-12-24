@@ -207,3 +207,11 @@ def test_una_marca_que_no_existe_da_las_parecidas(pbi):
 def test_en_kpis_sabe_donde_estan_las_marcas(pbi):
     from backend import kpis_pantalla
     assert "marcas_informe" in kpis_pantalla.instruccion() and "ventas_por_marca" in kpis_pantalla.instruccion()
+
+
+def test_rentabilidad_por_marca(pbi):
+    powerbi.consultar("ventas_por_marca", {"orden": "margen", "top": 5})
+    q = pbi["dax"][0]
+    assert "[COSTO DE LOS PRODUCTOS (RD$)]" in q and q.endswith("ORDER BY [Margen bruto] DESC")
+    powerbi.consultar("ventas_por_marca", {"agrupar": "mes"})
+    assert '"Ganancia bruta", [Facturado] - [Costo]' in pbi["dax"][1]

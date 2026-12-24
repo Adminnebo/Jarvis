@@ -625,7 +625,8 @@ def _elegir_marcas(dicho) -> list[str]:
 def _ventas_por_marca(p):
     desde, hasta = _rango(p)
     agrupar = _opcion(p, "agrupar", ("marca", "vendedor", "marca y vendedor", "mes", "total"))
-    orden = {"facturado": "Facturado", "pedidos": "Pedidos"}[_opcion(p, "orden", ("facturado", "pedidos"))]
+    ordenes = {"facturado": "Facturado", "pedidos": "Pedidos", "ganancia": "Ganancia bruta", "margen": "Margen bruto"}
+    orden = ordenes[_opcion(p, "orden", tuple(ordenes))]
     marca, vendedor, fecha = _c(MAR, "MARCA"), _c(MAR, "VENDEDOR"), _c(MAR, "FECHA")
     filtros = [_entre(MAR, "FECHA", desde, hasta)]
     cuales = ""
@@ -638,13 +639,18 @@ def _ventas_por_marca(p):
     if p.get("vendedor"):
         filtros.append(_contiene(MAR, "VENDEDOR", p["vendedor"]))
     facturado = f"SUM({_c(MAR, 'MONTO FACTURADO (RD$)')})"
-    medidas = [("Facturado", facturado), ("Pedidos", f"SUM({_c(MAR, 'MONTO DEL PEDIDO')})")]
+    costo = f"SUM({_c(MAR, 'COSTO DE LOS PRODUCTOS (RD$)')})"
+    base_medidas = [("Facturado", facturado), ("Costo", costo), ("Pedidos", f"SUM({_c(MAR, 'MONTO DEL PEDIDO')})")]
+    # Sin facturado (o solo con devoluciones) no hay margen: saldria un % absurdo de primero.
+    medidas = base_medidas + [("Ganancia bruta", f"{facturado} - {costo}"),
+                              ("Margen bruto", f"IF({facturado} > 0, DIVIDE({facturado} - {costo}, {facturado}))")]
     titulo = f"Ventas por marca{cuales} {_rango_texto(desde, hasta)}"
     if agrupar == "mes":
-        base = _resumen([fecha], filtros, medidas).removeprefix("EVALUATE ")
-        q = (f'EVALUATE GROUPBY(ADDCOLUMNS({base}, "Mes", FORMAT({fecha}, "yyyy-MM")), [Mes], '
-             '"Facturado", SUMX(CURRENTGROUP(), [Facturado]), "Pedidos", SUMX(CURRENTGROUP(), [Pedidos])) '
-             "ORDER BY [Mes]")
+        base = _resumen([fecha], filtros, base_medidas).removeprefix("EVALUATE ")
+        sumas = ", ".join(f"{_texto(a)}, SUMX(CURRENTGROUP(), [{a}])" for a, _ in base_medidas)
+        q = (f'EVALUATE ADDCOLUMNS(GROUPBY(ADDCOLUMNS({base}, "Mes", FORMAT({fecha}, "yyyy-MM")), [Mes], {sumas}), '
+             '"Ganancia bruta", [Facturado] - [Costo], '
+             '"Margen bruto", IF([Facturado] > 0, DIVIDE([Facturado] - [Costo], [Facturado]))) ORDER BY [Mes]')
         return "marcas", q, titulo + ", mes por mes"
     grupos = {"marca": [marca], "vendedor": [vendedor], "marca y vendedor": [marca, vendedor], "total": []}[agrupar]
     if agrupar in ("marca", "vendedor"):   # que parte es de todas las marcas (o de todos los vendedores)
@@ -671,13 +677,14 @@ CATALOGO: dict[str, Consulta] = {
          "top": "cuantos, por defecto 15"},
         _ventas_por_vendedor),
     "ventas_por_marca": Consulta(
-        "Facturado y pedidos por marca de producto (informe Reunión Marcas Azure, paginas INFORME DE MARCAS y VENTA "
-        "POR MARCA). Para 'ventas por marca', 'que marca vende mas', 'cuanto se vendio de tal marca', 'quien vende "
+        "Facturado, costo, ganancia, margen (rentabilidad) y pedidos por marca de producto (informe Reunión Marcas Azure, paginas INFORME DE MARCAS y VENTA "
+        "POR MARCA). Para 'ventas por marca', 'rentabilidad por marca', 'que marca vende mas', "
+        "'que marca deja mas' (orden ganancia o margen), 'cuanto se vendio de tal marca', 'quien vende "
         "mas de tal marca' (marca + agrupar vendedor), 'como va tal marca' (agrupar mes).",
         {"desde": "AAAA-MM-DD, por defecto el dia 1 del mes", "hasta": "por defecto hoy",
          "marca": "una o varias separadas con |, opcional", "vendedor": "parte del nombre, opcional",
          "agrupar": "marca | vendedor | marca y vendedor | mes | total (por defecto marca)",
-         "orden": "facturado | pedidos", "top": "cuantos, por defecto 20"},
+         "orden": "facturado | pedidos | ganancia | margen", "top": "cuantos, por defecto 20"},
         _ventas_por_marca,
         montos="Montos en pesos, como los trae el informe de marcas.",
         nota="Dilo solo si preguntan por eso: lo cobrado no viene por marca, y la suma de las marcas puede no dar "
