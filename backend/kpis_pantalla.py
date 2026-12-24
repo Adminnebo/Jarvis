@@ -169,12 +169,17 @@ def _hoy() -> str:
 def _grafica(argumentos: dict):
     """La orden de un grafico nuevo ya limpia, o el texto del error. Que exista la medida lo dice la pagina."""
     limpia = {}
+    # La voz a veces mete los filtros aparte ({"filtros": {"marca": "X"}}): sin esto el grafico saldria con todo.
+    if isinstance(argumentos.get("filtros"), dict):
+        argumentos = {**argumentos["filtros"], **{c: v for c, v in argumentos.items() if c != "filtros"}}
     for campo, largo in CAMPOS_GRAFICA.items():
         v = argumentos.get(campo)
         if v is not None and _texto(v):
             limpia[campo] = _texto(v)[:largo]
-    if "medida" not in limpia and "de" not in limpia:
-        return ('Falta medida (una de «Medidas para crear_grafica») o de (el titulo de una tabla o grafica de la pagina). '
+    propia = bool(argumentos.get("consulta") or (argumentos.get("fuente") and argumentos.get("sql")))
+    if not propia and "medida" not in limpia and "de" not in limpia:
+        return ('Falta medida (una de «Medidas para crear_grafica»), de (el titulo de una tabla o grafica de la pagina), '
+                'consulta (una de consultar_powerbi) o fuente y sql. '
                 'Ej. {"medida": "facturado", "serie": "vendedor", "top": 5}.')
     for campo in ("desde", "hasta"):
         v = _texto(argumentos.get(campo) or "")
@@ -194,6 +199,8 @@ def _grafica(argumentos: dict):
             return "«top» es cuantos se muestran: un numero de 1 a 200."
         limpia["top"] = str(n)
     orden = _llano(argumentos.get("orden") or "")
+    if propia and orden not in ORDENES_GRAFICA:
+        orden = ""   # «orden: ganancia» es por que columna, y eso ya lo dice «columnas»
     if orden and orden not in ORDENES_GRAFICA:
         return "«orden» es mayor (los que mas) o menor (los que menos)."
     if ORDENES_GRAFICA.get(orden):
@@ -202,7 +209,23 @@ def _grafica(argumentos: dict):
         limpia["tipo"] = _tipo(argumentos["tipo"])
         if not limpia["tipo"]:
             return "Ese tipo no existe. Los que hay: " + ", ".join(TIPOS) + "."
-    return limpia
+    return _de_consulta(argumentos, limpia) if propia else limpia
+
+
+def _de_consulta(argumentos: dict, limpia: dict):
+    """El grafico de una consulta: la corre el servidor y la pagina recibe la tabla hecha, con sus cifras."""
+    from . import kpis_tablas
+
+    r = kpis_tablas.de_consulta({**argumentos, "desde": limpia.get("desde"), "hasta": limpia.get("hasta"),
+                                 "serie": limpia.get("serie"), "columnas": limpia.get("columnas")})
+    if isinstance(r, str):
+        return r
+    orden = {c: limpia[c] for c in ("filas", "titulo", "top", "orden", "tipo") if c in limpia}
+    if r["columnas"]:
+        orden["columnas"] = r["columnas"]
+    if r["titulo"]:
+        orden.setdefault("titulo", r["titulo"])
+    return {**orden, "tabla": r["tabla"]}
 
 
 def _recorrido(argumentos: dict):
@@ -339,7 +362,7 @@ Manejas la pagina con `manejar_kpis`:
 - volver {}: cierra lo que este en grande y vuelve a la pagina normal («vuelve», «cierra eso», «regresa»). Si no hay nada
   en grande, saca la pagina de la pantalla completa.
 - pantalla_completa {estado: poner|quitar}: toda la pagina a pantalla completa, sin la barra del portal.
-- crear_grafica: hace un grafico NUEVO y lo abre en grande. Dos maneras:
+- crear_grafica: hace un grafico NUEVO y lo abre en grande. Tres maneras, de la primera que sirva:
   1) {medida, por, serie, top, orden, desde, hasta, tipo, titulo + filtros}: sale de Power BI. medida = una de «Medidas
      para crear_grafica» de la pantalla (hasta cuatro del mismo tema con |: "facturado | cobrado"). por = mes (tendencia;
      tambien dia, semana, ano) o tienda, vendedor, marca, empresa, banco... para compararlos. serie = una linea por cada
@@ -350,6 +373,14 @@ Manejas la pagina con `manejar_kpis`:
   2) {de, columnas, filas, top, orden, desde, hasta, tipo, titulo}: con lo que ya esta en la pagina. de = el titulo de esa
      tabla o grafica; columnas = cuales de sus columnas; filas = cuales filas. «Solo el top 5 de esa tabla» =
      {"de": "PEDIDOS MTD", "top": 5}.
+  3) lo que no esta ni en las medidas ni en la pagina, con una consulta: {consulta, parametros, columnas, serie, top,
+     orden, tipo, titulo}, consulta = una de consultar_powerbi; o {fuente, sql, formato, ...}, un SELECT de una de tus
+     fuentes, ya agrupado, con nombres claros (AS), la fecha como AAAA-MM o AAAA-MM-DD y formato = monto (solo si
+     son RD$), porcentaje o numero. serie = la columna de texto que separa en lineas o colores. Da la consulta, nunca
+     las cifras: el grafico las toma de ahi. Si te acaban de contestar algo con una consulta y dicen «graficalo», usa
+     esa misma. «Las 10 marcas con mas ganancia de noviembre» = {"consulta": "ventas_por_marca", "parametros":
+     {"desde": "2026-11-01", "hasta": "2026-11-30"}, "columnas": "Ganancia bruta", "top": 10}.
+     No digas que algo no se puede graficar sin probar las tres.
   Si piden la TENDENCIA de una tabla que no trae fechas, usa la manera 1 con la medida que muestra esa tabla y, si la
   tabla es por vendedor o tienda, serie y top. Los filtros puestos en la pagina se heredan. Otro cambio sobre un grafico
   nuevo («ahora por semana», «solo tres») = crear_grafica otra vez con todo; si es solo la forma, tipo_grafica.
@@ -390,7 +421,6 @@ Reglas:
   usalo. No repitas la misma orden igual. Pregunta solo si quedan dos igual de validas, en una frase corta. Si es falta
   de permiso o esa pagina no lo tiene, dilo en una frase.
 - Ventas por marca (Leviton, Eaton...): si quieren verlas, abre marcas_informe («INFORME DE MARCAS») y filtra por
-  marca o vendedor; si solo preguntan la cifra y no esta a la vista, usa consultar_powerbi con ventas_por_marca.
-  La rentabilidad por marca (costo, ganancia, margen) no sale en ninguna pagina: siempre con ventas_por_marca.
+  marca o vendedor; la rentabilidad (costo, ganancia, margen) se ve en marcas_rentabilidad. Si solo preguntan la cifra y no esta a la vista, usa consultar_powerbi con ventas_por_marca.
 - Si te preguntan una cifra que no esta en esta pagina, abre la pagina que la tiene; si ninguna la tiene, usa
   consultar_powerbi si la tienes. No inventes cifras."""

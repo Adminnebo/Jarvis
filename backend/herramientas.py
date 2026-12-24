@@ -289,6 +289,16 @@ def _cerrada_para_jarvis(fuente: str) -> str | None:
     sql="La consulta SELECT a ejecutar",
 )
 def consultar_fuente(fuente: str, sql: str) -> str:
+    filas = filas_de_fuente(fuente, sql)
+    if isinstance(filas, str):
+        return filas
+    if not filas:
+        return "La consulta no devolvio resultados."
+    return json.dumps(filas, ensure_ascii=False, default=str)[:6000]
+
+
+def filas_de_fuente(fuente: str, sql: str, limite: int = 100) -> list[dict] | str:
+    """Las filas de un SELECT en una fuente abierta para Jarvis, o el texto del error para el modelo."""
     from . import fuentes
 
     try:
@@ -301,18 +311,15 @@ def consultar_fuente(fuente: str, sql: str) -> str:
             def respaldo(consulta: str, limite: int) -> list[dict]:
                 return fuentes.consultar(cotizaciones.fuente_catalogo(), consulta, limite=limite)
 
-            filas, _ = puente_camila.leer(sql, 100, principal, respaldo)
+            filas, _ = puente_camila.leer(sql, limite, principal, respaldo)
         else:
-            filas = fuentes.consultar(fuente, sql, limite=100)
+            filas = fuentes.consultar(fuente, sql, limite=limite)
     except ValueError as error:
         return f"Error: {error}"
     except Exception as error:  # noqa: BLE001
         pista = fuentes.pista_de_error(fuente, sql, error)
         return f"Error al consultar: {fuentes.explicar(error)}" + (f"\nPista: {pista}" if pista else "")
-
-    if not filas:
-        return "La consulta no devolvio resultados."
-    return json.dumps(filas, ensure_ascii=False, default=str)[:6000]
+    return filas
 
 
 @herramienta(
@@ -1377,7 +1384,7 @@ def manejar_erp(accion: str, argumentos: str = "{}", usuario: str = ""):
 @herramienta(
     "Maneja la pagina de KPIs (Power BI de JH) que la persona tiene abierta en la pestana «KPIs» del portal: "
     "abrir otra pagina, cambiar filtros o fechas, cambiar el tipo de una grafica, ponerla en grande o volver, crear "
-    "graficos nuevos (tendencias, los N primeros, entre fechas), pasar los meses uno a uno, pantalla completa, el tema. Las acciones y sus "
+    "graficos nuevos (tendencias, los N primeros, entre fechas; con lo que se ve o con cualquier consulta), pasar los meses uno a uno, pantalla completa, el tema. Las acciones y sus "
     "argumentos vienen en tus instrucciones de este turno.",
     accion="abrir, filtrar, fechas, quitar_filtros, tipo_grafica, tema, accesos, dibujar, borrar_dibujo, pizarra, "
            "herramienta, ampliar, volver, pantalla_completa, crear_grafica o recorrer.",

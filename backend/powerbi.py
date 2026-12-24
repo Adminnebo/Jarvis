@@ -328,6 +328,8 @@ def _tienda(valor) -> str:
 
 
 def _top(p: dict, por_defecto: int = 15) -> int:
+    if not p.get("top") and p.get("_limite"):
+        return p["_limite"]   # para un grafico van todas: los N los escoge por la columna que se dibuja
     try:
         return max(1, min(int(p.get("top") or por_defecto), MAX_FILAS))
     except (TypeError, ValueError) as error:
@@ -782,7 +784,16 @@ def _valor(etiqueta: str, valor, simbolo: bool = True) -> str:
     return texto.strip()
 
 
-def consultar(nombre: str, parametros: str | dict = "{}") -> str:
+def montos() -> set[str]:
+    return _MONTOS
+
+
+def porcentajes() -> set[str]:
+    return _PCTS
+
+
+def filas_de(nombre: str, parametros: str | dict = "{}", limite: int = 0) -> dict | str:
+    """Corre una consulta del catalogo: {consulta, cual, informe, encabezado, filas}, o el texto del error."""
     consulta = CATALOGO.get((nombre or "").strip())
     if consulta is None:
         return f"Error: no existe la consulta '{nombre}'. Opciones: {', '.join(CATALOGO)}."
@@ -801,19 +812,27 @@ def consultar(nombre: str, parametros: str | dict = "{}") -> str:
         return (f"Error: '{nombre}' no acepta {', '.join(sobran)}. "
                 f"Acepta: {', '.join(consulta.parametros) or 'nada'}.")
     try:
-        cual, q, encabezado = consulta.armar(p)
+        cual, q, encabezado = consulta.armar({**p, "_limite": limite} if limite else p)
         filas = dax(cual, q)
     except ErrorPowerBI as error:
         return (f"Error: {error} Si urge, usa la fuente KPIS con consultar_fuente y di claramente que el "
                 f"dato sale de la base y no de Power BI.")
-    informe = INFORMES[cual]
+    return {"consulta": consulta, "cual": cual, "informe": INFORMES[cual], "encabezado": encabezado,
+            "filas": [{_etiqueta(k): v for k, v in fila.items()} for fila in filas]}
+
+
+def consultar(nombre: str, parametros: str | dict = "{}") -> str:
+    r = filas_de(nombre, parametros)
+    if isinstance(r, str):
+        return r
+    consulta, cual, informe, encabezado, filas = (r[k] for k in ("consulta", "cual", "informe", "encabezado", "filas"))
     cuando = actualizado(cual)
     lineas = [f"{encabezado}. Fuente: Power BI de JH («{informe}»{', ' + cuando if cuando else ''}). "
               f"{consulta.montos}"]
     if not filas:
         lineas.append("Sin datos para esos filtros.")
     for fila in filas[:MAX_FILAS]:
-        lineas.append("- " + "; ".join(f"{_etiqueta(k)}: {_valor(_etiqueta(k), v, consulta.simbolo)}" for k, v in fila.items()))
+        lineas.append("- " + "; ".join(f"{k}: {_valor(k, v, consulta.simbolo)}" for k, v in fila.items()))
     if len(filas) > MAX_FILAS:
         lineas.append(f"(y {len(filas) - MAX_FILAS} filas mas)")
     if consulta.nota:
