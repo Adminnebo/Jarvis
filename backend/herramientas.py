@@ -1301,6 +1301,7 @@ def _powerbi_disponible() -> bool:
 
 @herramienta(
     "Los KPI oficiales de JH calculados por su Power BI (las mismas cifras que ve la gerencia): ventas, "
+    "ventas y rentabilidad por marca, "
     "cobros, pedidos, avance contra la meta, margenes, CxC, CxP, inventario, bancos, prestamos, estado de "
     "resultados y antiguedad de saldos. Elige una consulta del catalogo de tus instrucciones; no escribas "
     "formulas. Usala antes que SQL para cualquier KPI.",
