@@ -449,8 +449,8 @@ def instruccion_cliente(usuario_id: str) -> str:
         "en una frase corta y fiel, sin inventar ni adornar. Sin su pedido o su confirmacion no cambies nada: si "
         "oyes un dato importante de la empresa, no lo cambies solo. Lo que queda definido es verdad para el resto de "
         "la reunion y va en el resumen que se les manda.",
-        "Modo reunion: oyes toda la conversacion, pero solo te toca hablar cuando te llaman por tu nombre (Jarvis). "
-        "Lo demas que oyes es contexto: usalo cuando te pidan algo.",
+        "Cuando te piden algo, hazlo de una: llama la herramienta y despues confirma corto. Si falta un dato (por "
+        "ejemplo, el texto nuevo), preguntalo en una frase. Nunca te quedes callado ante un pedido.",
         "Cuando te toque contar una pantalla, hazlo en 10 a 20 segundos: solo la idea clave y por que le importa a "
         "la empresa. No llames herramientas en ese momento: la presentacion avanza sola cuando terminas. Si te "
         "interrumpen con una pregunta, contesta en una frase.",

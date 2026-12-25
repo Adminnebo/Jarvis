@@ -1260,7 +1260,8 @@ def test_en_vivo_jarvis_edita_la_lamina_anota_y_deshace():
     assert "Falta texto" in presentacion.manejar_pantalla("u3", "agregar", {})
     assert "Falta bloque" in presentacion.manejar_pantalla("u3", "cambiar", {"texto": "x"})
     instruccion = paneles_jh.instruccion("presentacion_cliente", "u3")
-    assert "cambiar {bloque, texto}" in instruccion and "Modo reunion" in instruccion
+    assert "cambiar {bloque, texto}" in instruccion and "Nunca te quedes callado" in instruccion
+    assert "solo te toca hablar cuando te llaman" not in instruccion   # el modo reunion lo pone la voz, no el modelo
     assert "Una frase corta" in instruccion and "20 a 40 segundos" not in instruccion
 
 

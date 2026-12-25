@@ -197,6 +197,9 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
       audio: { input: { turn_detection: { ...turnoDelServidor, create_response: quiere } } } } });
   }
   const LLAMADO = /\b(j|y|ch|h|ll)ar(v|b)is?\b/;
+  // Despues de llamarlo, la charla sigue sin repetir su nombre un rato (cada respuesta lo alarga).
+  const SIGUE_LA_CHARLA_MS = 40000;
+  let charlaHasta = 0;
   const loLlaman = (t) => LLAMADO.test(String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
 
   function avisar(nombre, ...argumentos) {
@@ -431,7 +434,11 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         // aqui. El modelo lo pone el servidor, que es quien lo eligio.
         anotarConsumo(evento.usage, "transcripcion");
         if (pideApagarse(evento.transcript)) apagar(true);
-        else if (enReunion() && turnoDelServidor?.create_response === false && loLlaman(evento.transcript)) pedirRespuesta();
+        else if (enReunion() && turnoDelServidor?.create_response === false && evento.transcript?.trim()
+                 && (loLlaman(evento.transcript) || Date.now() < charlaHasta)) {
+          charlaHasta = Date.now() + SIGUE_LA_CHARLA_MS;
+          pedirRespuesta();
+        }
         break;
 
       // --- Lo que responde Jarvis ---
@@ -474,6 +481,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
 
       case "response.done":
         respuestaActiva = false;
+        if (enReunion()) charlaHasta = Date.now() + SIGUE_LA_CHARLA_MS;
         puerta?.jarvisTermina("termino la respuesta");
         avisar("onEstado", "listo", "Te escucho");
         // El uso solo llega aqui: en voz no pasa por nuestro servidor.
