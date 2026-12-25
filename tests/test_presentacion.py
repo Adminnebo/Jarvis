@@ -1280,3 +1280,38 @@ def test_lo_definido_en_la_reunion_va_primero_y_no_se_cortan_las_indicaciones_ni
     # Un guion sin reunion (o guardado antes de este cambio) sigue armandose igual.
     viejo = dict(g); viejo.pop("reunion")
     assert "Definido en esta reunion" not in presentacion._guion_en_texto(viejo)
+
+
+def test_quien_presenta_las_referencias_y_el_correo_vienen_del_guion(con_cuentas):
+    """LM Consulting Group y Nebo AI presentan; JH autorizo que se le nombre; el correo sale con su asunto y firma."""
+    import email
+    from email import policy
+
+    cliente, vistos = con_cuentas
+    marca = dict(GUION_CLIENTE, quienes="LM Consulting Group y Nebo AI",
+                 jarvis_de="que construyo LM Consulting Group y opera Nebo AI",
+                 presenta="Lucas Marte, fundador y CEO de LM Consulting Group",
+                 referencias=["JH: cliente de DP World y nuestro; usa el agente de WhatsApp. Sin cifras ni datos."],
+                 asunto="Propuesta · LM Consulting Group y Nebo AI × DP World Logistics",
+                 firma="Lucas Marte · Fundador y CEO, LM Consulting Group (Miami)")
+    assert cliente.post("/api/presentacion/guion", headers=CLIENTE, json=marca).status_code == 200
+    texto = paneles_jh.instruccion("presentacion_cliente", "sb-ana")
+    assert "reunion de LM Consulting Group y Nebo AI con DP World Logistics" in texto
+    assert "Lucas Marte, fundador y CEO de LM Consulting Group" in texto and "Socio Director" not in texto
+    assert "Referencias autorizadas: JH: cliente de DP World" in texto and "De cualquier otro cliente, nada" in texto
+    ana = acceso.Usuario("sb-ana", "Ana", "usuario")
+    assert cerebro.instrucciones(ana).startswith(
+        "Eres Jarvis, el asistente de inteligencia artificial que construyo LM Consulting Group y opera Nebo AI")
+
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=CLIENTE, json={
+        "html": HTML_PLAN, "correos": ["lucas.prueba@nebo.com"]})
+    assert r.status_code == 200, r.text
+    correo = email.message_from_bytes(vistos["correo"][-1][1], policy=policy.default)
+    assert correo["Subject"] == "[PRUEBA] Propuesta · LM Consulting Group y Nebo AI × DP World Logistics"
+    cuerpo = correo.get_body(("html",)).get_content()
+    assert "LM Consulting Group (Miami)" in cuerpo and "neboaiconsulting.com" not in cuerpo
+
+    # sin esos campos, como siempre: Nebo AI y nadie autorizado
+    cliente.post("/api/presentacion/guion", headers=CLIENTE, json=GUION_CLIENTE)
+    texto = paneles_jh.instruccion("presentacion_cliente", "sb-ana")
+    assert "reunion de Nebo AI con" in texto and "Referencias autorizadas" not in texto

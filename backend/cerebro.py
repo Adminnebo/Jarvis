@@ -90,7 +90,11 @@ def _para_cliente(usuario: acceso.Usuario | None) -> bool:
 
 def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
     if _para_cliente(usuario):
-        return f"{INSTRUCCIONES_CLIENTE}\n\n{SIEMPRE_EN_ESPANOL}\n\n{extra}".strip()
+        from . import presentacion
+
+        de = (presentacion.guion(usuario.id) or {}).get("jarvis_de")
+        base = INSTRUCCIONES_CLIENTE.replace("que construyo y opera Nebo AI", de) if de else INSTRUCCIONES_CLIENTE
+        return f"{base}\n\n{SIEMPRE_EN_ESPANOL}\n\n{extra}".strip()
     nombre = asistente.nombre(usuario)
     nombre_usuario = usuario.nombre
     ciudad = os.getenv("JARVIS_CIUDAD", "")
