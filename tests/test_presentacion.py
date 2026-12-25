@@ -1237,7 +1237,7 @@ def test_con_el_cliente_jarvis_hace_clic_y_escribe_en_la_pantalla():
         assert "preparar_envio_master_plan" in presentacion.manejar_pantalla("u2", "pulsar", {"boton": manda})
     assert presentacion.manejar_pantalla("u2", "pulsar", {"boton": "Enviar la propuesta"}).adjuntos   # solo abre la ventana
     assert "Falta boton" in presentacion.manejar_pantalla("u2", "pulsar", "{}")
-    assert "solo se puede pulsar o escribir" in presentacion.manejar_pantalla("u2", "abrir", {"destino": "x"})
+    assert "solo se puede pulsar, escribir" in presentacion.manejar_pantalla("u2", "abrir", {"destino": "x"})
     assert "JSON" in presentacion.manejar_pantalla("u2", "pulsar", "no es json")
     assert "manejar_panel" in paneles_jh.instruccion("presentacion_cliente", "u2")
     # Fuera de la presentacion del cliente, manejar_panel sigue siendo el de los paneles de JH.
@@ -1245,3 +1245,37 @@ def test_con_el_cliente_jarvis_hace_clic_y_escribe_en_la_pantalla():
     assert "solo sirve con la presentacion" in presentacion.manejar_pantalla("u2", "pulsar", {"boton": "Ver el PDF"})
     texto, _ = herramientas.ejecutar_completo("manejar_panel", json.dumps({"accion": "pulsar", "argumentos": "{}"}), "u2")
     assert "panel de JH" in texto
+
+
+def test_en_vivo_jarvis_edita_la_lamina_anota_y_deshace():
+    _en_el_cliente("u3")
+    r = presentacion.manejar_pantalla("u3", "cambiar", {"bloque": "T3", "texto": "En Caucedo ya usan CARGOES Flow."})
+    assert r.adjuntos == [{"tipo": "pantalla", "orden": {"accion": "cambiar", "bloque": "T3",
+                                                         "texto": "En Caucedo ya usan CARGOES Flow."}}]
+    for accion in ("agregar", "anotar"):
+        r = presentacion.manejar_pantalla("u3", accion, {"texto": "Usan Copilot en servicio al cliente"})
+        assert r.adjuntos[0]["orden"] == {"accion": accion, "texto": "Usan Copilot en servicio al cliente"}
+    assert presentacion.manejar_pantalla("u3", "deshacer", "{}").adjuntos[0]["orden"] == {"accion": "deshacer"}
+    assert presentacion.manejar_pantalla("u3", "deshacer", "").adjuntos   # sin argumentos tambien vale
+    assert "Falta texto" in presentacion.manejar_pantalla("u3", "agregar", {})
+    assert "Falta bloque" in presentacion.manejar_pantalla("u3", "cambiar", {"texto": "x"})
+    instruccion = paneles_jh.instruccion("presentacion_cliente", "u3")
+    assert "cambiar {bloque, texto}" in instruccion and "Modo reunion" in instruccion
+    assert "Una frase corta" in instruccion and "20 a 40 segundos" not in instruccion
+
+
+def test_lo_definido_en_la_reunion_va_primero_y_no_se_cortan_las_indicaciones_ni_la_apertura():
+    guion = dict(GUION_CLIENTE,
+                 apertura=[{"titulo": f"Lamina {n}", "muestra": "texto"} for n in range(1, 14)],
+                 indicaciones=[f"Regla {n}: " + "x" * 500 for n in range(1, 21)],
+                 reunion=["Usan Copilot en servicio al cliente", "El responsable del diagnostico es Edward"])
+    _en_el_cliente("u4", guion)
+    g = presentacion.guion("u4")
+    assert len(g["apertura"]) == 13 and len(g["indicaciones"]) == 20 and len(g["indicaciones"][0]) > 400
+    assert g["reunion"] == ["Usan Copilot en servicio al cliente", "El responsable del diagnostico es Edward"]
+    texto = presentacion._guion_en_texto(g)
+    assert texto.index("Definido en esta reunion") < texto.index("Como contarlo")
+    assert "Lamina 13" in texto and "Regla 20" in texto
+    # Un guion sin reunion (o guardado antes de este cambio) sigue armandose igual.
+    viejo = dict(g); viejo.pop("reunion")
+    assert "Definido en esta reunion" not in presentacion._guion_en_texto(viejo)

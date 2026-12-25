@@ -812,6 +812,15 @@
   // con la sesion del panel. Corta sola tras SILENCIO_MAX sin que nadie hable.
   // ---------------------------------------------------------------------------
   var vivo = null, vivoListo = false, contextoEnviado = "", moduloVoz = null, ultimaActividad = 0, relojVivo = null;
+  // Modo reunion: oye toda la sala y solo contesta si lo llaman «Jarvis» (voz.js). La pagina lo pide en init
+  // (reunion: true) o lo cambia con JarvisWidget.reunion(si); avisa con «jarvis:reunion».
+  var enReunion = false;
+  function ponerReunion(si) {
+    enReunion = !!si;
+    if (vivo && vivo.reunion) vivo.reunion();
+    try { window.dispatchEvent(new CustomEvent("jarvis:reunion", { detail: enReunion })); } catch (e) {}
+    return enReunion;
+  }
   var SILENCIO_MAX = 3 * 60 * 1000;
   var encenderVivo = null;   // lo arma montarVozEnVivo; lo usa tambien el presentador
 
@@ -975,6 +984,7 @@
         base: BASE,
         cabeceras: function () { return cabeceras({ "X-Jarvis-Panel": opciones.panel }); },
         consulta: function () { return { panel: opciones.panel, contexto: contextoEnviado }; },
+        reunion: function () { return enReunion; },
       });
       vivo = sesion;
       pintar(true);
@@ -1105,6 +1115,7 @@
   async function init(config) {
     if (opciones) return;
     opciones = config || {};
+    if (opciones.reunion) enReunion = true;
     if (!opciones.panel || typeof opciones.getToken !== "function") return;
     // Un panel sin su propio lector de pantalla (los de JH: conversaciones, cotizaciones, cobranzas,
     // marketing, reactivacion) usa el generico del widget. KPIs y la presentacion traen el suyo.
@@ -1119,7 +1130,7 @@
     await arrancar();
   }
 
-  window.JarvisWidget = { init: init, presentador: presentador, _pantalla: { leer: leerPantalla, orden: ordenGenerica }, abrir: function () {
+  window.JarvisWidget = { init: init, presentador: presentador, reunion: function (si) { return si === undefined ? enReunion : ponerReunion(si); }, _pantalla: { leer: leerPantalla, orden: ordenGenerica }, abrir: function () {
     if (raiz && raiz.querySelector("textarea")) abrir(true);
     else if (raiz && raiz.querySelector(".candado")) { raiz.querySelector(".panel").hidden = false; raiz.querySelector(".orbe").hidden = true; }
   } };

@@ -181,6 +181,24 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   let puerta = null;
   let cerrada = false;
 
+  /* Modo reunion (opciones.reunion() devuelve true): Jarvis oye toda la conversacion de la sala, pero solo
+     contesta cuando lo llaman por su nombre. El detector de turnos deja de pedir respuesta solo
+     (create_response: false) y aqui, al llegar la transcripcion, se pide si dice «Jarvis». Lo que se dijo sin
+     llamarlo queda en la conversacion: lo usa cuando le piden algo («agrega lo que dijeron»). Lo escrito y las
+     herramientas piden su respuesta como siempre. */
+  let turnoDelServidor = null;
+  const enReunion = () => { try { return !!opciones.reunion?.(); } catch { return false; } };
+  function aplicarReunion() {
+    if (!turnoDelServidor || !canal || canal.readyState !== "open") return;
+    const quiere = !enReunion();
+    if ((turnoDelServidor.create_response !== false) === quiere) return;
+    paso("modo reunion", quiere ? "no" : "si");
+    enviar({ type: "session.update", session: { type: "realtime",
+      audio: { input: { turn_detection: { ...turnoDelServidor, create_response: quiere } } } } });
+  }
+  const LLAMADO = /\b(j|y|ch|h|ll)ar(v|b)is?\b/;
+  const loLlaman = (t) => LLAMADO.test(String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+
   function avisar(nombre, ...argumentos) {
     return eventos[nombre]?.(...argumentos);
   }
@@ -379,6 +397,12 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
   async function manejar(evento) {
     try { trazar(evento); } catch { /* la traza nunca corta la conversacion */ }
     switch (evento.type) {
+      case "session.created":
+      case "session.updated":
+        turnoDelServidor = evento.session?.audio?.input?.turn_detection || turnoDelServidor;
+        aplicarReunion();
+        break;
+
       // --- Lo que dice el usuario ---
       case "input_audio_buffer.speech_started":
         // El item_id empareja este inicio con su transcripcion (la presentacion lo usa para saber
@@ -407,6 +431,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
         // aqui. El modelo lo pone el servidor, que es quien lo eligio.
         anotarConsumo(evento.usage, "transcripcion");
         if (pideApagarse(evento.transcript)) apagar(true);
+        else if (enReunion() && turnoDelServidor?.create_response === false && loLlaman(evento.transcript)) pedirRespuesta();
         break;
 
       // --- Lo que responde Jarvis ---
@@ -763,5 +788,6 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
     avisar("onCierre");
   }
 
-  return { conectar, cerrar, escribir, contexto, silenciar, callar, alCallar, ocupada, adjuntarImagen, espacioParaImagen };
+  return { conectar, cerrar, escribir, contexto, silenciar, callar, alCallar, ocupada, adjuntarImagen, espacioParaImagen,
+    reunion: aplicarReunion };
 }
