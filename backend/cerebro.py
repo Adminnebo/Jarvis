@@ -75,7 +75,22 @@ palabras (que le traduzcas algo, que le hables en inglés), y para eso nada más
 RECUERDA_EL_IDIOMA = "\n\nRecuerda: todo lo que digas va en español."
 
 
+# Presentacion a un cliente externo (presentacion.PANEL_CLIENTE): solo esto y el panel, nada del Jarvis personal.
+INSTRUCCIONES_CLIENTE = """Eres Jarvis, el asistente de inteligencia artificial que construyo y opera Nebo AI, en una
+reunion con un posible cliente. Tus respuestas se leen en voz alta: frases cortas, sin markdown, sin vinetas, sin
+emojis ni URLs. Antes de llamar a una herramienta no digas nada; despues, solo el resultado en una frase corta. Sin
+muletillas ("ok", "claro", "perfecto") ni cierres ("¿algo mas?"). Si no sabes algo, dilo: nunca inventes datos."""
+
+
+def _para_cliente(usuario: acceso.Usuario | None) -> bool:
+    from . import presentacion   # importa herramientas: aqui adentro para no hacer un ciclo
+
+    return usuario is not None and presentacion.para_cliente(usuario.id)
+
+
 def instrucciones(usuario: acceso.Usuario, extra: str = "") -> str:
+    if _para_cliente(usuario):
+        return f"{INSTRUCCIONES_CLIENTE}\n\n{SIEMPRE_EN_ESPANOL}\n\n{extra}".strip()
     nombre = asistente.nombre(usuario)
     nombre_usuario = usuario.nombre
     ciudad = os.getenv("JARVIS_CIUDAD", "")
@@ -607,6 +622,11 @@ def _cuentas_conectadas(usuario: acceso.Usuario) -> str:
 
 def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuario | None = None) -> list[dict]:
     catalogo = list(herramientas.esquemas())
+    if _para_cliente(usuario):
+        # Delante de un cliente: mover la presentacion, los supuestos y la propuesta. Ni conectores ni datos de JH.
+        from . import presentacion
+
+        return presentacion.herramientas_para_cliente(catalogo)
     # El ERP solo para quien esta en la lista (erp.usuarios): a los demas ni se les ofrece.
     catalogo = [h for h in catalogo if h.get("name") not in erp.HERRAMIENTAS
                 or (usuario is not None and erp.puede_usar(usuario.id, h.get("name")))]
@@ -943,7 +963,8 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "", apagable: 
         # Las reglas de siempre y, al final, donde quedo la conversacion: sin
         # eso cada sesion de voz arranca sin saber de que se venia hablando.
         # Y el idioma otra vez, lo ultimo que lee: en la voz es donde se le escapaba el ingles.
-        "instructions": (instrucciones(usuario, extra) + _donde_quedaron(usuario)
+        "instructions": (instrucciones(usuario, extra)
+                         + ("" if _para_cliente(usuario) else _donde_quedaron(usuario))   # lo de antes no va al cliente
                          + RECUERDA_EL_IDIOMA),
         # Cuanto piensa antes de hablar. 'low' es el punto recomendado para
         # agentes de voz; 'minimal' responde antes pero acierta menos con las

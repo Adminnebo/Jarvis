@@ -19,6 +19,10 @@ llaman cancelar_envio_master_plan (orden «cancelarenvio»).
 
 Cada PDF, cada documento por WhatsApp y cada correo se anotan en el consumo (consumo.py,
 modos pdf, whatsapp y correo) a nombre de la persona y del aparato «panel-presentacion».
+
+Presentacion a un cliente (panel «presentacion_cliente», presentacion.PANEL_CLIENTE): lo que sale es la
+propuesta de Nebo para ese cliente, solo por correo, con su asunto y su texto (nada de «JH»), sin grupos. En
+modo prueba (el guion trae un correo de prueba) solo sale a ese correo y el asunto empieza con «[PRUEBA]».
 """
 
 import base64
@@ -44,6 +48,8 @@ MAX_NOMBRES_DICHOS = 4        # con mas destinatarios Jarvis dice los primeros y
 ASUNTO = "Master plan JH 2027"
 PIE_POR_DEFECTO = "Master plan de JH para 2027 (propuesta para conversar)."
 ARCHIVO_POR_DEFECTO = "Master plan JH 2027"
+ASUNTO_CLIENTE = "Propuesta de piloto · Nebo AI × {cliente}"
+PIE_CLIENTE = "Gracias por recibirnos. Va adjunta la propuesta de Nebo AI que revisamos en la reunión."
 PREFIJOS_RD = ("809", "829", "849")
 CORREO = re.compile(r"^[^@\s<>,;:\"'()\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 
@@ -217,6 +223,39 @@ def _cuerpo_correo(mensaje: str) -> str:
             "<p>Va adjunto el master plan de JH para 2027 en PDF: es una propuesta estimada para conversar.</p>")
 
 
+def _para_cliente(usuario_id: str) -> bool:
+    from . import presentacion
+
+    return presentacion.para_cliente(usuario_id)
+
+
+def _prueba(usuario_id: str) -> str:
+    from . import presentacion
+
+    return presentacion.correo_de_prueba(usuario_id)
+
+
+def _lo(usuario_id: str) -> str:
+    """Como se llama lo que se manda: la propuesta (cliente) o el master plan (JH)."""
+    return "la propuesta" if _para_cliente(usuario_id) else "el master plan"
+
+
+def _correo_de(usuario, mensaje: str) -> tuple[str, str]:
+    """Asunto y cuerpo del correo de la propuesta a un cliente: su nombre, nada de JH."""
+    from . import presentacion
+
+    cliente = presentacion.cliente(usuario.id) or "su empresa"
+    asunto = ("[PRUEBA] " if _prueba(usuario.id) else "") + ASUNTO_CLIENTE.format(cliente=cliente)
+    texto = html_lib.escape(mensaje or PIE_CLIENTE).replace("\n", "<br>")
+    firma = html_lib.escape(getattr(usuario, "nombre", "") or "")
+    cuerpo = (f"<p>{texto}</p>"
+              f"<p>La propuesta resume cómo trabajaríamos la inteligencia artificial con {html_lib.escape(cliente)}: "
+              "gobierno con ISO/IEC 42001, seguridad de sus datos y un piloto de seis semanas sobre un solo proceso. "
+              "Las cifras son supuestos de ejemplo, para reemplazar por sus datos en la primera semana.</p>"
+              f"<p>{firma + '<br>' if firma else ''}Nebo AI Consulting · www.neboaiconsulting.com</p>")
+    return asunto, cuerpo
+
+
 def _canales(usuario_id: str, limpio: dict) -> tuple[str | None, str | None, dict | None, str]:
     """(instancia, token de Gmail, conexion de Gmail, motivo si Gmail fallo) de lo que se pidio.
     Lanza SinCanal si falta un canal pedido."""
@@ -250,6 +289,13 @@ def enviar(usuario, datos) -> dict:
     from . import apps_correo, evolution_wa, gmail
 
     limpio = validar(datos)
+    externo = _para_cliente(usuario.id)
+    if externo:
+        prueba = _prueba(usuario.id)
+        if limpio["whatsapp"]:
+            raise EnvioInvalido("En esta presentacion la propuesta va solo por correo.")
+        if prueba and limpio["correos"] != [prueba]:
+            raise EnvioInvalido(f"Modo prueba: la propuesta solo sale al correo de prueba ({prueba}).")
     instancia, token, conexion, fallo_gmail = _canales(usuario.id, limpio)
     pdf = convertir(limpio["html"], limpio["archivo"], usuario)
     print(f"[presentacion] {usuario.id} PDF del master plan: {len(pdf)} bytes, "
@@ -274,8 +320,8 @@ def enviar(usuario, datos) -> dict:
         try:
             if not token:
                 raise gmail.ErrorGmail(fallo_gmail or "Gmail no respondio.")
-            crudo = apps_correo.armar_mime(de=conexion["cuenta"], para=correo, asunto=ASUNTO,
-                                           html=_cuerpo_correo(limpio["mensaje"]),
+            asunto, cuerpo = _correo_de(usuario, limpio["mensaje"]) if externo else (ASUNTO, _cuerpo_correo(limpio["mensaje"]))
+            crudo = apps_correo.armar_mime(de=conexion["cuenta"], para=correo, asunto=asunto, html=cuerpo,
                                            adjuntos=[(limpio["archivo"], "application/pdf", pdf)])
             gmail.enviar_mime(token, crudo)
             consumo.registrar_unidades("correo", consumo.MODELO_CORREO, 1, usuario, DISPOSITIVO)
@@ -349,11 +395,12 @@ def _partes(texto: str) -> list[str]:
 
 def _desde_la_presentacion(usuario_id: str) -> str | None:
     """El motivo por el que no se puede, o None."""
-    from . import paneles_jh, presentacion
+    from . import presentacion
 
-    actual = paneles_jh.activo(usuario_id)
-    if not actual or actual["panel"] != "presentacion":
+    if not presentacion.en_la_presentacion(usuario_id):
         return "Esto solo funciona cuando te hablan desde la presentacion."
+    if presentacion.para_cliente(usuario_id):
+        return None   # la propuesta la arma la pagina con lo que se ve: no hace falta un plan antes
     if not presentacion.ultimo_plan(usuario_id):
         return ("Todavia no hay master plan en pantalla: primero hay que armarlo (accion masterplan) y "
                 "despues se puede mandar.")
@@ -370,6 +417,16 @@ def preparar(usuario_id: str, whatsapp: str = "", correos: str = "", mensaje: st
     with _candado:
         _pendientes.pop(usuario_id, None)
     nombres_wa, numeros_wa, problemas, para_correo = [], [], [], []
+    lo = _lo(usuario_id)
+    if _para_cliente(usuario_id):
+        if _partes(whatsapp):
+            problemas.append("aqui la propuesta va solo por correo, no por WhatsApp")
+            whatsapp = ""
+        prueba = _prueba(usuario_id)
+        if prueba:
+            if correos and [c for c in re.split(r"[,;|\s]+", str(correos)) if c.strip() and c.strip().lower() != prueba.lower()]:
+                problemas.append(f"modo prueba: va solo al correo de prueba {prueba}, no a los que dijeron")
+            correos = prueba
     if _partes(whatsapp) and not _cuenta_whatsapp(usuario_id):
         problemas.append("la persona no tiene su WhatsApp conectado en Jarvis (Integraciones), asi que por "
                          "WhatsApp no va nada")
@@ -400,7 +457,7 @@ def preparar(usuario_id: str, whatsapp: str = "", correos: str = "", mensaje: st
     total = len(numeros_wa) + len(para_correo)
     detalle_problemas = (" Problemas (eso NO va): " + " / ".join(problemas) + ".") if problemas else ""
     if not total:
-        return ("No queda nadie a quien mandar el master plan." + detalle_problemas
+        return (f"No queda nadie a quien mandar {lo}." + detalle_problemas
                 + " Dilo en una frase y pide el numero o el correo que falte.")
     if total > MAX_DESTINOS:
         return f"Son {total} destinatarios; como mucho {MAX_DESTINOS} por envio. Pide que elijan menos."
@@ -412,9 +469,9 @@ def preparar(usuario_id: str, whatsapp: str = "", correos: str = "", mensaje: st
         partes.append("por WhatsApp a " + "; ".join(nombres_wa))
     if para_correo:
         partes.append("por correo a " + "; ".join(para_correo))
-    print(f"[presentacion] {usuario_id} envio del master plan preparado: "
+    print(f"[presentacion] {usuario_id} envio de {lo} preparado: "
           f"{json.dumps({k: v for k, v in pendiente.items() if k != 'mensaje'}, ensure_ascii=False)}")
-    return ("Envio del master plan en PDF preparado (aun NO enviado): " + " y ".join(partes) + "."
+    return (f"Envio de {lo} en PDF preparado (aun NO enviado): " + " y ".join(partes) + "."
             + (f" Con el mensaje: «{pendiente['mensaje']}»." if pendiente["mensaje"] else "")
             + " Sale del WhatsApp y del correo de quien presenta." + detalle_problemas
             + " Di a quien va (nombre y numero o correo)."
@@ -433,7 +490,7 @@ def confirmar(usuario_id: str):
         # Se saca antes: un «si» repetido no manda dos veces.
         dato = _pendientes.pop(usuario_id, None)
     if not dato or time.time() - dato[1] > VIGENCIA_PENDIENTE:
-        return ("No hay un envio del master plan preparado (o pasaron mas de diez minutos). Preparalo otra vez "
+        return (f"No hay un envio de {_lo(usuario_id)} preparado (o pasaron mas de diez minutos). Preparalo otra vez "
                 "con preparar_envio_master_plan.")
     pendiente = dato[0]
     orden = {"tipo": "presentacion", "orden": True, "accion": "enviarplan", "esperar_voz": False,
@@ -492,12 +549,12 @@ def _marcar_en_marcha(usuario_id: str, quien: str) -> None:
 
 def cancelar(usuario_id: str):
     """«Cancela» durante la cuenta: la pagina para el envio (si todavia no salio) y lo dice en pantalla."""
-    from . import paneles_jh
+    from . import presentacion
     from .herramientas import ConAdjuntos
 
-    actual = paneles_jh.activo(usuario_id)
-    if not actual or actual["panel"] != "presentacion":
+    if not presentacion.en_la_presentacion(usuario_id):
         return "Esto solo funciona cuando te hablan desde la presentacion."
+    lo = _lo(usuario_id)
     with _candado:
         _pendientes.pop(usuario_id, None)        # un envio preparado a mano tampoco queda para un «si» despues
         marcha = _en_marcha.pop(usuario_id, None)
@@ -506,9 +563,9 @@ def cancelar(usuario_id: str):
     # La orden va siempre (el servidor pudo reiniciar y no saber de la cuenta): a la pagina no le hace nada
     # si no hay envio en marcha.
     if not marcha or time.time() - marcha[1] > VENTANA_CANCELAR:
-        return ConAdjuntos("No habia ningun envio del master plan en marcha: no hay nada que cancelar. Dilo en una "
+        return ConAdjuntos(f"No habia ningun envio de {lo} en marcha: no hay nada que cancelar. Dilo en una "
                            "frase corta.", [orden])
-    return ConAdjuntos(f"Se paro el envio del master plan ({marcha[0]}): si la cuenta regresiva seguia, no salio nada y "
+    return ConAdjuntos(f"Se paro el envio de {lo} ({marcha[0]}): si la cuenta regresiva seguia, no salio nada y "
                        "la pantalla lo muestra. Di SOLO «Cancelado, no se mandó nada». Pero si antes ya te habia llegado "
                        "el resultado de que salio, di en cambio que ya habia salido.", [orden])
 
@@ -530,6 +587,9 @@ def enviar_a_grupo(usuario_id: str, grupo: str, lo_que_dijo: str = "", mensaje: 
     from . import grupos_envio, paneles_jh, presentacion
     from .herramientas import ConAdjuntos
 
+    if presentacion.para_cliente(usuario_id):
+        return ("En esta presentacion no se manda nada a grupos: la propuesta va solo a un correo, preparado y "
+                "confirmado. No mandaste nada.")
     actual = paneles_jh.activo(usuario_id)
     if not actual or actual["panel"] != "presentacion":
         return "Esto solo funciona cuando te hablan desde la presentacion."

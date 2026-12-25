@@ -1072,3 +1072,152 @@ def test_master_plan_sin_montos_pide_textos_sin_cifras_en_pesos(con_panel, monke
     assert presentacion.SIN_MONTOS_EN_TEXTOS not in pedidos[0]["input"]
     assert presentacion.SIN_MONTOS_EN_TEXTOS in pedidos[1]["input"]
     assert presentacion.ultimo_plan("sb-ana")["cierre"] == 3000
+
+
+# --- presentacion a un cliente externo (panel «presentacion_cliente», p. ej. DP World) ---
+
+CLIENTE = {"Authorization": "Bearer ana.jwt.firma", "X-Jarvis-Panel": "presentacion_cliente"}
+GUION_CLIENTE = {
+    "titulo": "Nebo AI · Propuesta para DP World Logistics",
+    "evento": "Reunion inicial con DP World Logistics",
+    "cliente": "DP World Logistics",
+    "prueba": "lucas.prueba@nebo.com",
+    "apertura": [{"titulo": f"Lamina {n}", "muestra": "texto"} for n in range(1, 10)],
+    "objetivos": [{"clave": "PILOTO", "titulo": "Un proceso, 6 semanas",
+                   "pantallas": [{"titulo": "Impacto del piloto", "muestra": "la calculadora"}],
+                   "ya": ["Agentes 24/7"], "viene": ["Politica de IA firmada"], "pregunta": "¿Quien decide?"}],
+    "cifras": ["ISO/IEC 42001: 38 controles"],
+    "indicaciones": ["Nunca digas que Nebo esta certificado"],
+}
+EN_EL_CLIENTE = set(presentacion.HERRAMIENTAS_CLIENTE)
+
+
+def _en_el_cliente(usuario_id="sb-ana", guion=GUION_CLIENTE):
+    paneles_jh.activar(usuario_id, "presentacion_cliente", "tok")
+    presentacion.guardar(usuario_id, guion)
+
+
+def test_el_cliente_es_un_panel_sin_consultas_y_su_guion_guarda_cliente_y_prueba(con_panel):
+    assert paneles_jh.existe("presentacion_cliente") and paneles_jh.PANELES["presentacion_cliente"]["consultas"] == {}
+    r = con_panel.post("/api/presentacion/guion", headers=CLIENTE, json=GUION_CLIENTE)
+    assert r.status_code == 200
+    g = presentacion.guion("sb-ana")
+    assert g["cliente"] == "DP World Logistics" and g["prueba"] == "lucas.prueba@nebo.com"
+    assert len(g["apertura"]) == 9                       # mas de las 5 de antes
+    assert presentacion.limpiar(dict(GUION_CLIENTE, prueba="no es correo"))["prueba"] == ""
+    assert presentacion.limpiar(GUION)["cliente"] == "" and presentacion.limpiar(GUION)["prueba"] == ""
+
+
+def test_con_el_cliente_jarvis_no_sabe_de_jh(con_panel):
+    _en_el_cliente()
+    presentacion._planes["sb-ana"] = ({"titulo": "Plan de JH secreto", "palancas": []}, 0)
+    texto = paneles_jh.instruccion("presentacion_cliente", "sb-ana")
+    assert "DP World Logistics" in texto and "CONFIDENCIALIDAD" in texto and "MODO PRUEBA" in texto
+    assert "lucas.prueba@nebo.com" in texto and "Lamina 9" in texto and "Nunca digas que Nebo esta certificado" in texto
+    for de_jh in ("equipo de JH", "Plan de JH secreto", "consultar_panel", "Grupos guardados", "Plan 2027",
+                  "Cifras base (reales, de los sistemas de JH)", "Aqui eres el Jarvis completo"):
+        assert de_jh not in texto, de_jh
+    # La de JH sigue igual
+    paneles_jh.activar("sb-ana", "presentacion", "tok")
+    presentacion.guardar("sb-ana", GUION)
+    assert "equipo de JH" in paneles_jh.instruccion("presentacion", "sb-ana")
+
+
+def test_con_el_cliente_las_instrucciones_son_cortas_y_sin_lo_personal(con_panel, monkeypatch):
+    _en_el_cliente()
+    ana = acceso.Usuario("sb-ana", "Ana", "usuario")
+    monkeypatch.setattr(cerebro, "_donde_quedaron", lambda u: "\n\nDONDE QUEDARON: cotizacion de JH")
+    sesion = cerebro.configuracion_de_sesion(ana, paneles_jh.instruccion("presentacion_cliente", "sb-ana"))
+    assert sesion["instructions"].startswith("Eres Jarvis, el asistente de inteligencia artificial que construyo y opera Nebo AI")
+    assert "DONDE QUEDARON" not in sesion["instructions"] and "DP World Logistics" in sesion["instructions"]
+    nombres = {h["name"] for h in sesion["tools"]}
+    assert nombres == EN_EL_CLIENTE
+    for h in sesion["tools"]:
+        assert "JH" not in h["description"] and "Plan 2027" not in h["description"], h["name"]
+    # fuera de la presentacion del cliente, el Jarvis de siempre
+    paneles_jh.salir("sb-ana")
+    assert "DONDE QUEDARON" in cerebro.configuracion_de_sesion(ana)["instructions"]
+    assert len(cerebro.catalogo_de_herramientas(usuario=ana)) > len(EN_EL_CLIENTE)
+
+
+def test_con_el_cliente_otra_herramienta_no_corre():
+    _en_el_cliente("u1")
+    texto, adjuntos = herramientas.ejecutar_completo("consultar_panel", json.dumps({"consulta": "cartera"}), "u1")
+    assert "no se usa" in texto and adjuntos == []
+    texto, adjuntos = herramientas.ejecutar_completo("mover_presentacion", json.dumps({"accion": "siguiente"}), "u1")
+    assert adjuntos[0]["accion"] == "siguiente"
+    assert "no existe aqui" in presentacion.mover("u1", "masterplan")
+    assert "no existe aqui" in presentacion.mover("u1", "oficina")
+    assert presentacion.mover("u1", "apertura", pantalla="9").adjuntos[0]["pantalla"] == 9
+    assert presentacion.ajustar("u1", "Consultas de estado de carga al mes", "5,000").adjuntos[0]["valor"] == 5000
+
+
+def test_el_chat_del_cliente_no_usa_la_conversacion_de_siempre(con_panel, monkeypatch):
+    from backend import memoria
+
+    memoria.guardar_conversacion("sb-ana", [{"role": "user", "content": "cuanto nos debe Ferreteria X de JH"}])
+    vistos = []
+
+    def responder(mensajes, usuario, extra, dispositivo, guardar=True):
+        vistos.append((list(mensajes), guardar))
+        mensajes.append({"role": "assistant", "content": "Hola, DP World"})
+        yield {"tipo": "texto", "dato": "ok"}
+
+    monkeypatch.setattr(cerebro, "responder", responder)
+    con_panel.post("/api/presentacion/guion", headers=CLIENTE, json=GUION_CLIENTE)
+    r = con_panel.post("/api/chat", headers=CLIENTE, json={"mensaje": "hola", "panel": "presentacion_cliente"})
+    assert r.status_code == 200
+    r.read() if hasattr(r, "read") else None
+    ((mensajes, guardar),) = vistos
+    assert mensajes == [{"role": "user", "content": "hola"}] and guardar is False
+    assert [m["content"] for m in presentacion.charla_cliente("sb-ana")] == ["hola", "Hola, DP World"]
+    assert memoria.cargar_conversacion("sb-ana")[0]["content"] == "cuanto nos debe Ferreteria X de JH"
+
+
+def test_la_propuesta_al_cliente_va_con_su_asunto_y_solo_al_correo_de_prueba(con_cuentas):
+    import email
+    from email import policy
+
+    cliente, vistos = con_cuentas
+    cliente.post("/api/presentacion/guion", headers=CLIENTE, json=GUION_CLIENTE)
+    malo = cliente.post("/api/presentacion/master-plan/enviar", headers=CLIENTE, json={
+        "html": HTML_PLAN, "archivo": "Propuesta Nebo AI · DP World", "correos": ["edward@dpworld.com"]})
+    assert malo.status_code == 400 and "correo de prueba" in malo.json()["error"]
+    wa = cliente.post("/api/presentacion/master-plan/enviar", headers=CLIENTE, json={
+        "html": HTML_PLAN, "whatsapp": ["8095551234"], "correos": ["lucas.prueba@nebo.com"]})
+    assert wa.status_code == 400 and "solo por correo" in wa.json()["error"]
+    assert vistos["pdf"] == [] and vistos["correo"] == []
+
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=CLIENTE, json={
+        "html": HTML_PLAN, "archivo": "Propuesta Nebo AI · DP World", "correos": ["lucas.prueba@nebo.com"]})
+    assert r.status_code == 200, r.text and r.json()["enviados"] == 1
+    ((_, crudo),) = vistos["correo"]
+    correo = email.message_from_bytes(crudo, policy=policy.default)
+    assert correo["Subject"] == "[PRUEBA] Propuesta de piloto · Nebo AI × DP World Logistics"
+    cuerpo = correo.get_body(("html",)).get_content()
+    assert "DP World Logistics" in cuerpo and "JH" not in cuerpo and "master plan" not in cuerpo.lower()
+    (adjunto,) = list(correo.iter_attachments())
+    assert adjunto.get_filename() == "Propuesta Nebo AI · DP World.pdf"
+
+    # sin correo de prueba: sale al que digan, sin «[PRUEBA]»
+    cliente.post("/api/presentacion/guion", headers=CLIENTE, json=dict(GUION_CLIENTE, prueba=""))
+    vistos["correo"].clear()
+    r = cliente.post("/api/presentacion/master-plan/enviar", headers=CLIENTE, json={
+        "html": HTML_PLAN, "correos": ["edward@dpworld.com"]})
+    assert r.json()["enviados"] == 1
+    correo = email.message_from_bytes(vistos["correo"][0][1], policy=policy.default)
+    assert correo["Subject"] == "Propuesta de piloto · Nebo AI × DP World Logistics"
+
+
+def test_por_voz_con_el_cliente_va_al_correo_de_prueba_y_sin_grupos(con_cuentas):
+    cliente, _ = con_cuentas
+    cliente.post("/api/presentacion/guion", headers=CLIENTE, json=GUION_CLIENTE)
+    paneles_jh.activar("sb-ana", "presentacion_cliente", "tok")
+    texto = envio_plan.preparar("sb-ana", whatsapp="Pedro", correos="edward@dpworld.com")
+    assert "la propuesta" in texto and "master plan" not in texto
+    assert "por correo a lucas.prueba@nebo.com" in texto and "edward" not in texto.split("Problemas")[0]
+    assert "modo prueba" in texto and "solo por correo" in texto
+    hecho = envio_plan.confirmar("sb-ana")
+    assert hecho.adjuntos[0]["correos"] == ["lucas.prueba@nebo.com"] and hecho.adjuntos[0]["whatsapp"] == []
+    assert "grupos" in envio_plan.enviar_a_grupo("sb-ana", "equipo de JH", "mandalo al equipo de JH")
+    assert "la propuesta" in envio_plan.cancelar("sb-ana").texto
