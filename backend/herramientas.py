@@ -1328,6 +1328,23 @@ def consultar_powerbi(consulta: str, parametros: str = "{}") -> str:
     return powerbi.consultar(consulta, parametros)
 
 
+@herramienta(
+    "La alerta diaria que revisa si el Power BI de JH sigue cuadrando con la base KPIS (que no se quedo "
+    "atras y que facturado, cobrado, CxC, CxP e inventario dan lo mismo). Para suscribirse o darse de baja, "
+    "ver como esta, revisar ahora mismo, y (solo administradores) encenderla, apagarla, cambiar la hora, la "
+    "tolerancia o si avisa tambien cuando todo cuadra.",
+    disponible=_powerbi_disponible,
+    accion="Una de: ver, suscribirme, desuscribirme, revisar_ahora, encender, apagar, hora, tolerancia, "
+           "avisar_si_cuadra.",
+    valor="Solo para hora (HH:MM, hora de RD), tolerancia (porcentaje, ej. 0.5) o avisar_si_cuadra (si o no). "
+          "Vacio en las demas.",
+)
+def alerta_cuadre_kpis(accion: str, valor: str = "", usuario: str = "") -> str:
+    from . import cuadre_kpis
+
+    return cuadre_kpis.manejar(accion, valor, usuario)
+
+
 def _erp_pantalla_disponible() -> bool:
     from . import erp
 
