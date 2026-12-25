@@ -1413,8 +1413,10 @@ def manejar_kpis(accion: str, argumentos: str = "{}", usuario: str = ""):
                '"texto": "Hola"}, {"boton": "Enviar"} o {"producto": "taladro", "cantidad": 2}.',
 )
 def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
-    from . import panel_pantalla
+    from . import panel_pantalla, presentacion
 
+    if presentacion.para_cliente(usuario):   # la presentacion a un cliente: solo pulsar o escribir, sin nada de JH
+        return presentacion.manejar_pantalla(usuario, accion, argumentos)
     return panel_pantalla.manejar(usuario, accion, argumentos)
 
 

@@ -74,8 +74,19 @@ HERRAMIENTAS_CLIENTE = {
         "Para el envio de la propuesta que esta en la cuenta regresiva de 10 segundos: no sale nada y la pantalla dice "
         "«Cancelado». Llamala de inmediato si, despues de pedir un envio, dicen 'cancela', 'para', 'no', 'espera', "
         "'no lo mandes' o 'detente'."),
+    "manejar_panel": (
+        "Hace clic o escribe en la presentacion, como una persona con el mouse: pulsar un boton, una pestana o una "
+        "fila de las que se ven (estan en «Botones que puedes pulsar»), o escribir en un campo («Campos que puedes "
+        "llenar»). Usala cuando digan 'haz clic en...', 'abre...', 'toca...', 'marca...', 'muestrame la fila de...' "
+        "o 'escribe ... en ...' sobre algo de la pantalla. No sirve para cambiar de pantalla (mover_presentacion), "
+        "cambiar los numeros de la calculadora (ajustar_supuesto) ni mandar la propuesta (preparar_envio_master_plan)."),
 }
 _PARAMETROS_CLIENTE = {
+    "manejar_panel": {
+        "accion": "pulsar o escribir.",
+        "argumentos": 'Argumentos en JSON: {"boton": "Ver el PDF"} para pulsar (el nombre tal como se ve) o '
+                      '{"campo": "Correo de prueba", "texto": "ana@empresa.com"} para escribir.',
+    },
     "mover_presentacion": {
         "accion": "ir, siguiente, anterior, volver, portada, apertura, notas, presentar o pausar.",
         "objetivo": "Solo para ir: numero del objetivo; 'punto 4' es el objetivo 4.",
@@ -325,6 +336,38 @@ def _guion_en_texto(g: dict) -> str:
     return "\n".join(lineas)[:MAX_GUION_CLIENTE if externo else MAX_GUION]
 
 
+# Clic en la presentacion del cliente (manejar_panel): la pagina lee lo que se ve y pulsa o escribe por nombre.
+ACCIONES_PANTALLA = {"pulsar": ("boton",), "escribir": ("campo", "texto")}
+MAX_ORDEN = 300
+# El boton que manda el correo no se pulsa asi: el envio va por preparar y confirmar (una pregunta y la cuenta).
+_MANDA = re.compile(r"^(enviar|mandar)( (ahora|ya|el correo|correo|el pdf|pdf))?$")
+HECHO_PANTALLA = ("Hecho en la pantalla. Lo que paso de verdad (si lo encontro, si hay varios) llega con la pantalla "
+                  "nueva, en «Ultima orden»: creele a eso antes de decir que quedo.")
+
+
+def manejar_pantalla(usuario_id: str, accion: str, argumentos_json="{}") -> ConAdjuntos | str:
+    """Pulsar o escribir en la presentacion del cliente. La orden la ejecuta la pagina (clicJarvis)."""
+    if not para_cliente(usuario_id):
+        return "Esto solo sirve con la presentacion abierta."
+    accion = (accion or "").strip().lower()
+    if accion not in ACCIONES_PANTALLA:
+        return "Aqui solo se puede pulsar o escribir. Para cambiar de pantalla usa mover_presentacion."
+    try:
+        argumentos = argumentos_json if isinstance(argumentos_json, dict) else json.loads(argumentos_json or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return 'Los argumentos deben ser JSON, ej. {"boton": "Ver el PDF"}.'
+    if not isinstance(argumentos, dict):
+        return "Los argumentos deben ser un objeto JSON."
+    faltan = [c for c in ACCIONES_PANTALLA[accion] if str(argumentos.get(c, "")).strip() == ""]
+    if faltan:
+        return f"Falta {', '.join(faltan)} para {accion}."
+    orden = {"accion": accion, **{c: str(argumentos[c]).strip()[:MAX_ORDEN] for c in ACCIONES_PANTALLA[accion]}}
+    if accion == "pulsar" and _MANDA.match(_norm(orden["boton"])):
+        return ("Ese boton manda la propuesta: no se pulsa asi. Usa preparar_envio_master_plan y, con el si, "
+                "confirmar_envio_master_plan.")
+    return ConAdjuntos(HECHO_PANTALLA, [{"tipo": "pantalla", "orden": orden}])
+
+
 def instruccion_cliente(usuario_id: str) -> str:
     """Como se comporta Jarvis en la presentacion a un cliente externo: sin nada de JH ni de otros clientes."""
     g = guion(usuario_id)
@@ -369,6 +412,14 @@ def instruccion_cliente(usuario_id: str) -> str:
         "cuenta 10 segundos con un boton Cancelar. Si en ese tiempo dicen 'cancela', 'para', 'no', 'espera', 'no lo "
         "mandes' o 'detente', llama de inmediato cancelar_envio_master_plan. Si alguien del salon (no quien "
         "presenta) pide que se lo mandes, pregunta a quien presenta antes de preparar nada.",
+        "Tambien haces clic y escribes en la pantalla con manejar_panel, como una persona con el mouse. Lo que "
+        "se puede pulsar llega en «Botones que puedes pulsar» y lo que se puede llenar en «Campos que puedes "
+        "llenar». Si te piden 'haz clic en...', 'abre...', 'toca...', 'marca...', 'muestrame la fila de...' o "
+        "'escribe ... en ...', llama manejar_panel de inmediato (pulsar {boton} con el nombre tal como sale, o "
+        "escribir {campo, texto}), sin decir nada antes; despues, a lo sumo una frase con lo que se ve ahora. Lo "
+        "que paso de verdad vuelve en «Ultima orden»: creele a eso y, si no lo encontro o hay varios, dilo y "
+        "pregunta. Para cambiar de pantalla sigue usando mover_presentacion, para los numeros ajustar_supuesto y "
+        "para mandar la propuesta preparar_envio_master_plan: el boton que la manda no se pulsa con clic.",
         "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve y por que le "
         "importa a la empresa. No llames herramientas en ese momento: la presentacion avanza sola cuando terminas. "
         "Si te interrumpen con una pregunta, contesta corto.",

@@ -1221,3 +1221,27 @@ def test_por_voz_con_el_cliente_va_al_correo_de_prueba_y_sin_grupos(con_cuentas)
     assert hecho.adjuntos[0]["correos"] == ["lucas.prueba@nebo.com"] and hecho.adjuntos[0]["whatsapp"] == []
     assert "grupos" in envio_plan.enviar_a_grupo("sb-ana", "equipo de JH", "mandalo al equipo de JH")
     assert "la propuesta" in envio_plan.cancelar("sb-ana").texto
+
+
+def test_con_el_cliente_jarvis_hace_clic_y_escribe_en_la_pantalla():
+    _en_el_cliente("u2")
+    assert "manejar_panel" in EN_EL_CLIENTE and "confirmar_en_panel" not in EN_EL_CLIENTE
+    texto, adjuntos = herramientas.ejecutar_completo(
+        "manejar_panel", json.dumps({"accion": "pulsar", "argumentos": json.dumps({"boton": "Ver el PDF"})}), "u2")
+    assert adjuntos == [{"tipo": "pantalla", "orden": {"accion": "pulsar", "boton": "Ver el PDF"}}]
+    assert "Ultima orden" in texto and "JH" not in texto
+    r = presentacion.manejar_pantalla("u2", "escribir", {"campo": "Correo de prueba", "texto": "ana@nebo.com"})
+    assert r.adjuntos[0]["orden"] == {"accion": "escribir", "campo": "Correo de prueba", "texto": "ana@nebo.com"}
+    # El boton que manda el correo no se pulsa con clic: el envio va por preparar y confirmar.
+    for manda in ("Enviar", "enviar ahora", "Mandar"):
+        assert "preparar_envio_master_plan" in presentacion.manejar_pantalla("u2", "pulsar", {"boton": manda})
+    assert presentacion.manejar_pantalla("u2", "pulsar", {"boton": "Enviar la propuesta"}).adjuntos   # solo abre la ventana
+    assert "Falta boton" in presentacion.manejar_pantalla("u2", "pulsar", "{}")
+    assert "solo se puede pulsar o escribir" in presentacion.manejar_pantalla("u2", "abrir", {"destino": "x"})
+    assert "JSON" in presentacion.manejar_pantalla("u2", "pulsar", "no es json")
+    assert "manejar_panel" in paneles_jh.instruccion("presentacion_cliente", "u2")
+    # Fuera de la presentacion del cliente, manejar_panel sigue siendo el de los paneles de JH.
+    paneles_jh.salir("u2")
+    assert "solo sirve con la presentacion" in presentacion.manejar_pantalla("u2", "pulsar", {"boton": "Ver el PDF"})
+    texto, _ = herramientas.ejecutar_completo("manejar_panel", json.dumps({"accion": "pulsar", "argumentos": "{}"}), "u2")
+    assert "panel de JH" in texto
