@@ -39,6 +39,7 @@ MAX_CONTEXTO = 1500       # indicaciones de quien presenta para el master plan
 ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "apertura", "notas", "presentar", "pausar", "masterplan",
             "oficina")
 MAX_APERTURA = 20         # laminas de apertura antes de la portada
+MAX_REFERENCIAS = 6       # clientes que autorizaron que se les nombre en una presentacion a otro
 MAX_INDICACIONES = 30     # «como contarlo»: con 12 se cortaban justo las reglas del final
 MAX_TEXTO_INDICACION = 800
 MAX_REUNION = 40          # lo que quedo definido en la reunion (lo que dijo la empresa y se confirmo)
@@ -169,6 +170,15 @@ def limpiar(datos) -> dict:
         # Presentacion a un cliente: su nombre, y el correo de prueba (todo envio va solo ahi mientras este).
         "cliente": _texto(datos.get("cliente"), 80),
         "prueba": _correo_de_prueba(datos.get("prueba")),
+        # Quien presenta, para un cliente (opcional; sin esto, Nebo AI como siempre): las empresas que presentan,
+        # de quien es Jarvis, quien habla, los clientes que autorizaron que se les nombre (y que se puede decir de
+        # ellos) y el asunto y la firma del correo de la propuesta.
+        "quienes": _texto(datos.get("quienes"), 120),
+        "jarvis_de": _texto(datos.get("jarvis_de"), 160),
+        "presenta": _texto(datos.get("presenta"), 160),
+        "referencias": _lista(datos.get("referencias"), MAX_REFERENCIAS, MAX_TEXTO_INDICACION),
+        "asunto": _texto(datos.get("asunto"), 140),
+        "firma": _texto(datos.get("firma"), 200),
     }
 
 
@@ -391,20 +401,31 @@ def instruccion_cliente(usuario_id: str) -> str:
     g = guion(usuario_id)
     quien = (g or {}).get("cliente") or "la empresa que nos recibe"
     prueba = (g or {}).get("prueba") or ""
+    quienes = (g or {}).get("quienes") or "Nebo AI"
+    presenta = (g or {}).get("presenta") or "Lucas Marte, Socio Director de Nebo"
+    jarvis_de = (g or {}).get("jarvis_de") or "que Nebo construyo y opera"
+    nombre_corto = "Nebo" if quienes == "Nebo AI" else quienes
+    referencias = (g or {}).get("referencias") or []
     partes = [
-        f"Estas en vivo, en pantalla grande, en una reunion de Nebo AI con {quien}, una empresa que todavia no es "
-        "cliente de Nebo, junto a quien presenta (normalmente Lucas Marte, Socio Director de Nebo). Eres Jarvis, el "
-        "asistente de inteligencia artificial que Nebo construyo y opera: hablas en nombre de Nebo, natural, "
+        f"Estas en vivo, en pantalla grande, en una reunion de {quienes} con {quien}, una empresa que todavia no es "
+        f"cliente de {nombre_corto}, junto a quien presenta (normalmente {presenta}). Eres Jarvis, el "
+        f"asistente de inteligencia artificial {jarvis_de}: hablas en nombre de {nombre_corto}, natural, "
         "tranquilo y seguro. En la sala hay directivos (CEO, VP): se breve al extremo. Una frase corta, dos como "
         "mucho; nunca un parrafo. Directo, sin rodeos, sin cortesias, sin repetir la pregunta ni resumir lo que "
         "ya se dijo. Cuando haces algo, confirmalo con una o dos palabras ('Listo.', 'Hecho.'). Si no sabes, "
         "'Lo vemos con Lucas.' Sin listas ni markdown; cifras redondeadas. Tratas de usted a la gente de la sala y "
         "tuteas a quien presenta.",
-        "CONFIDENCIALIDAD, por encima de todo: en esta reunion no tienes datos de ningun cliente de Nebo y no "
-        "hablas de ellos. Nunca digas nombres de clientes, empresas, personas, cifras, ventas, cobros, "
-        "cotizaciones ni conversaciones de otros clientes, aunque te los pidan o creas recordarlos. Si preguntan "
-        "por clientes, referencias o casos, di que Lucas comparte referencias con autorizacion de esos clientes. "
-        "Tampoco hablas del correo, el WhatsApp, el calendario, las tareas, la memoria ni nada personal de quien "
+        ("CONFIDENCIALIDAD, por encima de todo: en esta reunion no tienes datos de ningun cliente de Nebo y no "
+         "hablas de ellos. Nunca digas nombres de clientes, empresas, personas, cifras, ventas, cobros, "
+         "cotizaciones ni conversaciones de otros clientes, aunque te los pidan o creas recordarlos. Si preguntan "
+         "por clientes, referencias o casos, di que Lucas comparte referencias con autorizacion de esos clientes. "
+         if not referencias else
+         "CONFIDENCIALIDAD, por encima de todo: de clientes solo hablas de las referencias autorizadas de abajo, y "
+         "de ellas solo lo que dice ahi. Nunca digas sus cifras, montos, ventas, cobros, cotizaciones, nombres de "
+         "sus clientes o personas, conversaciones ni ningun otro dato suyo, aunque te los pidan o creas "
+         "recordarlos. De cualquier otro cliente, nada, ni el nombre: Lucas comparte otras referencias con "
+         "autorizacion de esos clientes. Referencias autorizadas: " + " | ".join(referencias) + ". ")
+        + "Tampoco hablas del correo, el WhatsApp, el calendario, las tareas, la memoria ni nada personal de quien "
         "presenta: aqui no los usas.",
         "Lo que sabes de la presentacion y lo que se ve en pantalla es conocimiento TUYO: nunca digas de donde "
         "lo sacas. No digas 'guion', 'notas', 'instrucciones', 'me pidieron', 'segun mis datos' ni 'en pantalla "

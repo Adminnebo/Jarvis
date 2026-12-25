@@ -49,7 +49,8 @@ ASUNTO = "Master plan JH 2027"
 PIE_POR_DEFECTO = "Master plan de JH para 2027 (propuesta para conversar)."
 ARCHIVO_POR_DEFECTO = "Master plan JH 2027"
 ASUNTO_CLIENTE = "Propuesta de piloto · Nebo AI × {cliente}"
-PIE_CLIENTE = "Gracias por recibirnos. Va adjunta la propuesta de Nebo AI que revisamos en la reunión."
+PIE_CLIENTE = "Gracias por recibirnos. Va adjunta la propuesta que revisamos en la reunión."
+FIRMA_CLIENTE = "Nebo AI Consulting · www.neboaiconsulting.com"   # sin «firma» en el guion
 PREFIJOS_RD = ("809", "829", "849")
 CORREO = re.compile(r"^[^@\s<>,;:\"'()\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 
@@ -245,14 +246,15 @@ def _correo_de(usuario, mensaje: str) -> tuple[str, str]:
     from . import presentacion
 
     cliente = presentacion.cliente(usuario.id) or "su empresa"
-    asunto = ("[PRUEBA] " if _prueba(usuario.id) else "") + ASUNTO_CLIENTE.format(cliente=cliente)
+    g = presentacion.guion(usuario.id) or {}
+    asunto = ("[PRUEBA] " if _prueba(usuario.id) else "") + (g.get("asunto") or ASUNTO_CLIENTE.format(cliente=cliente))
     texto = html_lib.escape(mensaje or PIE_CLIENTE).replace("\n", "<br>")
     firma = html_lib.escape(getattr(usuario, "nombre", "") or "")
     cuerpo = (f"<p>{texto}</p>"
               f"<p>La propuesta resume cómo trabajaríamos la inteligencia artificial con {html_lib.escape(cliente)}: "
               "gobierno con ISO/IEC 42001, seguridad de sus datos y un piloto de seis semanas sobre un solo proceso. "
               "Las cifras son supuestos de ejemplo, para reemplazar por sus datos en la primera semana.</p>"
-              f"<p>{firma + '<br>' if firma else ''}Nebo AI Consulting · www.neboaiconsulting.com</p>")
+              f"<p>{firma + '<br>' if firma else ''}{html_lib.escape(g.get('firma') or FIRMA_CLIENTE)}</p>")
     return asunto, cuerpo
 
 
