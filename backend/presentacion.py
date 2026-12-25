@@ -38,7 +38,10 @@ MAX_CONTEXTO = 1500       # indicaciones de quien presenta para el master plan
 
 ACCIONES = ("ir", "siguiente", "anterior", "volver", "portada", "apertura", "notas", "presentar", "pausar", "masterplan",
             "oficina")
-MAX_APERTURA = 12         # laminas de apertura antes de la portada
+MAX_APERTURA = 20         # laminas de apertura antes de la portada
+MAX_INDICACIONES = 30     # «como contarlo»: con 12 se cortaban justo las reglas del final
+MAX_TEXTO_INDICACION = 800
+MAX_REUNION = 40          # lo que quedo definido en la reunion (lo que dijo la empresa y se confirmo)
 CAMBIOS_PLAN = ("cambiar", "quitar", "agregar")
 
 # --------------------------------------------------------------------------
@@ -51,7 +54,7 @@ CAMBIOS_PLAN = ("cambiar", "quitar", "agregar")
 # Jarvis sabe menos, pero nunca vuelve a ser el de JH delante del cliente.
 PANEL_CLIENTE = "presentacion_cliente"
 PANELES = ("presentacion", PANEL_CLIENTE)
-MAX_GUION_CLIENTE = 26000
+MAX_GUION_CLIENTE = 34000
 ACCIONES_CLIENTE = ("ir", "siguiente", "anterior", "volver", "portada", "apertura", "notas", "presentar", "pausar")
 # Las unicas herramientas que se ofrecen (y que corren) con el panel del cliente, con su descripcion para el cliente:
 # las de siempre hablan del Plan 2027 de JH.
@@ -78,14 +81,19 @@ HERRAMIENTAS_CLIENTE = {
         "Hace clic o escribe en la presentacion, como una persona con el mouse: pulsar un boton, una pestana o una "
         "fila de las que se ven (estan en «Botones que puedes pulsar»), o escribir en un campo («Campos que puedes "
         "llenar»). Usala cuando digan 'haz clic en...', 'abre...', 'toca...', 'marca...', 'muestrame la fila de...' "
-        "o 'escribe ... en ...' sobre algo de la pantalla. No sirve para cambiar de pantalla (mover_presentacion), "
-        "cambiar los numeros de la calculadora (ajustar_supuesto) ni mandar la propuesta (preparar_envio_master_plan)."),
+        "o 'escribe ... en ...' sobre algo de la pantalla. Tambien edita la presentacion en vivo: cambiar un texto de "
+        "la lamina («Textos que puedes cambiar»), agregar a la lamina lo que dijo la empresa, anotarlo solo para el "
+        "resumen, o deshacer el ultimo cambio. No sirve para cambiar de pantalla (mover_presentacion), cambiar los "
+        "numeros de la calculadora (ajustar_supuesto) ni mandar la propuesta (preparar_envio_master_plan)."),
 }
 _PARAMETROS_CLIENTE = {
     "manejar_panel": {
-        "accion": "pulsar o escribir.",
-        "argumentos": 'Argumentos en JSON: {"boton": "Ver el PDF"} para pulsar (el nombre tal como se ve) o '
-                      '{"campo": "Correo de prueba", "texto": "ana@empresa.com"} para escribir.',
+        "accion": "pulsar, escribir, cambiar, agregar, anotar o deshacer.",
+        "argumentos": 'Argumentos en JSON: {"boton": "Ver el PDF"} para pulsar (el nombre tal como se ve); '
+                      '{"campo": "Correo de prueba", "texto": "ana@empresa.com"} para escribir; '
+                      '{"bloque": "T3", "texto": "texto nuevo"} para cambiar un texto de la lamina (T3 o el texto '
+                      'actual); {"texto": "Usan Copilot en servicio al cliente"} para agregar a la lamina o anotar '
+                      'solo para el resumen; {} para deshacer el ultimo cambio.',
     },
     "mover_presentacion": {
         "accion": "ir, siguiente, anterior, volver, portada, apertura, notas, presentar o pausar.",
@@ -117,10 +125,10 @@ def _texto(valor, tope: int = MAX_TEXTO) -> str:
     return " ".join(str(valor or "").split())[:tope]
 
 
-def _lista(valor) -> list[str]:
+def _lista(valor, tope: int = MAX_LISTA, largo: int = MAX_TEXTO) -> list[str]:
     if not isinstance(valor, list):
         return []
-    return [t for t in (_texto(x) for x in valor[:MAX_LISTA]) if t]
+    return [t for t in (_texto(x, largo) for x in valor[:tope]) if t]
 
 
 def limpiar(datos) -> dict:
@@ -153,7 +161,9 @@ def limpiar(datos) -> dict:
         "apertura": apertura,
         "objetivos": objetivos,
         "cifras": _lista(datos.get("cifras")),
-        "indicaciones": _lista(datos.get("indicaciones")),
+        "indicaciones": _lista(datos.get("indicaciones"), MAX_INDICACIONES, MAX_TEXTO_INDICACION),
+        # Presentacion en vivo: lo que la empresa dijo y quien presenta confirmo (laminas editadas y notas).
+        "reunion": _lista(datos.get("reunion"), MAX_REUNION),
         # Montos ocultos solo si la pagina lo dice (montos: false); un guion sin el campo es el de siempre.
         "montos": datos.get("montos") is not False,
         # Presentacion a un cliente: su nombre, y el correo de prueba (todo envio va solo ahi mientras este).
@@ -305,6 +315,11 @@ def _guion_en_texto(g: dict) -> str:
     lineas = [f"Presentacion: {g['titulo']}."]
     if g["evento"]:
         lineas.append(f"Evento: {g['evento']}")
+    # Lo definido en la reunion va antes que todo: es lo mas nuevo y manda sobre el resto.
+    if g.get("reunion"):
+        lineas.append("\nDefinido en esta reunion (es verdad: lo dijo la empresa y quien presenta lo confirmo; manda "
+                      "sobre lo que diga el resto del guion):")
+        lineas += [f"- {c}" for c in g["reunion"]]
     # Con un cliente, como contarlo va primero: el guion es largo y lo que se corta al final no debe ser eso.
     if externo and g["indicaciones"]:
         lineas.append("\nComo contarlo:")
@@ -337,7 +352,9 @@ def _guion_en_texto(g: dict) -> str:
 
 
 # Clic en la presentacion del cliente (manejar_panel): la pagina lee lo que se ve y pulsa o escribe por nombre.
-ACCIONES_PANTALLA = {"pulsar": ("boton",), "escribir": ("campo", "texto")}
+ACCIONES_PANTALLA = {"pulsar": ("boton",), "escribir": ("campo", "texto"),
+                     # Presentacion en vivo: editar la lamina con lo que dijo la empresa, anotarlo o deshacerlo.
+                     "cambiar": ("bloque", "texto"), "agregar": ("texto",), "anotar": ("texto",), "deshacer": ()}
 MAX_ORDEN = 300
 # El boton que manda el correo no se pulsa asi: el envio va por preparar y confirmar (una pregunta y la cuenta).
 _MANDA = re.compile(r"^(enviar|mandar)( (ahora|ya|el correo|correo|el pdf|pdf))?$")
@@ -351,7 +368,8 @@ def manejar_pantalla(usuario_id: str, accion: str, argumentos_json="{}") -> ConA
         return "Esto solo sirve con la presentacion abierta."
     accion = (accion or "").strip().lower()
     if accion not in ACCIONES_PANTALLA:
-        return "Aqui solo se puede pulsar o escribir. Para cambiar de pantalla usa mover_presentacion."
+        return ("Aqui solo se puede pulsar, escribir, cambiar, agregar, anotar o deshacer. Para cambiar de pantalla "
+                "usa mover_presentacion.")
     try:
         argumentos = argumentos_json if isinstance(argumentos_json, dict) else json.loads(argumentos_json or "{}")
     except (json.JSONDecodeError, TypeError):
@@ -375,10 +393,13 @@ def instruccion_cliente(usuario_id: str) -> str:
     prueba = (g or {}).get("prueba") or ""
     partes = [
         f"Estas en vivo, en pantalla grande, en una reunion de Nebo AI con {quien}, una empresa que todavia no es "
-        "cliente de Nebo, junto a quien presenta (normalmente Lucas Marte, fundador de Nebo). Eres Jarvis, el "
+        "cliente de Nebo, junto a quien presenta (normalmente Lucas Marte, Socio Director de Nebo). Eres Jarvis, el "
         "asistente de inteligencia artificial que Nebo construyo y opera: hablas en nombre de Nebo, natural, "
-        "tranquilo y seguro, en pocas frases. Menos es mas. Sin listas ni markdown; cifras redondeadas. Tratas de "
-        "usted a la gente de la sala y tuteas a quien presenta.",
+        "tranquilo y seguro. En la sala hay directivos (CEO, VP): se breve al extremo. Una frase corta, dos como "
+        "mucho; nunca un parrafo. Directo, sin rodeos, sin cortesias, sin repetir la pregunta ni resumir lo que "
+        "ya se dijo. Cuando haces algo, confirmalo con una o dos palabras ('Listo.', 'Hecho.'). Si no sabes, "
+        "'Lo vemos con Lucas.' Sin listas ni markdown; cifras redondeadas. Tratas de usted a la gente de la sala y "
+        "tuteas a quien presenta.",
         "CONFIDENCIALIDAD, por encima de todo: en esta reunion no tienes datos de ningun cliente de Nebo y no "
         "hablas de ellos. Nunca digas nombres de clientes, empresas, personas, cifras, ventas, cobros, "
         "cotizaciones ni conversaciones de otros clientes, aunque te los pidan o creas recordarlos. Si preguntan "
@@ -420,9 +441,19 @@ def instruccion_cliente(usuario_id: str) -> str:
         "que paso de verdad vuelve en «Ultima orden»: creele a eso y, si no lo encontro o hay varios, dilo y "
         "pregunta. Para cambiar de pantalla sigue usando mover_presentacion, para los numeros ajustar_supuesto y "
         "para mandar la propuesta preparar_envio_master_plan: el boton que la manda no se pulsa con clic.",
-        "Cuando te toque contar una pantalla, hazlo en 20 a 40 segundos: lo esencial de lo que se ve y por que le "
-        "importa a la empresa. No llames herramientas en ese momento: la presentacion avanza sola cuando terminas. "
-        "Si te interrumpen con una pregunta, contesta corto.",
+        "Presentacion en vivo: lo que dice la empresa en la reunion puede cambiar las laminas. Si quien presenta lo "
+        "pide o lo confirma ('agregalo', 'ajusta la lamina', 'cambialo a lo que dijeron', 'anotalo'), llama "
+        "manejar_panel de inmediato: cambiar {bloque, texto} para corregir un texto de la lamina («Textos que puedes "
+        "cambiar»: usa su numero T), agregar {texto} para sumar a la lamina lo que dijeron, anotar {texto} si es un "
+        "dato para el resumen que no va en la lamina, y deshacer si te piden quitar lo ultimo. Escribe lo que dijeron "
+        "en una frase corta y fiel, sin inventar ni adornar. Sin su pedido o su confirmacion no cambies nada: si "
+        "oyes un dato importante de la empresa, no lo cambies solo. Lo que queda definido es verdad para el resto de "
+        "la reunion y va en el resumen que se les manda.",
+        "Modo reunion: oyes toda la conversacion, pero solo te toca hablar cuando te llaman por tu nombre (Jarvis). "
+        "Lo demas que oyes es contexto: usalo cuando te pidan algo.",
+        "Cuando te toque contar una pantalla, hazlo en 10 a 20 segundos: solo la idea clave y por que le importa a "
+        "la empresa. No llames herramientas en ese momento: la presentacion avanza sola cuando terminas. Si te "
+        "interrumpen con una pregunta, contesta en una frase.",
     ]
     if prueba:
         partes.append(f"MODO PRUEBA: es un ensayo. Toda propuesta sale solo al correo de prueba {prueba}, aunque "
