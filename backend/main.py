@@ -47,6 +47,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     conectores,
     consumo,
     continuidad,
+    compras_jh,
     costos,
     cotizaciones,
     creditos,
@@ -1646,6 +1647,20 @@ async def factura_para_cotizaciones(peticion: Request):
     except Exception as error:  # noqa: BLE001 - el detalle va al log, no a quien llama
         print(f"  Puente de cotizaciones (factura): la consulta fallo: {type(error).__name__}: {error}")
         return JSONResponse(status_code=502, content={"error": "No se pudo leer Nueva Data JH."})
+
+
+@app.get("/api/compras-jh/descubrir")
+async def descubrir_compras_jh():
+    """Columnas, filas, fechas y una muestra de las tablas de compras de JH (compras_jh.py).
+
+    Para armar el Agente de compras de JH: se abre una vez, con la sesion de quien
+    administra Jarvis (acceso.exige_admin). Solo corre consultas fijas de solo lectura.
+    """
+    try:
+        return await run_in_threadpool(compras_jh.descubrir)
+    except Exception as error:  # noqa: BLE001 - el detalle va al log
+        print(f"  Compras JH: no pude leer el esquema: {type(error).__name__}: {error}")
+        return JSONResponse(status_code=502, content={"error": fuentes.explicar(error)})
 
 
 def _clave_de_camila(peticion: Request) -> JSONResponse | None:
