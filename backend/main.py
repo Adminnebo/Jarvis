@@ -840,7 +840,10 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
     # generador corre, la peticion ya termino y su contexto puede haberse ido.
     usuario = peticion_http.state.usuario
 
-    mensajes = memoria.cargar_conversacion(usuario.id)
+    # Delante de un cliente (presentacion_cliente) la conversacion de siempre no va al modelo ni se toca:
+    # es una aparte, solo de esa reunion.
+    externo = peticion.panel == presentacion.PANEL_CLIENTE and bool(getattr(peticion_http.state, "token_panel", None))
+    mensajes = presentacion.charla_cliente(usuario.id) if externo else memoria.cargar_conversacion(usuario.id)
     mensajes.append({"role": "user", "content": peticion.mensaje})
 
     extra = (
@@ -872,8 +875,10 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
         dispositivo = consumo.RELOJ_SIN_VINCULAR
 
     def flujo():
-        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo):
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo, **({"guardar": False} if externo else {})):
             yield cerebro.evento_sse(evento)
+        if externo:
+            presentacion.guardar_charla_cliente(usuario.id, mensajes)
 
     return StreamingResponse(
         flujo(),

@@ -98,6 +98,9 @@ PANELES: dict[str, dict] = {
             "cartera": ("/cobranzas/api/jarvis/cartera", ["limite"], "resumen de la cartera de cobranzas"),
         },
     },
+    # La presentacion de Nebo a un cliente externo (portaljh/presentacion/dpworld): sin consultas, ni de JH ni de
+    # nadie. Jarvis recortado a mover la presentacion, los supuestos y la propuesta (presentacion.PANEL_CLIENTE).
+    "presentacion_cliente": {"nombre": "Presentación de Nebo a un cliente", "prefijo": "", "consultas": {}},
 }
 
 _activos: dict[str, tuple[dict, float]] = {}
@@ -160,7 +163,7 @@ JARVIS_COMPLETO = (
 
 def instruccion(panel: str, usuario_id: str = "") -> str:
     """Lo que Jarvis tiene que saber estando dentro de un panel."""
-    if panel == "presentacion":
+    if panel in ("presentacion", "presentacion_cliente"):
         return _instruccion(panel, usuario_id)
     if panel == "erp":
         from . import erp
@@ -187,6 +190,10 @@ def _instruccion(panel: str, usuario_id: str = "") -> str:
         from . import sitio_pantalla
 
         return sitio_pantalla.instruccion(panel)
+    if panel == "presentacion_cliente":
+        from . import presentacion
+
+        return presentacion.instruccion_cliente(usuario_id)   # sin consultar_panel: aqui no hay datos que consultar
     if panel == "presentacion":
         from . import presentacion   # importa herramientas: aqui adentro para no hacer un ciclo
 

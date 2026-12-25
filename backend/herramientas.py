@@ -109,6 +109,11 @@ def ejecutar_completo(nombre: str, argumentos_json: str, usuario: str,
         print(f"[herramienta] {dispositivo} {nombre} {str(argumentos_json or '')[:160]}")
     if entrada is None:
         return f"Error: no existe la herramienta '{nombre}'.", []
+    from . import presentacion   # importa este modulo: aqui adentro para no hacer un ciclo
+
+    if presentacion.para_cliente(usuario) and nombre not in presentacion.HERRAMIENTAS_CLIENTE:
+        # Delante de un cliente solo corren las de la presentacion, aunque el modelo pida otra.
+        return f"En esta presentacion no se usa {nombre}. Contesta sin ella.", []
 
     try:
         argumentos = json.loads(argumentos_json or "{}")
@@ -1408,8 +1413,10 @@ def manejar_kpis(accion: str, argumentos: str = "{}", usuario: str = ""):
                '"texto": "Hola"}, {"boton": "Enviar"} o {"producto": "taladro", "cantidad": 2}.',
 )
 def manejar_panel(accion: str, argumentos: str = "{}", usuario: str = ""):
-    from . import panel_pantalla
+    from . import panel_pantalla, presentacion
 
+    if presentacion.para_cliente(usuario):   # la presentacion a un cliente: solo pulsar o escribir, sin nada de JH
+        return presentacion.manejar_pantalla(usuario, accion, argumentos)
     return panel_pantalla.manejar(usuario, accion, argumentos)
 
 

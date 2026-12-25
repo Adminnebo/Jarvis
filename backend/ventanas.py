@@ -14,7 +14,7 @@ import re
 import time
 
 HERRAMIENTAS = ("ir_a_ventana",)
-SIN_ESTO = ("", "erp", "presentacion")
+SIN_ESTO = ("", "erp", "presentacion", "presentacion_cliente")
 VIDA = 25          # segundos entre salir de una ventana y que la siguiente este lista
 VIENE = 600        # cuanto se recuerda de que ventana se vino
 MAX_TURNOS, MAX_TEXTO, MAX_LUEGO = 8, 600, 300
