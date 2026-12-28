@@ -812,6 +812,18 @@ el envío siguen igual y solo queda en el log (`[pipeline_jh]`).
 | `JARVIS_PIPELINE_URL` | `https://portaljh.neboaiconsulting.com/cotizaciones/api/hooks/opportunities`. Vacía = no se avisa nada |
 | `JARVIS_PIPELINE_CLAVE` | La misma que `PIPELINE_JARVIS_KEY` en el panel. Vacía = no se avisa nada |
 
+## Tareas del equipo en el Monitor
+
+«Agrega al monitor…», «ponle a Ana la tarea de…», «pasa la de los pagos a revisión», «déjala sin asignar».
+Jarvis ve, crea, mueve y reasigna las tareas del Monitor (`tareas_monitor.py`). No las borra. Se hace de una,
+sin pedir el sí, y queda en el historial de la tarea con el nombre de quien lo pidió.
+
+| Variable | |
+|---|---|
+| `JARVIS_MONITOR_TAREAS_CLAVE` | Clave del gancho `/hooks/tareas` del Monitor. Sin ella, no se ofrece |
+| `JARVIS_MONITOR_TAREAS_USUARIOS` | Ids de Jarvis, separados por coma, que pueden usarlo. Vacío: nadie |
+| `JARVIS_MONITOR_TAREAS_URL` | Opcional, por defecto `https://monitor.neboaiconsulting.com/hooks/tareas` |
+
 ## Enviar por WhatsApp
 
 Jarvis puede mandar la foto o la ficha técnica de un producto, o una cotización,
