@@ -35,7 +35,8 @@ import java.util.Set;
 final class Avisos {
     static final String PREFS = "avisos";
     static final String ABRIR = "com.neboai.jarvis.ABRIR_AVISO";
-    static final String BASE = "https://asistente.neboaiconsulting.com";
+    /** La direccion de este asistente (movil/asistentes.json). */
+    static final String BASE = BuildConfig.BASE;
     /** El canal de la notificación fija de la v6–v14: se borra para que desaparezca de Ajustes. */
     private static final String CANAL_FIJO_VIEJO = "avisos-conexion";
     private static final int FIJA_VIEJA = 7001;
@@ -93,9 +94,9 @@ final class Avisos {
         }
         NotificationChannel avisos = new NotificationChannel(CANAL_AVISOS, "Mensajes importantes de WhatsApp",
                 NotificationManager.IMPORTANCE_HIGH);
-        avisos.setDescription("Los chats que Jarvis marca como importantes según tus reglas de Avisos.");
+        avisos.setDescription("Los chats que " + BuildConfig.NOMBRE + " marca como importantes según tus reglas de Avisos.");
         nm.createNotificationChannel(avisos);
-        NotificationChannel jarvis = new NotificationChannel(CANAL_JARVIS, "Resúmenes y recordatorios de Jarvis",
+        NotificationChannel jarvis = new NotificationChannel(CANAL_JARVIS, "Resúmenes y recordatorios de " + BuildConfig.NOMBRE,
                 NotificationManager.IMPORTANCE_HIGH);
         jarvis.setDescription("El resumen «Al día», tus recordatorios y las reuniones que empiezan.");
         nm.createNotificationChannel(jarvis);

@@ -1,5 +1,6 @@
 package com.neboai.jarvis.lentes
 
+import com.neboai.jarvis.BuildConfig
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -51,7 +52,7 @@ class LentesServicio : Service() {
             return START_NOT_STICKY
         }
         if (!pasarAPrimerPlano()) {
-            contar(Voz.Fallo("Android no dejó abrir el micrófono en segundo plano. Abre Jarvis y vuelve a intentar."))
+            contar(Voz.Fallo("Android no dejó abrir el micrófono en segundo plano. Abre ${BuildConfig.NOMBRE} y vuelve a intentar."))
             terminar("sin primer plano")
             return START_NOT_STICKY
         }
@@ -120,7 +121,7 @@ class LentesServicio : Service() {
         )
         val aviso = Notification.Builder(this, CANAL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Jarvis te escucha por los lentes")
+            .setContentTitle("${BuildConfig.NOMBRE} te escucha por los lentes")
             .setContentText("Toca «Terminar» para cortar la conversación.")
             .setContentIntent(abrir)
             .addAction(Notification.Action.Builder(null, "Terminar", cortar).build())

@@ -1,5 +1,6 @@
 package com.neboai.jarvis.lentes.voz
 
+import com.neboai.jarvis.BuildConfig
 import com.neboai.jarvis.lentes.Cuenta
 import com.neboai.jarvis.lentes.camara.CamaraLentes
 import com.neboai.jarvis.lentes.camara.CamaraTelefono
@@ -312,7 +313,7 @@ class SesionEnVivo(private val contexto: Context) {
                 }
             }
 
-            alEvento(Voz.Estado("Conectando con Jarvis..."))
+            alEvento(Voz.Estado("Conectando con ${BuildConfig.NOMBRE}..."))
             val peticion = Request.Builder()
                 .url(url)
                 .header("Cookie", cookie)
@@ -497,7 +498,7 @@ class SesionEnVivo(private val contexto: Context) {
             // Antes de eso, mandar audio es tirarlo.
             val arranco = withTimeoutOrNull(ESPERA_LISTO_MS) { listo.await() } ?: false
             if (!arranco) {
-                if (!fin.isCompleted) alEvento(Voz.Fallo("Jarvis no confirmo la sesion."))
+                if (!fin.isCompleted) alEvento(Voz.Fallo("${BuildConfig.NOMBRE} no confirmo la sesion."))
                 return@coroutineScope
             }
 

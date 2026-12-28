@@ -1,5 +1,6 @@
 package com.neboai.jarvis.lentes
 
+import com.neboai.jarvis.BuildConfig
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -171,7 +172,7 @@ class LentesPlugin : Plugin() {
             return
         }
         if (!concedido(Manifest.permission.RECORD_AUDIO)) {
-            call.reject("Jarvis no tiene permiso para usar el micrófono.", "SIN_PERMISOS")
+            call.reject("${BuildConfig.NOMBRE} no tiene permiso para usar el micrófono.", "SIN_PERMISOS")
             return
         }
         call.getString("base")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { Cuenta.base = it }

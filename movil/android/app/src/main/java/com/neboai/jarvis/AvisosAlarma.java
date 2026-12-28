@@ -34,7 +34,7 @@ public class AvisosAlarma extends BroadcastReceiver {
         String clave = intent.getStringExtra("clave");
         if (clave == null || clave.isEmpty()) return;
         if (!intent.getBooleanExtra("buscar", false)) {
-            Avisos.mostrarProgramado(c, clave, texto(intent, "titulo", "Jarvis"), texto(intent, "texto", ""),
+            Avisos.mostrarProgramado(c, clave, texto(intent, "titulo", BuildConfig.NOMBRE), texto(intent, "texto", ""),
                     texto(intent, "tipo", ""));
             Alarmas.cancelar(c, clave);
             return;

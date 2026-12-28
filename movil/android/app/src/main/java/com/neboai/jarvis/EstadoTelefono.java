@@ -69,7 +69,7 @@ final class EstadoTelefono {
         o.put("fabricante", corto(Build.MANUFACTURER));
         o.put("modelo", corto(Build.MODEL));
         try {
-            com.neboai.jarvis.lentes.EstadoLentes.agregar(c, o, Avisos.prefs(c));
+            if (BuildConfig.LENTES) com.neboai.jarvis.lentes.EstadoLentes.agregar(c, o, Avisos.prefs(c));
         } catch (Throwable t) {
             // sin lo de los lentes: el resto del reporte sirve igual
         }

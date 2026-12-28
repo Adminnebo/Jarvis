@@ -151,9 +151,9 @@ public class AvisosPlugin extends Plugin {
                     "com.miui.permcenter.autostart.AutoStartManagementActivity"));
         } else if ("xiaomi".equals(marca) && "bateria".equals(que)) {
             intentos.add(new Intent("miui.intent.action.HIDDEN_APPS_CONFIG_ACTIVITY")
-                    .putExtra("package_name", paquete).putExtra("package_label", "Jarvis"));
+                    .putExtra("package_name", paquete).putExtra("package_label", BuildConfig.NOMBRE));
             intentos.add(componente("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
-                    .putExtra("package_name", paquete).putExtra("package_label", "Jarvis"));
+                    .putExtra("package_name", paquete).putExtra("package_label", BuildConfig.NOMBRE));
         } else if ("samsung".equals(marca) && "nunca".equals(que)) {
             intentos.add(componente("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"));
             intentos.add(componente("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"));

@@ -99,7 +99,7 @@ public class GrabadoraServicio extends Service {
                 new Intent(this, GrabadoraServicio.class).setAction(TERMINAR), PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CANAL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle(titulo == null || titulo.isEmpty() ? "Jarvis está grabando" : titulo)
+                .setContentTitle(titulo == null || titulo.isEmpty() ? BuildConfig.NOMBRE + " está grabando" : titulo)
                 .setContentText(texto)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

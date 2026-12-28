@@ -1,7 +1,8 @@
-# Compila el APK de Jarvis para Android (movil/) y lo deja en Actions → Artifacts.
+# Compila las apps de Android, una por asistente (movil/asistentes.json: Jarvis, Odim), todas con la
+# misma version, y las deja en Actions → Artifacts.
 # Corre a mano, con cada push a main que toque movil/ y en los PR que lo toquen.
 # En main, si salio con la firma fija y el versionCode es mas alto que el publicado, ademas lo
-# publica en un Release de GitHub (movil/publicar_apk.py): de ahi lo toma Jarvis para que los
+# publica en un Release de GitHub (movil/publicar_apk.py): de ahi lo toma el servidor de cada uno para que los
 # telefonos se actualicen solos desde la app (backend/movil_version.py, APK v14+).
 name: APK Android
 
@@ -54,24 +55,37 @@ jobs:
           fi
       - run: npm ci
       - run: npx cap sync android
-      - name: Compilar el APK
+      - name: Compilar las apps
         working-directory: movil/android
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-      # Si hay llave fija, el APK tiene que salir firmado con ella: si no, no se sube.
+      - name: Reunir los APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          for id in $(jq -r '.[].id' asistentes.json); do
+            cp "android/app/build/outputs/apk/$id/debug/app-$id-debug.apk" "$RUNNER_TEMP/apps/$id.apk"
+          done
+          ls -l "$RUNNER_TEMP/apps"
+      # Que ninguna lleve dentro la direccion o el paquete de otra, y que cada una sea la que dice.
+      - name: Comprobar que no se mezclan
+        run: python3 comprobar_apps.py "$RUNNER_TEMP/apps"
+      # Si hay llave fija, los APK tienen que salir firmados con ella: si no, no se suben.
       - name: Comprobar la firma
         if: env.JARVIS_APK_FIRMA_ARCHIVO != ''
         run: |
           esperada=$(keytool -list -v -keystore "$JARVIS_APK_FIRMA_ARCHIVO" -storepass android | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //; s/://g' | tr 'A-F' 'a-f')
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          firmada=$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | sed 's/.*: //')
-          echo "llave: ${esperada:0:16}…  apk: ${firmada:0:16}…"
-          test -n "$esperada" && test "$esperada" = "$firmada"
+          test -n "$esperada"
+          for apk in "$RUNNER_TEMP"/apps/*.apk; do
+            firmada=$("$apksigner" verify --print-certs "$apk" | grep 'SHA-256' | head -1 | sed 's/.*: //')
+            echo "llave: ${esperada:0:16}…  $(basename "$apk"): ${firmada:0:16}…"
+            test "$esperada" = "$firmada"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: jarvis-apk
-          path: movil/android/app/build/outputs/apk/debug/app-debug.apk
+          name: apps-android
+          path: ${{ runner.temp }}/apps/*.apk
           retention-days: 30
 
   # Solo en main y con la firma fija ya comprobada (si la firma no cuadra, el paso de arriba
@@ -90,9 +104,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: jarvis-apk
-          path: ${{ runner.temp }}/apk
+          name: apps-android
+          path: ${{ runner.temp }}/apps
       - name: Publicar para que los teléfonos se actualicen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 movil/publicar_apk.py "$RUNNER_TEMP/apk/app-debug.apk"
+        run: python3 movil/publicar_apk.py "$RUNNER_TEMP/apps"
