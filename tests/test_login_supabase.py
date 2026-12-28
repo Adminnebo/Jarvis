@@ -42,8 +42,10 @@ def _supabase(monkeypatch, *, password_buena="la-del-panel", perfil=None, pedido
         if url.endswith("/auth/v1/user"):
             ok = headers.get("Authorization") == "Bearer token-de-panel"
             return _Respuesta(200 if ok else 401, {"id": UUID} if ok else {})
-        filas = [perfil] if perfil else []
-        respuesta = _Respuesta(200, filas)
+        if "/auth/v1/admin/users/" in url:
+            respuesta = _Respuesta(200, {"id": UUID, "app_metadata": {"instalacion": (perfil or {}).get("marca")}})
+        else:
+            respuesta = _Respuesta(200, [perfil] if perfil else [])
         respuesta.raise_for_status = lambda: None
         return respuesta
 

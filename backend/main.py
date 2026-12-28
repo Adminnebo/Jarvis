@@ -399,6 +399,7 @@ MOTIVOS = {
              "y pulsa Jarvis otra vez.",
     "sin-perfil": "Tu usuario no aparece en el directorio. Avisa a quien administra.",
     "permiso": "No tienes acceso a Jarvis. Pideselo a quien administra.",
+    "otra-empresa": "Tu usuario es de otra empresa, que tiene su propio asistente. Entra desde su panel.",
     "error": "No se pudo comprobar tu acceso ahora mismo. Intentalo en un minuto.",
     "ref-invalida": "SUPABASE_PROJECT_REF no tiene forma de referencia de proyecto: "
                     "son 20 letras y numeros, sin https:// ni .supabase.co. "

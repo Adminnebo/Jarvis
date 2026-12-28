@@ -61,6 +61,8 @@ def test_el_perfil_se_lee_por_la_api_de_supabase(configurado, monkeypatch):
 
     def get_falso(url, **opciones):
         llamadas.append((url, opciones))
+        if "/auth/" in url:
+            return _Respuesta(200, {"id": uuid, "app_metadata": {"instalacion": "JDL"}})
         return _Respuesta(200, [perfil_de(permissions=["jarvis.usar"])])
 
     monkeypatch.setattr(supabase_sesion.httpx, "get", get_falso)
@@ -75,6 +77,10 @@ def test_el_perfil_se_lee_por_la_api_de_supabase(configurado, monkeypatch):
     assert "permissions" in opciones["params"]["select"]
     assert opciones["headers"]["apikey"] == SERVICE
     assert opciones["headers"]["Authorization"] == f"Bearer {SERVICE}"
+    # La marca de empresa vive en Auth, no en profiles.
+    assert llamadas[1][0] == f"https://abcdefghijklmnopqrst.supabase.co/auth/v1/admin/users/{uuid}"
+    assert llamadas[1][1]["headers"]["Authorization"] == f"Bearer {SERVICE}"
+    assert datos["_instalacion"] == "jdl"
 
 
 def test_un_perfil_que_no_esta_en_la_tabla(configurado, monkeypatch):
@@ -114,7 +120,7 @@ def test_un_uuid_invalido_no_llega_a_la_base(configurado):
         supabase_sesion.perfil("'; drop table profiles; --")
 
 
-def perfil_de(role="agent", permissions=None, platforms=None, nombre="Ana Perez"):
+def perfil_de(role="agent", permissions=None, platforms=None, nombre="Ana Perez", marca=""):
     return {
         "id": "11111111-2222-3333-4444-555555555555",
         "email": "ana@empresa.com",
@@ -122,7 +128,93 @@ def perfil_de(role="agent", permissions=None, platforms=None, nombre="Ana Perez"
         "role": role,
         "permissions": permissions,
         "platforms": platforms,
+        "_instalacion": marca,
     }
+
+
+def supabase_con(monkeypatch, *personas, falla_auth=None):
+    """Un Supabase fingido con profiles y Auth por separado, como el de verdad. personas: perfiles de perfil_de()."""
+    def get_falso(url, params=None, **_):
+        if "/auth/v1/admin/users" in url:
+            if falla_auth:
+                return _Respuesta(falla_auth, {})
+            cuentas = [{"id": p["id"], "app_metadata": {"instalacion": p["_instalacion"]} if p["_instalacion"] else {}}
+                       for p in personas]
+            if url.endswith("/users"):
+                pagina = int(params["page"])
+                return _Respuesta(200, {"users": cuentas[pagina - 1:pagina]})   # de a una, para probar las paginas
+            return _Respuesta(200, next(c for c in cuentas if c["id"] == url.rsplit("/", 1)[1]))
+        filas = [{k: v for k, v in p.items() if k != "_instalacion"} for p in personas]
+        quien = (params or {}).get("id", "")
+        return _Respuesta(200, [f for f in filas if not quien or quien == f"eq.{f['id']}"])
+
+    supabase_sesion.limpiar_cache()
+    monkeypatch.setattr(supabase_sesion.httpx, "get", get_falso)
+    monkeypatch.setattr(supabase_sesion, "id_de_token", lambda token: personas[0]["id"])
+
+
+# --- Los de otra empresa ---------------------------------------------------
+
+TODO_JARVIS = ["jarvis.usar", "jarvis.admin"]
+
+
+@pytest.mark.parametrize("persona", [
+    perfil_de(permissions=TODO_JARVIS, marca="jdl"),
+    perfil_de(role="admin", marca="jdl"),
+    perfil_de(role="super_admin", marca="jdl"),
+    perfil_de(permissions=TODO_JARVIS, marca="empresa-nueva"),
+])
+def test_quien_es_de_otra_empresa_no_entra_a_jarvis(configurado, monkeypatch, persona):
+    supabase_con(monkeypatch, persona)
+    assert supabase_sesion.entrar("un-token") is None
+    assert supabase_sesion.diagnostico("un-token") == "otra-empresa"
+
+
+def test_quien_ya_estaba_dentro_sale_al_revalidar(configurado, monkeypatch):
+    from backend import acceso
+    supabase_con(monkeypatch, perfil_de(permissions=TODO_JARVIS, marca="jdl"))
+    assert supabase_sesion.revalidar(acceso.Usuario("sb-" + perfil_de()["id"], "Ana", "usuario")) is None
+
+
+@pytest.mark.parametrize("persona, rol", [
+    (perfil_de(permissions=["jarvis.usar"]), "usuario"),
+    (perfil_de(role="admin"), "usuario"),
+    (perfil_de(role="super_admin"), "admin"),
+])
+def test_los_de_jh_entran_igual_que_siempre(configurado, monkeypatch, persona, rol):
+    supabase_con(monkeypatch, persona)
+    assert supabase_sesion.entrar("un-token").rol == rol
+
+
+def test_el_permiso_de_otro_asistente_no_abre_jarvis(configurado, monkeypatch):
+    supabase_con(monkeypatch, perfil_de(permissions=["odim.usar", "odim.admin"]))
+    assert supabase_sesion.entrar("un-token") is None
+
+
+def test_si_no_se_puede_leer_la_marca_no_entra(configurado, monkeypatch):
+    supabase_con(monkeypatch, perfil_de(role="super_admin"), falla_auth=500)
+    assert supabase_sesion.entrar("un-token") is None
+    assert supabase_sesion.diagnostico("un-token").startswith("error-perfil:HTTPStatusError")
+
+
+def test_un_corte_de_auth_no_echa_a_quien_ya_estaba(configurado, monkeypatch):
+    persona = perfil_de(permissions=["jarvis.usar"])
+    supabase_con(monkeypatch, persona)
+    usuario = supabase_sesion.entrar("un-token")
+    leido = supabase_sesion._cache[persona["id"]]
+    supabase_con(monkeypatch, persona, falla_auth=503)
+    supabase_sesion._cache[persona["id"]] = (leido[0] - supabase_sesion.VIGENCIA - 1, leido[1])
+    assert supabase_sesion.revalidar(usuario) is not None
+    supabase_sesion._cache[persona["id"]] = (leido[0] - supabase_sesion.GRACIA - 1, leido[1])
+    assert supabase_sesion.revalidar(usuario) is None
+
+
+def test_la_pestana_cuentas_no_cuenta_a_los_de_otra_empresa(configurado, monkeypatch):
+    def otra(n, **c):
+        return {**perfil_de(permissions=["jarvis.usar"], **c), "id": f"{n}1111111-2222-3333-4444-555555555555"}
+    supabase_con(monkeypatch, otra(1), otra(2, marca="jdl"), otra(3))
+    entran = [p["id"][0] for p in supabase_sesion.perfiles_de_jarvis() if supabase_sesion.usuario_de_perfil(p)]
+    assert entran == ["1", "3"]
 
 
 def test_con_jarvis_usar_entra_como_usuario():
@@ -347,10 +439,10 @@ def test_el_detalle_nunca_lleva_la_service_role_key(configurado, monkeypatch, ca
 
 def test_los_excluidos_no_entran_aunque_sean_admin(monkeypatch):
     monkeypatch.setenv("JARVIS_PANELES_EXCLUIDOS", "@jdlferreteria.com, JonasDeLeon@gmail.com")
-    admin_jdl = {"id": "u1", "email": "cuentaxpagar@jdlferreteria.com", "role": "admin", "permissions": []}
-    con_permiso = {"id": "u2", "email": "baruc@jdlferreteria.com", "role": "agent", "permissions": ["jarvis.usar"]}
-    por_correo = {"id": "u3", "email": "jonasdeleon@gmail.com", "role": "admin", "permissions": []}
-    de_jh = {"id": "u4", "email": "jmorel@jhelectroalambres.com", "role": "admin", "permissions": []}
+    admin_jdl = {"id": "u1", "email": "cuentaxpagar@jdlferreteria.com", "role": "admin", "permissions": [], "_instalacion": ""}
+    con_permiso = {"id": "u2", "email": "baruc@jdlferreteria.com", "role": "agent", "permissions": ["jarvis.usar"], "_instalacion": ""}
+    por_correo = {"id": "u3", "email": "jonasdeleon@gmail.com", "role": "admin", "permissions": [], "_instalacion": ""}
+    de_jh = {"id": "u4", "email": "jmorel@jhelectroalambres.com", "role": "admin", "permissions": [], "_instalacion": ""}
     assert supabase_sesion.usuario_de_perfil(admin_jdl) is None
     assert supabase_sesion.usuario_de_perfil(con_permiso) is None
     assert supabase_sesion.usuario_de_perfil(por_correo) is None

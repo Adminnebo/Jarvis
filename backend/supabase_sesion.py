@@ -15,6 +15,13 @@ import time
 
 import httpx
 
+from . import puerta
+
+# Quien es este asistente. Fijo en el codigo y no en una variable: que Jarvis atienda a otra
+# empresa no puede depender de un .env mal copiado. Los usuarios de JH no llevan marca (su panel
+# rechaza a quien lleve una), asi que la suya es la vacia.
+ASISTENTE = puerta.Asistente(id="jarvis", instalacion="", admin_entra=True)
+
 # Los ids de quienes vienen de los paneles llevan este prefijo, para no chocar
 # con los que salen de los sufijos de las variables de entorno.
 PREFIJO = "sb-"
@@ -106,6 +113,10 @@ def perfil(uuid: str) -> dict | None:
     Por la API de Supabase, no por una conexion directa a Postgres: esa pedia
     la contrasena de la base -y una cadena mal puesta dejaba a todos afuera-
     solo para leer una fila.
+
+    Lleva ademas la marca de empresa (puerta.CAMPO), que vive en Auth y no en
+    profiles. Si no se puede leer, falla todo: sin saber de que empresa es
+    alguien no se le deja entrar.
     """
     if not UUID.match(uuid or ""):
         # Va dentro del filtro de la API. Viene de Supabase, pero comprobarlo
@@ -125,7 +136,39 @@ def perfil(uuid: str) -> dict | None:
     )
     respuesta.raise_for_status()
     filas = respuesta.json()
-    return filas[0] if filas else None
+    if not filas:
+        return None
+
+    cuenta = httpx.get(
+        f"{url_proyecto()}/auth/v1/admin/users/{uuid}",
+        headers={"apikey": llave, "Authorization": f"Bearer {llave}"},
+        timeout=10,
+    )
+    cuenta.raise_for_status()
+    datos = cuenta.json()
+    if datos.get("id") != uuid:
+        raise RuntimeError("Supabase no devolvio la cuenta que se le pidio.")
+    return {**filas[0], puerta.CAMPO: puerta.marca_de(datos)}
+
+
+def _marcas() -> dict[str, str]:
+    """La marca de empresa de cada usuario del directorio, por su uuid."""
+    llave = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    marcas: dict[str, str] = {}
+    for pagina in range(1, 51):
+        respuesta = httpx.get(
+            f"{url_proyecto()}/auth/v1/admin/users",
+            params={"page": str(pagina), "per_page": "500"},
+            headers={"apikey": llave, "Authorization": f"Bearer {llave}"},
+            timeout=10,
+        )
+        respuesta.raise_for_status()
+        # Hasta la pagina vacia: Supabase puede dar menos por pagina de lo que se le pide.
+        cuentas = respuesta.json().get("users") or []
+        if not cuentas:
+            break
+        marcas.update({c["id"]: puerta.marca_de(c) for c in cuentas})
+    return marcas
 
 
 # --------------------------------------------------------------------------
@@ -214,7 +257,10 @@ def perfiles_de_jarvis() -> list[dict]:
         timeout=10,
     )
     respuesta.raise_for_status()
-    return [fila for fila in respuesta.json() if UUID.match(str(fila.get("id") or ""))]
+    filas = [fila for fila in respuesta.json() if UUID.match(str(fila.get("id") or ""))]
+    marcas = _marcas()
+    # Quien no salga en _marcas() va sin el campo, y sin el no entra.
+    return [{**f, puerta.CAMPO: marcas[f["id"]]} if f["id"] in marcas else f for f in filas]
 
 
 EXCLUIDOS = "JARVIS_PANELES_EXCLUIDOS"
@@ -223,9 +269,8 @@ EXCLUIDOS = "JARVIS_PANELES_EXCLUIDOS"
 def excluido(correo: str | None) -> bool:
     """Si ese correo no entra a Jarvis aunque su rol o sus permisos lo dejen.
 
-    El directorio de los paneles es compartido: tambien estan los de otras
-    empresas (JDL), que no usan Jarvis y cuyo consumo se cobraria a esta
-    organizacion. JARVIS_PANELES_EXCLUIDOS lleva correos o dominios separados
+    A los de otras empresas ya los para su marca (puerta.py). Esta lista queda
+    para dejar fuera a alguien en concreto. JARVIS_PANELES_EXCLUIDOS lleva correos o dominios separados
     por coma: "@jdlferreteria.com,alguien@gmail.com".
     """
     correo = (correo or "").strip().lower()
@@ -243,28 +288,14 @@ def usuario_de_perfil(datos: dict | None):
 
     Aqui NO se replica todo permcatalog.js. Solo importan las claves de
     Jarvis, y ningun respaldo del catalogo las concede: un perfil sin permisos
-    explicitos no llega nunca al asistente. Con mirar el rol y la lista
-    explicita alcanza.
+    explicitos no llega nunca al asistente. La regla esta en puerta.py.
     """
     from . import acceso, cuentas
 
-    if not datos:
+    if not datos or excluido(datos.get("email")):
         return None
-    if excluido(datos.get("email")):
-        return None
-
-    rol_plataforma = (datos.get("role") or "").strip()
-    permisos = datos.get("permissions") or []
-
-    # Administrar Jarvis es ver el consumo con el costo real y el margen, las
-    # fuentes con sus credenciales y dar de alta organizaciones: es del super
-    # admin. El admin del panel y 'Administrar Jarvis' siguen entrando, pero a
-    # conversar.
-    if rol_plataforma == "super_admin":
-        rol = "admin"
-    elif rol_plataforma == "admin" or "jarvis.admin" in permisos or "jarvis.usar" in permisos:
-        rol = "usuario"
-    else:
+    rol = puerta.rol_de(ASISTENTE, datos)
+    if rol is None:
         return None
 
     nombre = _nombre_de_perfil(datos)
@@ -329,7 +360,9 @@ def diagnostico(token: str) -> str:
         if not datos:
             return "sin-perfil"
 
-        return "ok" if usuario_de_perfil(datos) else "permiso"
+        if usuario_de_perfil(datos):
+            return "ok"
+        return "otra-empresa" if puerta.es_de_otra_empresa(ASISTENTE, datos) else "permiso"
     except Exception as fallo:  # noqa: BLE001 - el fallo es el resultado
         detalle = str(fallo)
         # La service role abre la base entera saltandose las reglas de

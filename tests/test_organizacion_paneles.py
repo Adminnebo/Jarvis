@@ -9,6 +9,7 @@ PERFIL = {
     "email": "ana@jh.com",
     "full_name": "Ana Perez",
     "role": "agent",
+    "_instalacion": "",
     "permissions": ["jarvis.usar"],
     "platforms": None,
 }
