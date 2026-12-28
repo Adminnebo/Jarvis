@@ -24,7 +24,6 @@ from . import (
     cotizaciones,
     cotizaciones_jh,
     erp,
-    ventanas,
     esquema,
     fuentes,
     gmail,
@@ -33,6 +32,8 @@ from . import (
     memoria,
     panel_pantalla,
     powerbi,
+    tareas_monitor,
+    ventanas,
     whatsapp,
     zernio,
 )
@@ -265,6 +266,9 @@ Contexto: la ciudad por defecto de {nombre_usuario} es {ciudad or 'desconocida'}
 
     from . import tickets   # soporte de Nebo: siempre, aunque no este configurado (la herramienta lo dice)
     texto += tickets.para_prompt(nombre_usuario)
+
+    if tareas_monitor.permitido(usuario.id):   # el tablero del equipo de Nebo
+        texto += tareas_monitor.para_prompt(nombre_usuario)
 
     if conectores.supabase() and datos_de_jh:
         modo = (
@@ -637,6 +641,9 @@ def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuari
     # La pantalla de los paneles de JH solo con uno abierto: en la app o el reloj no hay que manejar.
     catalogo = [h for h in catalogo if h.get("name") not in panel_pantalla.HERRAMIENTAS
                 or (usuario is not None and panel_pantalla.puede_usar(usuario.id, h.get("name")))]
+    # Las tareas del equipo en el Monitor, solo para su lista (JARVIS_MONITOR_TAREAS_USUARIOS).
+    catalogo = [h for h in catalogo if h.get("name") not in tareas_monitor.HERRAMIENTAS
+                or (usuario is not None and tareas_monitor.permitido(usuario.id))]
     # Cambiar de ventana, solo desde una del panel (el ERP tiene la suya).
     catalogo = [h for h in catalogo if h.get("name") not in ventanas.HERRAMIENTAS
                 or (usuario is not None and ventanas.puede_usar(usuario.id))]

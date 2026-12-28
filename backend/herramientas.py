@@ -1963,6 +1963,65 @@ def ver_mis_tickets(usuario: str = "") -> str:
     return "Tus ultimos tickets a soporte (el id no lo leas en voz alta):\n" + "\n".join(lineas)
 
 
+# --------------------------------------------------------------------------
+# Tareas del equipo en el Monitor de Nebo (tareas_monitor.py). Solo para JARVIS_MONITOR_TAREAS_USUARIOS
+# --------------------------------------------------------------------------
+
+def _tareas_monitor(funcion: str, usuario: str, *args) -> str:
+    from . import tareas_monitor
+
+    if not tareas_monitor.permitido(usuario):
+        return tareas_monitor.SIN_ACCESO
+    try:
+        return getattr(tareas_monitor, funcion)(_quien_reporta(usuario)[0], *args)
+    except tareas_monitor.ErrorTareas as error:
+        return str(error)
+
+
+@herramienta(
+    "Las tareas del equipo en el Monitor de Nebo (el tablero del Monitor EC2): quien tiene que y como va. Sin "
+    "filtros trae las abiertas. No es el Google Tasks de la persona (eso es ver_tareas).",
+    estado="Opcional: pendiente (todo lo que no esta completado), sin empezar, en progreso, en revision, completada o todas.",
+    persona="Opcional: de quien (nombre, «yo») o «sin asignar».",
+    buscar="Opcional: palabras del titulo.",
+)
+def ver_tareas_monitor(estado: str = "", persona: str = "", buscar: str = "", usuario: str = "") -> str:
+    return _tareas_monitor("ver", usuario, estado, persona, buscar)
+
+
+@herramienta(
+    "Crea una tarea en el Monitor de Nebo (el tablero del equipo). La crea de una, sin confirmar. Para «agrega al "
+    "monitor...», «ponle a [alguien del equipo] la tarea de...». Una llamada por tarea.",
+    titulo="Lo que hay que hacer, corto y claro.",
+    descripcion="Opcional: los detalles que haya dado.",
+    asignar_a="Opcional: el nombre de quien la hace, o «yo» si es para quien habla. Vacio = sin asignar.",
+    prioridad="Opcional: baja, media (por defecto), alta o urgente.",
+    vence="Opcional: fecha limite, AAAA-MM-DD.",
+    estado="Opcional: pendiente (por defecto), en progreso, en revision o completada.",
+    proyecto="Opcional: el nombre del proyecto, solo si lo dijo.",
+)
+def crear_tarea_monitor(titulo: str, descripcion: str = "", asignar_a: str = "", prioridad: str = "", vence: str = "",
+                        estado: str = "", proyecto: str = "", usuario: str = "") -> str:
+    return _tareas_monitor("crear", usuario, titulo, descripcion, asignar_a, prioridad, vence, estado, proyecto)
+
+
+@herramienta(
+    "Cambia una tarea del Monitor de Nebo: la mueve (pendiente, en progreso, en revision, completada), la reasigna o "
+    "la deja sin asignar, o le cambia prioridad, fecha o texto. De una, sin confirmar. Manda solo lo que cambia.",
+    tarea="Cual: palabras de su titulo como las dijo, o su id si ya lo tienes.",
+    estado="Opcional: a donde va: pendiente, en progreso, en revision o completada.",
+    asignar_a="Opcional: el nuevo responsable (nombre o «yo»), o «nadie» para dejarla sin asignar.",
+    prioridad="Opcional: baja, media, alta o urgente.",
+    vence="Opcional: nueva fecha limite, AAAA-MM-DD, o «sin fecha».",
+    titulo="Opcional: el titulo nuevo.",
+    descripcion="Opcional: la descripcion nueva (reemplaza la que tenga).",
+    proyecto="Opcional: el nombre del proyecto.",
+)
+def cambiar_tarea_monitor(tarea: str, estado: str = "", asignar_a: str = "", prioridad: str = "", vence: str = "",
+                          titulo: str = "", descripcion: str = "", proyecto: str = "", usuario: str = "") -> str:
+    return _tareas_monitor("cambiar", usuario, tarea, estado, asignar_a, prioridad, vence, titulo, descripcion, proyecto)
+
+
 _HORA_CHAT = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|a\.m\.|pm|p\.m\.|de la manana|de la mañana|"
                        r"de la tarde|de la noche)?\s*$", re.I)
 
