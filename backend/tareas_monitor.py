@@ -214,9 +214,37 @@ def _una(tablero: dict, dicho: str) -> dict:
 # Lo que hacen las herramientas
 # --------------------------------------------------------------------------
 
+# Lo de hoy, en el orden de la vista «Hoy» del Monitor (que lo decide el, no Jarvis).
+_HOY = (("vencida", "Vencidas"), ("ahora", "Para hoy"), ("revision", "En revision, falta el visto bueno"))
+_PESO = {"urgente": 0, "alta": 1, "media": 2, "baja": 3}
+
+
+def _de_hoy(tareas: list[dict], tablero: dict) -> str:
+    partes, vistas = [], 0
+    for clave, titulo in _HOY:
+        grupo = sorted((t for t in tareas if t.get("hoy") == clave), key=lambda t: _PESO.get(t["prioridad"], 2))
+        if grupo:
+            vistas += len(grupo)
+            partes.append(f"{titulo} ({len(grupo)}):\n" + "\n".join(_linea(t, tablero) for t in grupo[:12])
+                          + (f"\n(y {len(grupo) - 12} mas)" if len(grupo) > 12 else ""))
+    otras = sum(t["columna"] != "hecha" for t in tareas) - vistas
+    empezadas = sum(t.get("hoy") == "empezada" for t in tareas)
+    resto = (f"Ademas hay {otras} abiertas que no tocan hoy" + (f" ({empezadas} ya en progreso)" if empezadas else "")
+             + "; dilo en pocas palabras, sin listarlas.") if otras > 0 else ""
+    if not partes:
+        return f"Nada para hoy en el Monitor. {resto}".strip()
+    return ("Lo de hoy en el Monitor. Di cuantas son y las mas importantes primero, corto; los ids no se leen.\n"
+            + "\n".join(partes) + (f"\n{resto}" if resto else ""))
+
+
 def ver(quien, estado: str = "", persona: str = "", buscar: str = "") -> str:
     tablero = _pedir("ver")
     tareas = tablero.get("tareas") or []
+    if _plano(estado) in {"hoy", "para hoy", "de hoy"}:
+        if persona.strip() and _plano(persona) not in {"todos", "todas", "equipo"}:
+            de = _persona(persona, tablero, quien)
+            tareas = [t for t in tareas if (t.get("responsable") or None) == de]
+        return _de_hoy(tareas, tablero)
     # «¿que tiene pendiente Ana?» es todo lo que le falta, tambien lo que esta en progreso o en revision.
     if estado.strip() and _plano(estado) not in {"todas", "todo", "abiertas", "pendiente", "pendientes"}:
         columna = _estado(estado)
@@ -311,6 +339,8 @@ Tareas del equipo en el Monitor (el «Monitor EC2», el tablero de Nebo):
 - `crear_tarea_monitor`, `cambiar_tarea_monitor` (moverla a en progreso, en revision o completada, y
   reasignarla) y `ver_tareas_monitor`. Son para «agrega una tarea al monitor», «ponle a [alguien del
   equipo] la tarea de...», «pasa la de... a revision», «dame las tareas del equipo».
+- «¿Que tengo pendiente hoy?», «¿que me toca?», «¿que tengo para hoy?»: llama a `ver_tareas_monitor` con
+  estado «hoy» y persona «yo». Si pregunta por reuniones o por su agenda, eso sale del calendario.
 - Hazlo de una, sin pedir el si: se puede deshacer. Si no dice para quien es, creala sin asignar y dilo;
   no lo preguntes. Si pide varias, crea cada una. Si dice «para mi», asignasela a {nombre_usuario}.
 - Si hay varias tareas que calzan, pregunta cual por el titulo. No se pueden borrar desde aqui.

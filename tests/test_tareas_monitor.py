@@ -146,3 +146,15 @@ def test_si_el_monitor_falla_lo_dice(monitor):
     monitor["falla"] = {"ver": lambda: httpx.Response(401, json={"ok": False})}
     salida = _usar("ver_tareas_monitor")
     assert "revisar la conexion" in salida and "clave-de-prueba" not in salida
+
+
+def test_lo_de_hoy_es_lo_de_quien_pregunta(monitor):
+    monitor["tareas"][:] = [_t("a", "Pagar la luz", responsable="u1", hoy="ahora"), _t("b", "Firmar", responsable="u1", hoy="vencida"),
+                            _t("c", "Ordenar", responsable="u1", hoy="luego"), _t("d", "De Luis", responsable="u2", hoy="ahora"),
+                            _t("e", "Vieja", "hecha", "u1", hoy=None)]
+    salida = _usar("ver_tareas_monitor", estado="hoy", persona="yo")
+    assert salida.index("Firmar") < salida.index("Pagar la luz")
+    assert "De Luis" not in salida and "Ordenar" not in salida and "Vieja" not in salida
+    assert "1 abiertas que no tocan hoy" in salida
+    assert "De Luis" in _usar("ver_tareas_monitor", estado="hoy")
+    assert "Nada para hoy" in _usar("ver_tareas_monitor", estado="hoy", persona="Luisa")

@@ -1980,8 +1980,9 @@ def _tareas_monitor(funcion: str, usuario: str, *args) -> str:
 
 @herramienta(
     "Las tareas del equipo en el Monitor de Nebo (el tablero del Monitor EC2): quien tiene que y como va. Sin "
-    "filtros trae las abiertas. No es el Google Tasks de la persona (eso es ver_tareas).",
-    estado="Opcional: pendiente (todo lo que no esta completado), sin empezar, en progreso, en revision, completada o todas.",
+    "filtros trae las abiertas. Para «que tengo pendiente hoy» o «que me toca»: estado «hoy», persona «yo». No es "
+    "el Google Tasks de la persona (eso es ver_tareas).",
+    estado="Opcional: hoy (lo que toca hoy), pendiente (todo lo que no esta completado), sin empezar, en progreso, en revision, completada o todas.",
     persona="Opcional: de quien (nombre, «yo») o «sin asignar».",
     buscar="Opcional: palabras del titulo.",
 )
