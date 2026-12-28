@@ -75,6 +75,10 @@ def panel(monkeypatch):
                 if headers.get("Authorization") == f"Bearer {_token(uuid)}":
                     return _R(200, {"id": uuid})
             return _R(401, {})
+        if url.endswith("/auth/v1/admin/users"):
+            return _R(200, {"users": [{"id": u} for u in PERSONAS] if params["page"] == "1" else []})
+        if "/auth/v1/admin/users/" in url:
+            return _R(200, {"id": url.rsplit("/", 1)[1]})
         filtro = (params or {}).get("id", "")
         if filtro.startswith("eq."):
             uuid = filtro[3:]
