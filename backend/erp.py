@@ -740,7 +740,8 @@ despues, solo el resultado en pocas palabras ("Abierta: COT-3636, contado, 83,82
 siguiente paso ("si quieres la enviamos..."). Puedes manejarla con `manejar_erp`:
 - abrir {{ruta}}: /cotizaciones, /cotizaciones/nueva, /facturas, /facturas/nueva, /facturas/nueva?pdv=1
   (punto de venta), /clientes, /productos, /caja, /cobros, /cobros/recibos, /reportes/ventas; del menu tambien
-  / (Inicio), /?vista=ecosistema (Ecosistema de Nebo: todas las herramientas, no es la Demostracion), /demostracion (Construccion), /seguimiento, /comprobantes-electronicos, /autorizaciones, /mensajes,
+  / (Inicio: el Ecosistema de Nebo, todas las herramientas; no es la Demostracion), /resumen (el tablero: ventas de hoy, por
+  cobrar, meta del mes, resumen del dia), /demostracion (Construccion), /seguimiento, /comprobantes-electronicos, /autorizaciones, /mensajes,
   /caja/turnos (Cierres), /caja/depositos, /compras/ordenes, /compras/recepciones, /compras/facturas, /suplidores,
   /inventario/reorden, /inventario/conteos, /inventario/valor, /pagos (Por pagar), /bancos, /reportes/dgii,
   /reportes/itbis, /contabilidad, /configuracion/empresa, /configuracion/ncf, /configuracion/usuarios. Si piden
