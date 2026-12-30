@@ -15,15 +15,34 @@ def leido(clave, jid=JID, id_="m1", desde_mi=False, estado="READ"):
 
 
 def aviso(ref="m1", hilo=JID, remitente="Pedro (+18097778888)", usuario="u1", app="whatsapp"):
-    avisos.crear(usuario, ref, hilo, remitente, "WhatsApp de Pedro", "Pedro reclama un pedido", False, app=app)
+    avisos.crear(usuario, ref, hilo, remitente, "WhatsApp de Pedro", "Pedro reclama un pedido", app=app)
 
 
 def test_lista_de_avisos_de_whatsapp_sin_ver():
     aviso()
-    aviso(ref="c1", hilo="hilo-correo", remitente="ana@x.com", app="gmail")   # de correo: no va
     aviso(ref="otro", usuario="u2")
     (a,) = avisos_telefono.pendientes("u1")
     assert (a["jid"], a["nombre"], a["texto"]) == (JID, "Pedro", "Pedro reclama un pedido")
+
+
+def test_los_correos_y_lo_demas_tambien_van_al_telefono():
+    aviso(ref="c1", hilo="h1", remitente="Ana <ana@x.com>", app="gmail")
+    avisos.crear("u1", "s1", None, "Outlook", "Reconecta tu Outlook", "Se perdió el acceso", tipo="sistema", app="outlook")
+    lista = {a["clave"]: a for a in avisos_telefono.pendientes("u1")}
+    assert set(lista) == {"gmail:c1", "outlook:s1"}
+    assert (lista["gmail:c1"]["nombre"], lista["gmail:c1"]["canal"], lista["gmail:c1"]["jid"]) == ("📧 Ana", "jarvis", "")
+    assert lista["outlook:s1"]["nombre"] == "⚠️ Outlook"
+    avisos.marcar_visto("u1", lista["gmail:c1"]["id"])
+    assert [a["clave"] for a in avisos_telefono.pendientes("u1")] == ["outlook:s1"]
+    entrega.guardar_canales("u1", telefono=False)
+    assert avisos_telefono.pendientes("u1") == []
+
+
+def test_los_correos_de_antes_del_cambio_no_salen_de_golpe():
+    aviso(ref="c1", hilo="h1", remitente="Ana <ana@x.com>", app="gmail")
+    with basedatos.conexion() as con:
+        con.execute("UPDATE avisos SET telefono = NULL")
+    assert avisos_telefono.pendientes("u1") == []
 
 
 def test_la_lista_usa_el_nombre_de_la_agenda():
@@ -268,8 +287,7 @@ def test_diagnosticos_junta_contacto_y_aparatos():
 
 def _reunion(usuario="u1", ref="reunion:e1@2026-12-17T12:30:00Z", app="outlook"):
     return avisos.crear(usuario, ref, None, "Reunión con Lucas", "https://teams.example/x",
-                        "08:30 · Reunión con Lucas. Repasar el CRM.\nGrabar: https://jarvis/r/abc",
-                        con_whatsapp=False, tipo="reunion", app=app)
+                        "08:30 · Reunión con Lucas. Repasar el CRM.\nGrabar: https://jarvis/r/abc", tipo="reunion", app=app)
 
 
 def test_la_reunion_que_empieza_va_al_telefono_sin_enlaces():

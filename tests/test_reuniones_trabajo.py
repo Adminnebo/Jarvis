@@ -21,7 +21,6 @@ def todo(monkeypatch):
     monkeypatch.setattr(reuniones_ia, "resumir",
                         lambda titulo, texto, usuario: {"resumen": "Resumen.", "puntos_clave": [], "tareas": [], "nombres": {}})
     monkeypatch.setattr(avisos, "crear", lambda *a, **k: creados.append((a, k)) or True)
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: None)
     r = reuniones.proponer("u1", EVENTO)
     reuniones.pedir("u1", r["id"])
     return {"rid": r["id"], "subidos": subidos, "borrados": borrados, "creados": creados}
@@ -47,7 +46,7 @@ def test_cierra_cuando_llego_todo_y_avisa(todo):
     assert fila["estado"] == "lista" and fila["resumen"] == "Resumen."
     assert [x["texto"] for x in fila["transcripcion"]] == ["dicho en 00001", "dicho en 00002"]
     (args, kw), = [c for c in todo["creados"] if c[1].get("tipo") == "reunion-lista"]
-    assert args[0] == "u1" and kw["con_whatsapp"] is True
+    assert args[0] == "u1"
 
 
 def test_no_cierra_si_falta_un_pedazo_por_transcribir(todo, monkeypatch):
@@ -74,13 +73,6 @@ def test_retencion_borra_audio_viejo(todo):
     rd.actualizar(rid, estado="lista", inicio=(datetime.now(timezone.utc) - timedelta(days=91)).isoformat())
     reuniones_trabajo.borrar_audio_viejo()
     assert todo["borrados"] == [(rid, [1])] and rd.obtener(rid)["audio_borrado"] == 1
-
-
-def test_texto_de_whatsapp_de_reunion_lista():
-    texto = avisos._texto_whatsapp({"tipo": "reunion-lista", "resumen": "Ventas: se acordó el precio.",
-                                    "asunto": "https://asistente.neboaiconsulting.com/apps/reuniones#r1",
-                                    "remitente": "Reuniones", "app": "reuniones"})
-    assert texto.startswith("📝 Ventas") and "apps/reuniones#r1" in texto
 
 
 def test_transcribe_un_pedazo_webm(todo):

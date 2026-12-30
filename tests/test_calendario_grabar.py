@@ -29,7 +29,7 @@ def evento(ahora):
 
 
 def avisar(ahora):
-    calendario._avisar(None, "u1", "google", evento(ahora), ahora, RD, {"whatsapp": "1809", "activo": True})
+    calendario._avisar(None, "u1", "google", evento(ahora), ahora, RD)
 
 
 def test_sin_grabar_siempre_el_aviso_ofrece_grabar(entorno):
@@ -57,7 +57,7 @@ def test_el_enlace_llega_entero_aunque_haya_resumen_de_invitados(monkeypatch):
     monkeypatch.setattr(calendario, "_resumen_invitados", lambda *a: "R" * 240)
     ahora = datetime.now(RD)
     e = {**evento(ahora), "participants": [{"email": "ana@x.com", "name": "Ana"}]}
-    calendario._avisar(None, "u1", "google", e, ahora, RD, {"whatsapp": None, "activo": True})
+    calendario._avisar(None, "u1", "google", e, ahora, RD)
     aviso, = avisos.listar("u1")
     enlace = aviso["resumen"].split("Grabar: ")[1]
     from urllib.parse import parse_qs, urlparse

@@ -223,10 +223,9 @@ def desconectado(usuario_id: str, motivo: str) -> None:
     if not actual or actual["estado"] != "conectado":
         return
     integraciones.marcar_desconectado(usuario_id, motivo, app="outlook")
-    regla = integraciones.reglas(usuario_id)
     avisos.crear(usuario_id, f"desconexion-ol-{int(time.time())}", None, "Outlook", "Reconecta tu Outlook",
                  "Jarvis perdio el acceso a tu Outlook. Vuelve a conectarlo en Integraciones.",
-                 con_whatsapp=bool(regla["whatsapp"]), tipo="sistema", app="outlook")
+                 tipo="sistema", app="outlook")
 
 
 def explicar(usuario_id: str, error: zernio.ErrorZernio) -> ErrorOutlook:
@@ -417,8 +416,7 @@ def _avisar(usuario, usuario_id: str, correo: dict, hilo: str, ref: str, regla: 
         veredicto = {"importante": True, "resumen": correo["asunto"] or "(sin asunto)"}
     if veredicto["importante"]:
         avisos.crear(usuario_id, ref, hilo, correo["de"], correo["asunto"],
-                     veredicto["resumen"] or correo["asunto"], con_whatsapp=bool(regla["whatsapp"]),
-                     app="outlook")
+                     veredicto["resumen"] or correo["asunto"], app="outlook")
     avisos._resolver(usuario_id, ref)
     return True
 
@@ -504,10 +502,6 @@ def una_vuelta() -> None:
             revisar(usuario_id)
         except Exception as error:  # noqa: BLE001 - un buzon roto no frena a los demas
             print(f"  AVISO: fallo la revision de Outlook de {usuario_id}: {error}")
-    try:
-        avisos.mandar_pendientes()
-    except Exception as error:  # noqa: BLE001
-        print(f"  AVISO: fallo el envio de avisos de Outlook: {error}")
 
 
 def cada() -> int:

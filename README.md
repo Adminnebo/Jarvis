@@ -845,8 +845,9 @@ puede ser de Jarvis (JV-, PDF ya en el bucket) o una **real de JH** (número tip
 3813): en ese caso se arma el PDF al vuelo desde `iCotizacionesWebIA` /
 `dCotizacionesWebIA` con sus precios reales y se sube como `jh-<numero>.pdf`.
 
-Va por Evolution API (`/message/sendMedia`) desde el número conectado a la
-instancia de `EVOLUTION_INSTANCIA`. Siempre en dos pasos: `preparar_envio_whatsapp`
+Va por Evolution API (`/message/sendMedia`) desde el WhatsApp de quien lo pide
+(conectado en Integraciones). Jarvis no tiene un número propio ni de respaldo: los
+avisos a cada persona llegan por la app. Siempre en dos pasos: `preparar_envio_whatsapp`
 arma el envío y Jarvis lee el número y lo que va; `confirmar_envio_whatsapp` lo
 manda solo tras un "sí". Un mensaje enviado no se deshace, y por voz un número
 mal oído le llegaría a otra persona.
@@ -864,8 +865,6 @@ mal oído le llegaría a otra persona.
 |---|---|
 | `EVOLUTION_URL` | URL del servidor de Evolution |
 | `EVOLUTION_API_KEY` | Su API key |
-| `EVOLUTION_INSTANCIA` | La instancia (el número) que envía |
-| `EVOLUTION_INSTANCIA_RESPALDO` | Opcional: otra instancia. Si la principal da cualquier error, cada archivo se reintenta por esta; si las dos fallan, Jarvis explica el motivo y el envío queda preparado para reintentar |
 
 ## Reuniones (bot de Meet)
 

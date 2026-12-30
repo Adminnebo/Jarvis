@@ -138,24 +138,21 @@ def reglas(usuario_id: str) -> dict:
     with basedatos.conexion() as con:
         fila = con.execute("SELECT * FROM reglas_aviso WHERE usuario_id = ?", (usuario_id,)).fetchone()
     if fila is None:
-        return {"reglas": "", "whatsapp": None, "activo": True}
-    return {"reglas": fila["reglas"], "whatsapp": fila["whatsapp"], "activo": bool(fila["activo"])}
+        return {"reglas": "", "activo": True, "al_tocar": "voz"}
+    return {"reglas": fila["reglas"], "activo": bool(fila["activo"]), "al_tocar": fila["al_tocar"] or "voz"}
 
 
-def guardar_reglas(usuario_id: str, texto: str, numero: str, activo: bool) -> dict:
-    """Lanza ValueError si el numero de WhatsApp no es valido."""
-    normalizado = None
-    if (numero or "").strip():
-        try:
-            normalizado = whatsapp.normalizar_numero(numero)
-        except whatsapp.ErrorEnvio as error:
-            raise ValueError(str(error)) from error
+def guardar_reglas(usuario_id: str, texto: str, activo: bool, al_tocar: str | None = None) -> dict:
+    """al_tocar: que hace la app al tocar un aviso, "voz" (Jarvis escuchando) o "abrir" (el chat o
+    correo); None = como estaba. Lanza ValueError si no es ninguno de los dos."""
+    if al_tocar not in (None, "voz", "abrir"):
+        raise ValueError("Al tocar un aviso: «voz» o «abrir».")
     with basedatos.conexion() as con:
         con.execute(
-            "INSERT INTO reglas_aviso (usuario_id, reglas, whatsapp, activo) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT (usuario_id) DO UPDATE SET reglas = excluded.reglas, "
-            "whatsapp = excluded.whatsapp, activo = excluded.activo",
-            (usuario_id, (texto or "").strip()[:2000], normalizado, int(bool(activo))))
+            "INSERT INTO reglas_aviso (usuario_id, reglas, activo, al_tocar) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (usuario_id) DO UPDATE SET reglas = excluded.reglas, whatsapp = NULL, "
+            "activo = excluded.activo, al_tocar = COALESCE(excluded.al_tocar, al_tocar)",
+            (usuario_id, (texto or "").strip()[:2000], int(bool(activo)), al_tocar))
     return reglas(usuario_id)
 
 

@@ -128,7 +128,7 @@ from backend import avisos, dispositivos
 @pytest.fixture
 def con_reunion(conectado, monkeypatch):
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u == "u1" else None)
-    integraciones.guardar_reglas("u1", "x", "8095551234", True)
+    integraciones.guardar_reglas("u1", "x", True)
     inicio = (datetime.now(RD) + timedelta(minutes=10)).replace(second=0, microsecond=0)
     conectado["inicio"] = inicio
     conectado["eventos"] = [{
@@ -147,7 +147,7 @@ def test_aviso_previo_sale_una_vez(con_reunion):
     calendario.revisar("u1")
     calendario.revisar("u1")
     (aviso,) = avisos.listar("u1")
-    assert aviso["tipo"] == "reunion" and aviso["asunto"] == "https://teams/x" and aviso["whatsapp"] == "pendiente"
+    assert aviso["tipo"] == "reunion" and aviso["asunto"] == "https://teams/x"
     assert aviso["resumen"] == f"{con_reunion['inicio']:%H:%M} · Revision. Pedro pidio precio"
     assert con_reunion["resumenes"] == [[{"email": "p@x.com", "name": "Pedro"}]]
 

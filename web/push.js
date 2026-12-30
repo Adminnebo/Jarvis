@@ -170,7 +170,7 @@ const TEXTOS = {
   bloqueado: esIOS()
     ? "Bloqueaste las notificaciones de Jarvis. Actívalas en Ajustes del iPhone > Notificaciones > Jarvis."
     : "Bloqueaste las notificaciones de Jarvis en este navegador. Actívalas en el candado junto a la dirección y vuelve a abrir Jarvis.",
-  apagado: "Notificaciones en este dispositivo: apagadas. Al encenderlas te llegan los chats de WhatsApp que cumplan tus reglas, tu resumen «Al día» y tus recordatorios. Al tocar una, se abre donde corresponde.",
+  apagado: "Notificaciones en este dispositivo: apagadas. Al encenderlas te llegan los chats y correos que cumplan tus reglas, tu resumen «Al día» y tus recordatorios. Al tocar una, se abre donde corresponde.",
   encendido: "Notificaciones en este dispositivo: encendidas.",
 };
 

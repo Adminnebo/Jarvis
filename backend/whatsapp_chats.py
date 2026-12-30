@@ -1,8 +1,8 @@
 """WhatsApp de cada persona por Zernio: recibir, agrupar, avisar, leer y responder.
 
 El webhook deja cada mensaje entrante en whatsapp_pendientes; un hilo de fondo
-espera a que el chat se calme (2 min sin mensajes) y clasifica el bloque con
-las mismas reglas que el correo. Clasificado, se borra: Jarvis no guarda copia
+espera a que el chat se calme (unos segundos sin mensajes; mas si la persona esta
+conversando ahi) y clasifica el bloque con las mismas reglas que el correo. Clasificado, se borra: Jarvis no guarda copia
 de los chats. Leer y responder se hace contra Zernio en el momento.
 Ver docs/superpowers/specs/2026-11-09-integraciones-whatsapp-design.md.
 """
@@ -47,10 +47,30 @@ def url_webhook() -> str:
 
 
 def calma() -> int:
+    """Segundos sin mensajes para dar por terminado lo que escribieron. Corto: el aviso tiene que
+    llegar enseguida (con 2 min fijos la gente veia antes el mensaje en su WhatsApp)."""
     try:
-        return max(10, int(os.getenv("JARVIS_WHATSAPP_CALMA", "120")))
+        return max(10, int(os.getenv("JARVIS_WHATSAPP_CALMA", "25")))
     except ValueError:
-        return 120
+        return 25
+
+
+# Un chat en plena conversacion (la persona contesto o lo leyo, o Jarvis lo acaba de revisar) espera
+# mas: si no, cada frase suelta seria un aviso y otra consulta al modelo.
+CALMA_CONVERSANDO = 120
+CONVERSANDO = 300
+_en_conversacion: dict[tuple[str, str], float] = {}
+
+
+def _conversando(usuario_id: str, conversacion: str) -> bool:
+    return time.monotonic() - _en_conversacion.get((usuario_id, conversacion), float("-inf")) < CONVERSANDO
+
+
+def _anotar_conversacion(usuario_id: str, conversacion: str) -> None:
+    ahora = time.monotonic()
+    for clave in [c for c, cuando in list(_en_conversacion.items()) if ahora - cuando >= CONVERSANDO]:
+        _en_conversacion.pop(clave, None)
+    _en_conversacion[(usuario_id, conversacion)] = ahora
 
 
 # --------------------------------------------------------------------------
@@ -101,6 +121,7 @@ def _guardar_pendiente(usuario_id: str, conversacion: str, mensaje_id: str, remi
 
 def _descartar_chat(usuario_id: str, conversacion: str, hasta_rowid: int | None = None) -> None:
     """Borra los pendientes del chat (todos, o hasta un rowid) y los deja como resueltos."""
+    _anotar_conversacion(usuario_id, conversacion)
     filtro, parametros = "usuario_id = ? AND conversacion = ?", [usuario_id, conversacion]
     if hasta_rowid is not None:
         filtro += " AND rowid <= ?"
@@ -119,12 +140,11 @@ def _desconectado(usuario_id: str, motivo: str) -> None:
     if not actual or actual["estado"] != "conectado":
         return
     integraciones.marcar_desconectado(usuario_id, motivo, app="whatsapp")
-    regla = integraciones.reglas(usuario_id)
     avisos.crear(usuario_id, f"desconexion-wa-{int(time.time())}", None, "WhatsApp",
                  "Reconecta tu WhatsApp",
                  "Jarvis perdio la conexion con tu WhatsApp. Abre WhatsApp en tu telefono "
                  "y vuelve a conectarlo en Integraciones.",
-                 con_whatsapp=bool(regla["whatsapp"]), tipo="sistema", app="whatsapp")
+                 tipo="sistema", app="whatsapp")
 
 
 def recibir(evento: dict) -> str:
@@ -164,15 +184,13 @@ def recibir(evento: dict) -> str:
 def _entrante(usuario_id: str, conversacion: str, mensaje_id: str, nombre: str | None,
               telefono: str, texto: str) -> str:
     """Los filtros comunes a Zernio y Evolution; si pasa, el mensaje queda pendiente."""
-    from . import dispositivos, whatsapp
+    from . import dispositivos
 
     regla = integraciones.reglas(usuario_id)
     if not regla["activo"] or not regla["reglas"].strip():
         return "sin reglas"
     if dispositivos.usuario_para(usuario_id) is None:
         return "sin acceso"
-    if telefono and telefono in whatsapp.numeros_propios():
-        return "aviso de jarvis"
     if not texto:
         return "vacio"
     _guardar_pendiente(usuario_id, conversacion, mensaje_id,
@@ -187,13 +205,15 @@ def _entrante(usuario_id: str, conversacion: str, mensaje_id: str, nombre: str |
 def _chats_listos() -> list[tuple[str, str]]:
     ahora = _ahora()
     calmado = _iso(ahora - timedelta(seconds=calma()))
+    conversando = _iso(ahora - timedelta(seconds=max(calma(), CALMA_CONVERSANDO)))
     harto = _iso(ahora - timedelta(seconds=MAX_ESPERA))
     with basedatos.conexion() as con:
         filas = con.execute(
             "SELECT usuario_id, conversacion, MIN(recibido) AS primero, MAX(recibido) AS ultimo "
             "FROM whatsapp_pendientes GROUP BY usuario_id, conversacion").fetchall()
     return [(f["usuario_id"], f["conversacion"]) for f in filas
-            if f["ultimo"] <= calmado or f["primero"] <= harto]
+            if f["primero"] <= harto
+            or f["ultimo"] <= (conversando if _conversando(f["usuario_id"], f["conversacion"]) else calmado)]
 
 
 def clasificar_chat(usuario_id: str, conversacion: str) -> None:
@@ -229,8 +249,7 @@ def clasificar_chat(usuario_id: str, conversacion: str) -> None:
         veredicto = {"importante": True, "resumen": ultimo["texto"][:140]}
     if veredicto["importante"]:
         avisos.crear(usuario_id, ultimo["mensaje_id"], conversacion, item["de"], item["asunto"],
-                     veredicto["resumen"] or ultimo["texto"][:140],
-                     con_whatsapp=bool(regla["whatsapp"]), app="whatsapp")
+                     veredicto["resumen"] or ultimo["texto"][:140], app="whatsapp")
     # Solo hasta el ultimo clasificado: lo que llego mientras tanto queda para la proxima.
     _descartar_chat(usuario_id, conversacion, ultimo["rowid"])
 
@@ -324,16 +343,15 @@ def una_vuelta() -> None:
     try:
         podar_eventos()
         whatsapp_medios.podar()
-        avisos.mandar_pendientes()
     except Exception as error:  # noqa: BLE001
-        print(f"  AVISO: fallo el envio de avisos de WhatsApp: {error}")
+        print(f"  AVISO: fallo la limpieza de WhatsApp: {error}")
 
 
 def cada() -> int:
     try:
-        return max(10, int(os.getenv("JARVIS_WHATSAPP_CADA", "30")))
+        return max(10, int(os.getenv("JARVIS_WHATSAPP_CADA", "10")))
     except ValueError:
-        return 30
+        return 10
 
 
 def arrancar() -> None:

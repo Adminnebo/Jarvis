@@ -14,12 +14,8 @@ numero central. Desde 2026-12-18 (decision de Ed), quien no lo tiene vinculado m
 el numero de Camila a traves del panel de JH (envio_camila.py). Si el cliente no le escribio a
 Camila en las ultimas 24 horas, las cotizaciones y fichas salen con su plantilla aprobada (el
 panel la elige y la cobra); las fotos no tienen plantilla y no salen, y Jarvis lo dice.
-Los avisos de Jarvis a la propia persona (enviar_texto) siguen por el numero central.
-
-Hay una instancia principal y una de respaldo (otro numero) para esos avisos. Cada
-mensaje sale por la principal; si da cualquier error, se reintenta por el respaldo. WhatsApp
-cierra sesiones vinculadas sin avisar (paso el 17/09: LOGOUT 401 a media
-manana) y con un solo numero todo envio fallaba hasta volver a escanear el QR.
+Desde 2026-12-30 (decision de Ed) no hay numero central ni de respaldo: los avisos a la propia
+persona llegan por la app (avisos.py), nunca por WhatsApp.
 """
 
 import json
@@ -66,16 +62,7 @@ def _env(nombre: str) -> str:
 
 
 def configurado() -> bool:
-    return all(_env(v) for v in ("EVOLUTION_URL", "EVOLUTION_API_KEY", "EVOLUTION_INSTANCIA"))
-
-
-def instancias() -> list[str]:
-    """Primero la principal y despues, si la hay, la de respaldo."""
-    lista: list[str] = []
-    for nombre in (_env("EVOLUTION_INSTANCIA"), _env("EVOLUTION_INSTANCIA_RESPALDO")):
-        if nombre and nombre not in lista:
-            lista.append(nombre)
-    return lista
+    return all(_env(v) for v in ("EVOLUTION_URL", "EVOLUTION_API_KEY"))
 
 
 SIN_WHATSAPP_PROPIO = (
@@ -107,37 +94,6 @@ def instancia_propia(id_usuario: str) -> tuple[str, str]:
         raise ErrorEnvio(SIN_WHATSAPP_PROPIO)
     fila = integraciones.instancia_evolution(id_usuario) or {}
     return instancia, str(fila.get("numero") or "")
-
-
-# Los numeros de las instancias de Evolution de Jarvis. Si alguien pone su propio
-# WhatsApp (conectado por Zernio) como numero de avisos, cada aviso le entra como
-# mensaje nuevo: whatsapp_chats.py los reconoce con esto y no los clasifica.
-_propios: tuple[float, set[str]] = (0.0, set())
-
-
-def numeros_propios() -> set[str]:
-    """Digitos de los numeros de Evolution de Jarvis (cache de 1 h) + JARVIS_WHATSAPP_PROPIOS."""
-    global _propios
-    if time.time() - _propios[0] < 3600:
-        return _propios[1]
-    numeros = {re.sub(r"\D", "", n) for n in _env("JARVIS_WHATSAPP_PROPIOS").split(",")
-               if re.sub(r"\D", "", n)}
-    if configurado():
-        try:
-            respuesta = httpx.get(f"{_env('EVOLUTION_URL').rstrip('/')}/instance/fetchInstances",
-                                  headers={"apikey": _env("EVOLUTION_API_KEY")}, timeout=15)
-            nuestras = set(instancias())
-            for item in respuesta.json() if respuesta.status_code < 400 else []:
-                datos = item.get("instance", item) if isinstance(item, dict) else {}
-                if (datos.get("name") or datos.get("instanceName")) not in nuestras:
-                    continue
-                dueno = str(datos.get("ownerJid") or datos.get("owner") or "").split("@")[0]
-                if re.sub(r"\D", "", dueno):
-                    numeros.add(re.sub(r"\D", "", dueno))
-        except Exception:  # noqa: BLE001 - sin Evolution solo queda la variable
-            pass
-    _propios = (time.time(), numeros)
-    return numeros
 
 
 # --------------------------------------------------------------------------
@@ -381,26 +337,6 @@ def _enviar_media(cuerpo: dict, instancia: str) -> str:
     return identificador
 
 
-def enviar_texto(numero: str, texto: str) -> None:
-    """Un mensaje de texto (los avisos de correo). Prueba la principal y luego el respaldo."""
-    destino = normalizar_numero(numero)
-    ultimo: Exception | None = None
-    for instancia in instancias():
-        try:
-            respuesta = httpx.post(
-                f"{_env('EVOLUTION_URL').rstrip('/')}/message/sendText/{quote(instancia, safe='')}",
-                headers={"apikey": _env("EVOLUTION_API_KEY")},
-                json={"number": destino, "text": texto}, timeout=30,
-            )
-            if respuesta.status_code >= 400:
-                raise RuntimeError(f"Evolution respondio {respuesta.status_code}: {respuesta.text[:300]}")
-            _esperar_confirmacion(instancia, str((respuesta.json().get("key") or {}).get("id") or ""))
-            return
-        except Exception as error:  # noqa: BLE001 - se prueba la siguiente instancia
-            ultimo = error
-    raise ErrorEnvio(explicar(ultimo) if ultimo else "WhatsApp no esta configurado")
-
-
 def _estados(instancia: str, identificador: str) -> list[str]:
     respuesta = httpx.post(
         f"{_env('EVOLUTION_URL').rstrip('/')}/chat/findMessages/{quote(instancia, safe='')}",
@@ -419,7 +355,7 @@ def _estados(instancia: str, identificador: str) -> list[str]:
 def _esperar_confirmacion(instancia: str, identificador: str) -> None:
     """Espera a que WhatsApp acepte o rechace el mensaje.
 
-    Si lo rechaza (ERROR), lanza y se prueba la siguiente instancia. Si pasado
+    Si lo rechaza (ERROR), lanza. Si pasado
     el tope sigue pendiente —un archivo grande puede tardar en subir— se da por
     enviado: no hay forma de saber mas, y reintentar podria duplicarlo.
     """

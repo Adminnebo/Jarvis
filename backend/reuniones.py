@@ -126,7 +126,7 @@ def _avisar(reunion_id: str, texto: str) -> None:
     from . import avisos
     for usuario_id in rd.interesados(reunion_id):
         avisos.crear(usuario_id, f"reunion-estado:{reunion_id}:{texto[:40]}", reunion_id, "Bot de reuniones",
-                     "", texto, con_whatsapp=True, tipo="sistema", app="reuniones")
+                     "", texto, tipo="sistema", app="reuniones")
 
 
 def recibir_evento(reunion_id: str, datos: dict) -> None:

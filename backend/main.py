@@ -2104,8 +2104,8 @@ def archivo_del_avatar(organizacion_id: str, archivo: str, peticion: Request):
 
 class ReglasDeAviso(BaseModel):
     reglas: str = ""
-    whatsapp: str = ""
     activo: bool = True
+    al_tocar: str | None = None
 
 
 def _pagina_simple(titulo: str, mensaje: str, status: int) -> HTMLResponse:
@@ -2173,8 +2173,8 @@ def ver_reglas(peticion: Request):
 @app.put("/api/integraciones/gmail/reglas")
 def guardar_reglas(peticion: Request, datos: ReglasDeAviso):
     try:
-        return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas,
-                                            datos.whatsapp, datos.activo)
+        return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas, datos.activo,
+                                            datos.al_tocar)
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
 
@@ -2458,6 +2458,13 @@ def probar_aviso_del_telefono(peticion: Request):
     id_entrega, nueva = entrega.prueba_telefono(peticion.state.usuario.id)
     return {"ok": True, "id": id_entrega, "nueva": nueva,
             "contacto": avisos_telefono.diagnostico(peticion.state.usuario.id)}
+
+
+@app.get("/api/avisos/{id_aviso}/al-tocar")
+def al_tocar_un_aviso(id_aviso: str, peticion: Request):
+    """Que hace la app al tocar esa notificacion: Jarvis escuchando o abrir la vista (avisos.al_tocar)."""
+    datos = avisos.al_tocar(peticion.state.usuario.id, id_aviso)
+    return datos or JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
 
 
 @app.post("/api/avisos/{id_aviso}/visto")

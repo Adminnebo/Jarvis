@@ -1466,12 +1466,12 @@ body.con-avatar .orbe { position: absolute; width: 1px; height: 1px; opacity: 0;
 .integracion-reglas label { display: grid; gap: 4px; }
 .integracion-reglas label > span { font-size: 13px; color: var(--tenue); }
 .integracion-dias { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-.integracion-reglas textarea, .integracion-reglas input[inputmode], .integracion-reglas input[type="time"] {
+.integracion-reglas textarea, .integracion-reglas select, .integracion-reglas input[inputmode], .integracion-reglas input[type="time"] {
   width: 100%; box-sizing: border-box; font: inherit; background: var(--fondo); color: var(--texto);
   border: 1px solid var(--borde); border-radius: var(--radio-chico); padding: 8px 10px; resize: vertical;
 }
 .integracion-reglas input[type="time"] { max-width: 160px; color-scheme: dark; }
-.integracion-reglas textarea:focus, .integracion-reglas input[inputmode]:focus,
+.integracion-reglas textarea:focus, .integracion-reglas select:focus, .integracion-reglas input[inputmode]:focus,
 .integracion-reglas input[type="time"]:focus {
   outline: none; border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave);
 }
@@ -1522,7 +1522,7 @@ body.embebido #btn-reiniciar { display: none !important; }
 .chip-apps button { width: 20px; height: 20px; border-radius: 50%; border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; }
 .chip-apps[hidden] { display: none; }
 @media (max-width: 700px) { .chip-apps { position: absolute; bottom: calc(100% + 6px); left: 12px; max-width: calc(100% - 24px); }
-  .archivo-listo:not([hidden]) + .entrada .chip-apps { bottom: calc(100% + 72px); } }
+  .entrada:has(.chip-apps:not([hidden])) { margin-top: 38px; } }   /* su hueco: no tapa el ultimo mensaje */
 
 /* Pantallas bajitas (telefono acostado, teclado abierto): el orbe se achica para
    que la conversacion no quede en una rendija. */

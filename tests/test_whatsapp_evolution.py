@@ -13,8 +13,7 @@ def evo(monkeypatch):
     monkeypatch.setenv("EVOLUTION_URL", "https://evo")
     monkeypatch.setenv("EVOLUTION_API_KEY", "k")
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u == "u1" else None)
-    monkeypatch.setattr(whatsapp, "numeros_propios", lambda: {"18090000000"})
-    integraciones.guardar_reglas("u1", "clientes que reclaman", "8095551234", True)
+    integraciones.guardar_reglas("u1", "clientes que reclaman", True)
     whatsapp_chats._qr.clear()
     return integraciones.preparar_evolution("u1")
 
@@ -65,7 +64,6 @@ def test_clave_desconocida_o_instancia_cambiada(conectado):
 @pytest.mark.parametrize("cambio, motivo", [
     ({"jid": "1203@g.us"}, "grupo"),
     ({"texto": None}, "vacio"),
-    ({"jid": "18090000000@s.whatsapp.net"}, "aviso de jarvis"),
     ({"hace": 3600}, "viejo"),
 ])
 def test_filtros(conectado, cambio, motivo):
