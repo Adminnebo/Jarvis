@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
-PRUEBAS = [str(RAIZ / "tests" / "js" / f"{n}.test.mjs") for n in ("orden_vivo", "voz_apagar")]
+PRUEBAS = [str(RAIZ / "tests" / "js" / f"{n}.test.mjs") for n in ("orden_vivo", "voz_apagar", "visor_ordenes")]
 
 
 def _node():

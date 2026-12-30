@@ -691,6 +691,7 @@ export function crearSesionDeVoz(eventos, opciones = {}) {
           },
         });
       } finally {
+        avisar("onHerramientaLista", item.name);
         paso("herramienta vuelve", `${item.name} ${Math.round(performance.now() - inicio)} ms`);
         herramientasEnCurso--;
         pedirRespuesta();
