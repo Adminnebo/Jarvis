@@ -774,6 +774,7 @@ ORIGENES = {
     PRUEBAS: "Pruebas (banco de pruebas)",
     "whatsapp-archivos": "WhatsApp: archivos leidos (audios, fotos, documentos)",
     "drive-archivos": "Drive: archivos leidos (PDF y fotos)",
+    "chat-archivos": "Chat: archivos adjuntos leidos (PDF y fotos)",
     "recordatorios": "Recordatorios (rutas, direcciones y plazos de correos)",
 }
 

@@ -334,14 +334,15 @@ def _transcribir(contenido: bytes, mime: str, segundos, usuario, gasto: list) ->
     return getattr(respuesta, "text", "") or ""
 
 
-def preguntar(instrucciones: str, contenido: list[dict], usuario, gasto: list, origen: str = ORIGEN) -> str:
+def preguntar(instrucciones: str, contenido: list[dict], usuario, gasto: list, origen: str = ORIGEN,
+              max_salida: int = 2000) -> str:
     """Le pasa un archivo al modelo de vista y anota el gasto en consumo con `origen`
-    (tambien lo usa google_drive.py)."""
+    (tambien lo usan google_drive.py y chat_archivos.py)."""
     modelo = modelo_vista()
     _con_precio(modelo)
     respuesta = cerebro.cliente().responses.create(
         model=modelo, instructions=instrucciones, input=[{"role": "user", "content": contenido}],
-        max_output_tokens=2000)
+        max_output_tokens=max_salida)
     uso = _uso(respuesta)
     if uso is not None:
         _anotar_gasto("texto", modelo, uso, usuario, gasto, origen=origen)

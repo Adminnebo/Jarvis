@@ -61,6 +61,8 @@
     </div>
   </header>
 
+  <!-- El archivo elegido, antes de enviarlo (adjunto.js). -->
+  <div class="archivo-listo" id="archivo-listo" hidden></div>
   <div class="entrada">
     <button id="btn-microfono" class="boton-microfono" title="Hablar (barra espaciadora)">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -69,23 +71,29 @@
               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </button>
-    <input id="campo" type="text" placeholder="Escribe algo..." autocomplete="off">
-    <label class="interruptor" title="Escucha continua con palabra clave">
-      <input type="checkbox" id="manos-libres">
-      <span>Manos libres</span>
-    </label>
-    <button id="btn-vivo" class="boton-vivo" title="Conversacion por voz en tiempo real">
-      Voz en vivo
-    </button>
-    <button id="btn-imagen" class="boton-microfono" type="button" hidden
-            title="Adjuntar una imagen a la conversación en vivo" aria-label="Adjuntar imagen">
+    <button id="btn-imagen" class="boton-clip" type="button" title="Adjuntar una foto, PDF, Excel o Word"
+            aria-label="Adjuntar un archivo">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round"
               d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"/>
       </svg>
     </button>
-    <input id="archivo-imagen" type="file" accept="image/*" hidden>
+    <input id="campo" type="text" placeholder="Escribe algo..." autocomplete="off">
+    <!-- Solo en la computadora: en el telefono no se muestra ni filtra el dictado (app.js). -->
+    <label class="interruptor" title="Escucha continua con palabra clave">
+      <input type="checkbox" id="manos-libres" autocomplete="off">
+      <span>Manos libres</span>
+    </label>
+    <!-- En el telefono es solo el icono: el nombre va en title y aria-label. -->
+    <button id="btn-vivo" class="boton-vivo" type="button" title="Voz en vivo" aria-label="Voz en vivo">Voz en vivo</button>
+    <button id="btn-enviar" class="boton-enviar" type="button" title="Enviar" aria-label="Enviar">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+              d="M12 19V5M6 11l6-6 6 6"/>
+      </svg>
+    </button>
+    <input id="archivo-imagen" type="file" hidden>
   </div>
 
   <main class="escena">

@@ -702,11 +702,10 @@ def responder(
     # Solo los ultimos turnos van al modelo. La pantalla sigue mostrando todo
     # y los hechos importantes viven en la memoria, asi que no se pierde nada
     # por recortar aqui: se gana latencia en cada peticion.
-    entrada: list[dict] = [
-        {"role": mensaje["role"], "content": mensaje["content"]}
-        for mensaje in mensajes[-TURNOS_DE_CONTEXTO:]
-        if mensaje.get("content")
-    ]
+    # Con lo que dicen los archivos que la persona adjunto.
+    from . import chat_archivos   # aqui y no arriba: whatsapp_medios importa cerebro
+
+    entrada: list[dict] = chat_archivos.para_el_modelo(mensajes[-TURNOS_DE_CONTEXTO:])
 
     con_conectores = bool(conectores.activos())
     # Lo que quedo preparado en un turno anterior esperando el si. En el chat las

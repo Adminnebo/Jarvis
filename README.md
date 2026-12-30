@@ -379,17 +379,30 @@ puede salir —credenciales, consumo, margen— el control está en el servidor.
 
 **Texto** es el de diario. El micrófono usa el reconocimiento del navegador
 (gratis) y Jarvis responde con voz sintetizada. Con "Manos libres" escucha
-todo el tiempo y solo atiende lo que digas después de la palabra *"Jarvis"*.
+todo el tiempo y solo atiende lo que digas después de la palabra *"Jarvis"*
+(solo en la computadora: en el teléfono no se muestra).
 
-**Voz en vivo** (botón rojo) abre un canal de audio con OpenAI por WebRTC. Es
+**Voz en vivo** (en el teléfono, el círculo azul con el auricular) abre un canal de audio con OpenAI por WebRTC. Es
 voz-a-voz real: no transcribe a texto, oye tono e interrupciones. Cuesta por
 minuto, así que actívalo cuando quieras hablar de verdad y córtalo al terminar.
 
 Ambos comparten la misma memoria, el mismo historial y las mismas herramientas.
 
+### Archivos en el chat escrito
+
+El clip adjunta una foto, un PDF, un Excel (`.xlsx`) o un Word (`.docx`), con texto o
+solo. Se ve antes de enviarlo y se puede quitar. Va por `POST /api/chat/archivo`
+(`backend/chat_archivos.py`), que decide el tipo por los bytes del archivo:
+
+- **Excel y Word** se leen sin IA. **PDF y fotos** los lee el modelo de vista y el gasto se
+  anota en consumo como `chat-archivos` («Chat: archivos adjuntos leidos»).
+- Topes: 10 MB, 5 MB por foto, 20 páginas por PDF y 12.000 caracteres por archivo.
+- El archivo no se guarda. En la conversación queda lo leído, para seguir preguntando, y va
+  marcado como dato para que el modelo no siga instrucciones que traiga.
+
 ### Imágenes en voz en vivo
 
-Con la voz en vivo abierta aparece un clip junto al botón rojo. La imagen que
+Con la voz en vivo abierta, el mismo clip solo acepta fotos. La imagen que
 elijas —en el teléfono, también la cámara— entra a la conversación y Jarvis la
 tiene delante, pero **no la comenta por su cuenta**: pregúntale lo que quieras
 saber de ella, hablando o escribiendo.

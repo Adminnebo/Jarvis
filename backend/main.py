@@ -31,6 +31,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     erp,
     al_dia,
     claves_propias,
+    chat_archivos,
     avisos,
     avisos_telefono,
     telefono_programados,
@@ -652,7 +653,7 @@ class MensajeSuelto(BaseModel):
 
 
 # Donde se le habla a Jarvis: cada una dice desde donde (un panel o no) y con eso se sabe si esta en el ERP.
-_CONVERSACION = frozenset({"/api/chat", "/api/voz/sdp", "/api/herramienta"})
+_CONVERSACION = frozenset({"/api/chat", "/api/chat/archivo", "/api/voz/sdp", "/api/herramienta"})
 
 
 @app.get("/api/estado")
@@ -676,7 +677,7 @@ def estado(peticion: Request):
         "modelo_voz": os.getenv("OPENAI_MODELO_VOZ", "gpt-realtime-2.1-mini"),
         "clave_configurada": bool(clave) and not clave.startswith("sk-pon-tu-clave"),
         "hechos_recordados": len(memoria.todos_los_hechos(usuario.id)),
-        "historial": memoria.cargar_conversacion(usuario.id),
+        "historial": chat_archivos.para_la_pantalla(memoria.cargar_conversacion(usuario.id)),
         "conectores": conectores.resumen(),
         "esquema": esquema.info(),
         "version": version.info(),
@@ -880,6 +881,45 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
             yield cerebro.evento_sse(evento)
         if externo:
             presentacion.guardar_charla_cliente(usuario.id, mensajes)
+
+    return StreamingResponse(
+        flujo(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/chat/archivo")
+def chat_con_archivo(peticion_http: Request, archivo: UploadFile = File(...),
+                     mensaje: str = Form(""), contexto: str = Form("")):
+    """El chat escrito con un archivo (foto, PDF, Excel o Word). Contesta con el mismo flujo que /api/chat.
+
+    Es solo de la app: desde un panel (token de Supabase) no, porque alli la conversacion puede ser la
+    de una reunion con un cliente (presentacion.PANEL_CLIENTE), que nunca se mezcla con la de la persona.
+    """
+    if getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Los archivos se adjuntan desde la app de Jarvis."})
+    usuario = peticion_http.state.usuario
+    contenido = archivo.file.read(chat_archivos.MAX_DOCUMENTO + 1)
+    try:
+        datos = chat_archivos.revisar(archivo.filename, contenido)
+    except chat_archivos.ErrorArchivo as error:
+        return JSONResponse(status_code=error.status, content={"error": str(error)})
+    extra = _texto_de_contexto(usuario, contexto)
+    dispositivo = peticion_http.state.dispositivo
+
+    def flujo():
+        yield cerebro.evento_sse({"tipo": "leyendo", "dato": datos["nombre"]})
+        try:
+            lectura = chat_archivos.leer(datos, contenido, mensaje, usuario)
+        except chat_archivos.ErrorArchivo as error:
+            yield cerebro.evento_sse({"tipo": "error", "dato": str(error)})
+            return
+        # Se carga despues de leer (tarda unos segundos): lo que haya entrado mientras tanto no se pierde.
+        mensajes = memoria.cargar_conversacion(usuario.id)
+        mensajes.append(chat_archivos.turno(mensaje, datos, lectura))
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo):
+            yield cerebro.evento_sse(evento)
 
     return StreamingResponse(
         flujo(),
