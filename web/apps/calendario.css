@@ -45,18 +45,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .boton-azul { display: inline-flex; align-items: center; height: 36px; padding: 0 22px; border-radius: 18px; background: var(--k-azul); color: #062e6f; font-weight: 500; text-decoration: none; }
 
 /* --- estructura --- */
-.c { display: grid; grid-template-columns: 256px 1fr; grid-template-rows: 64px 1fr; height: calc(100% - var(--k-barra)); }
+.c { display: grid; grid-template-columns: 256px 1fr; grid-template-rows: auto minmax(0, 1fr); height: calc(100% - var(--k-barra)); }
 body.con-franja .c { height: calc(100% - var(--k-barra) - 30px); }
 .c.sin-lado { grid-template-columns: 0 1fr; }
 .c.sin-lado .c-lado { display: none; }
-.c-arriba { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 8px 16px 8px 12px; }
+.c-arriba { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 64px; padding: 8px 16px 8px 12px; }
 .c-arriba #btn-hoy { margin: 0 8px 0 70px; }
-.c-arriba h1 { margin: 0 0 0 10px; font: 400 22px/1 "Google Sans", Roboto, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-arriba h1 { flex: 1 1 0; min-width: 90px; margin: 0 0 0 10px; font: 400 22px/1 "Google Sans", Roboto, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vistas { margin-left: auto; display: flex; border: 1px solid #5f6368; border-radius: 18px; overflow: hidden; flex: none; }
 .vistas button { height: 34px; padding: 0 14px; font-weight: 500; color: var(--k-tenue); }
 .vistas button + button { border-left: 1px solid #5f6368; }
 .vistas button.activa { background: var(--k-azul-fondo); color: var(--k-azul); }
 .solo-movil { display: none; }
+.c-arriba .cuentas { margin-right: 8px; }
+/* que cuenta fallo: la otra se sigue viendo debajo */
+.fallas { order: 11; flex: 1 0 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fallas li { display: flex; align-items: center; gap: 12px; padding: 2px 4px 2px 12px; border-radius: 10px; background: #3c3418; color: #fde293; font-size: 13px; }
+.fallas li > span { flex: 1; min-width: 0; }
+.fallas a, .fallas button { color: #fde293; font-weight: 500; }
+.fallas button:not(.icono) { height: 36px; text-decoration: underline; }
+.fallas .icono { width: 36px; height: 36px; }
+.fallas .icono svg { width: 18px; height: 18px; }
 
 .c-lado { padding: 8px 12px 16px 8px; overflow-y: auto; }
 .crear { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 12px; border-radius: 16px; margin: 0 0 18px 8px;
@@ -77,6 +86,8 @@ body.con-franja .c { height: calc(100% - var(--k-barra) - 30px); }
 .mini-grilla button.elegido:not(.hoy) { background: var(--k-azul-fondo); color: var(--k-azul); }
 .lado-titulo { margin: 8px 0 4px 16px; font-weight: 500; }
 .lista-cal { list-style: none; margin: 0; padding: 0 0 0 8px; }
+.lista-cuenta { padding: 10px 8px 2px; color: var(--k-tenue); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-cuenta b { color: var(--k-texto); font-weight: 500; }
 .lista-cal label { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; border-radius: 4px; cursor: pointer; }
 .lista-cal label:hover { background: var(--k-hover); }
 .lista-cal input { width: 18px; height: 18px; flex: none; }
@@ -185,6 +196,8 @@ body.con-franja .c { height: calc(100% - var(--k-barra) - 30px); }
 .campo input, .campo select, .campo textarea { width: 100%; color: var(--k-texto); resize: vertical; }
 .casilla, .radio { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .casilla input, .radio input { width: 18px; height: 18px; accent-color: var(--k-azul); }
+.editor-nota { margin: 0; color: var(--k-tenue); font-size: 13px; }
+.conectar-botones { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .editor-error { color: #f28b82; margin: 0; min-height: 0; }
 .dialogo { background: #2d2d2d; border-radius: 28px; padding: 24px; width: min(360px, 92vw); display: grid; gap: 14px; }
 .dialogo h3 { margin: 0; font-weight: 400; font-size: 22px; }
@@ -200,10 +213,12 @@ body.con-franja .c { height: calc(100% - var(--k-barra) - 30px); }
 
 /* --- celular --- */
 @media (max-width: 900px) {
-  .c, .c.sin-lado { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px 1fr; }
+  .c, .c.sin-lado { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .c-arriba { min-width: 0; }
   .c-arriba h1 { flex: 1; min-width: 0; }
-  .c-arriba { padding: 4px 8px; gap: 2px; }
+  .c-arriba { min-height: 56px; padding: 4px 8px; gap: 2px; }
+  .c-arriba .cuentas { margin: 2px 0 4px; }
+  .fallas { margin-bottom: 4px; }
   .c-arriba #btn-hoy { margin: 0 4px; height: 32px; padding: 0 10px; }
   #btn-ant, #btn-sig { display: none; }
   .c-arriba h1 { font-size: 18px; margin-left: 4px; }

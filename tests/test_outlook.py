@@ -75,7 +75,7 @@ def test_enviar_pasa_la_clave_y_el_mensaje(conectado):
 
 def test_permiso_perdido_desconecta_y_avisa_una_vez(conectado):
     conectado["error"] = zernio.ErrorZernio("falta", 412, "account_scope_missing")
-    with pytest.raises(outlook.ErrorOutlook, match="reconectalo"):
+    with pytest.raises(outlook.ErrorOutlook, match="reconéctalo"):
         outlook.buscar("u1", "x", 10)
     with pytest.raises(outlook.ErrorOutlook, match="Integraciones"):
         outlook.buscar("u1", "x", 10)

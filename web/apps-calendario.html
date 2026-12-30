@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/apps/calendario.css">
+  <link rel="stylesheet" href="/apps/selector-cuenta.css">
 </head>
 <body>
   <header class="jarvis-barra">
@@ -35,6 +36,7 @@
       <button class="icono" id="btn-ant" type="button" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
       <button class="icono" id="btn-sig" type="button" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>
       <h1 id="titulo"></h1>
+      <div class="cuentas" id="cuentas" role="group" aria-label="Cuenta del calendario" hidden></div>
       <div class="vistas" id="vistas" role="tablist">
         <button type="button" data-vista="dia">Día</button>
         <button type="button" data-vista="tres" class="solo-movil">3 días</button>
@@ -42,6 +44,7 @@
         <button type="button" data-vista="mes">Mes</button>
         <button type="button" data-vista="agenda">Agenda</button>
       </div>
+      <ul class="fallas" id="fallas" role="status" hidden></ul>
     </header>
 
     <nav class="c-lado" id="lado" aria-label="Calendarios">
@@ -84,13 +87,14 @@
         <label class="casilla"><input type="checkbox" name="todo_el_dia"> Todo el día</label>
         <label class="campo"><span>Calendario</span><select name="calendario"></select></label>
         <label class="campo"><span>Invitados</span><input name="invitados" placeholder="correo@ejemplo.com, otro@ejemplo.com" autocomplete="off"></label>
-        <label class="casilla"><input type="checkbox" name="meet"> Agregar videollamada de Meet</label>
+        <label class="casilla"><input type="checkbox" name="meet"> <span id="meet-texto">Agregar videollamada de Meet</span></label>
         <label class="campo"><span>Ubicación</span><input name="ubicacion" autocomplete="off"></label>
         <label class="campo"><span>Aviso</span><select name="aviso_min">
           <option value="">Sin cambiar</option><option value="0">Al comenzar</option><option value="5">5 minutos antes</option>
           <option value="10">10 minutos antes</option><option value="15">15 minutos antes</option><option value="30">30 minutos antes</option>
           <option value="60">1 hora antes</option><option value="1440">1 día antes</option></select></label>
         <label class="campo"><span>Descripción</span><textarea name="descripcion" rows="4"></textarea></label>
+        <p class="editor-nota" id="descripcion-nota" hidden>La descripción se cambia en Outlook: ahí va el enlace de Teams.</p>
         <p class="editor-error" id="editor-error" role="alert"></p>
       </div>
     </form>
@@ -109,8 +113,11 @@
   <div class="conectar" id="conectar" hidden>
     <div class="conectar-caja">
       <h2>Tu calendario en Jarvis</h2>
-      <p id="conectar-texto">Conecta tu cuenta de Google (y marca la casilla del calendario) para ver y organizar tu agenda sin salir de Jarvis.</p>
-      <a class="boton-azul" href="/integraciones/gmail/conectar" target="_top">Conectar Google</a>
+      <p id="conectar-texto">Conecta tu Google (y marca la casilla del calendario) para ver y organizar tu agenda sin salir de Jarvis.</p>
+      <div class="conectar-botones">
+        <a class="boton-azul" id="conectar-google" href="/integraciones/gmail/conectar" target="_top">Conectar Google</a>
+        <a class="boton-azul" id="conectar-outlook" href="/integraciones/outlook/conectar" target="_top" hidden>Conectar Outlook</a>
+      </div>
     </div>
   </div>
 

@@ -233,10 +233,10 @@ def explicar(usuario_id: str, error: zernio.ErrorZernio) -> ErrorOutlook:
     """Traduce el error de Zernio y, si la cuenta perdio el permiso, la marca desconectada."""
     if error.status == 412 or (error.codigo or "") in PERDIDO:
         desconectado(usuario_id, str(error))
-        return ErrorOutlook("Tu Outlook se desconecto o le falta un permiso: reconectalo en Integraciones.")
+        return ErrorOutlook("Tu Outlook se desconectó o le falta un permiso: reconéctalo en Integraciones.")
     if error.status == 429:
-        return ErrorOutlook("Outlook no responde por ahora (limite de uso). Intentalo en un momento.")
-    return ErrorOutlook(f"Outlook respondio con un error: {error}")
+        return ErrorOutlook("Outlook no responde por ahora (límite de uso). Inténtalo en un momento.")
+    return ErrorOutlook(f"Outlook respondió con un error: {error}")
 
 
 # --------------------------------------------------------------------------

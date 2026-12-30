@@ -84,3 +84,15 @@ invitados, permisos de edición, recurrentes "todos" con corrimiento,
 respuesta), rutas con TestClient (409, rango, crear, cambiar, borrar,
 responder), capturas en 1366 y 400 px con un Google falso. Prueba real con la
 cuenta de Jorge.
+
+## Outlook en la misma vista (2026-12-30)
+
+- `apps_calendario_outlook.py` da la misma forma que `apps_calendario.py`, por Zernio. Sus calendarios
+  llevan `o:` delante del id; cada calendario y evento dice su `cuenta` (`google` u `outlook`).
+- Con las dos cuentas, `/calendarios` y `/eventos` las piden a la vez. Si una falla, la otra sale igual
+  y la que fallo va en `fallas` (`cuenta`, `nombre`, `mensaje`, `enlace` para reconectar).
+- Arriba se elige Todos, Google u Outlook (`selector-cuenta.js`, el mismo de Correo). Con una cuenta no sale.
+- Al editar se manda solo lo que cambio. La descripcion de una reunion de Teams no se toca (lleva su
+  enlace) y una serie de Outlook no se mueve de dia ni pasa a todo el dia desde Jarvis.
+- Los feriados identicos de dos calendarios de feriados salen una vez (`feriados.js`); nada mas se junta.
+- La app propia de Microsoft solo pide permisos de correo: quien conecte Outlook por ahi no tiene calendario.
