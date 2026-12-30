@@ -25,6 +25,9 @@ tambien va al telefono, con el mismo canal del telefono de entrega.py. Lleva "ca
 
 Correos y lo demas (2026-12-30): los avisos de Gmail y Outlook, «reconecta tu…», las salas y los
 resumenes de reuniones tambien van al telefono, con el mismo canal del telefono de entrega.py.
+
+APK v16 (2026-12-30): con la app cerrada, una señal sin contenido por Firebase (push_firebase.py)
+le dice que venga a buscar la lista ya. La revision de cada 15 min queda de respaldo.
 """
 
 import asyncio
@@ -32,7 +35,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import avisos, basedatos, entrega, whatsapp_agenda
+from . import avisos, basedatos, entrega, push_firebase, whatsapp_agenda
 
 DIAS = 2              # lo mas viejo que se notifica
 MAXIMO = 20
@@ -123,8 +126,11 @@ def vistos_del_chat(usuario_id: str, jid: str) -> int:
     if not jid:
         return 0
     with basedatos.conexion() as con:
-        return con.execute("UPDATE avisos SET visto = 1 WHERE usuario_id = ? AND app = 'whatsapp' "
-                           "AND hilo = ? AND visto = 0", (usuario_id, jid)).rowcount
+        cuantos = con.execute("UPDATE avisos SET visto = 1 WHERE usuario_id = ? AND app = 'whatsapp' "
+                              "AND hilo = ? AND visto = 0", (usuario_id, jid)).rowcount
+    if cuantos:
+        push_firebase.senal(usuario_id, nuevo=False)   # que se quiten de la barra del telefono
+    return cuantos
 
 
 async def flujo(usuario_id: str, peticion, revisar: float = REVISAR_CADA, latido: float = LATIDO,
@@ -279,6 +285,7 @@ def guardar_estado(usuario_id: str, aparato: str, datos: dict) -> dict:
         con.execute("DELETE FROM telefono_aparatos WHERE usuario_id = ? AND aparato NOT IN ("
                     "SELECT aparato FROM telefono_aparatos WHERE usuario_id = ? ORDER BY reportado DESC LIMIT ?)",
                     (usuario_id, usuario_id, MAX_APARATOS))
+    push_firebase.guardar_token(usuario_id, aparato, datos.get("token_push"))
     return {**estado, "reportado": cuando}
 
 

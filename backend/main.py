@@ -93,6 +93,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     reuniones_trabajo,
     paneles_jh,
     presentacion,
+    push_firebase,
     sitio_pantalla,
     supabase_sesion,
     version,
@@ -2439,6 +2440,9 @@ def avisos_del_telefono_de_una_vez(peticion: Request, programados: int = 0):
     uid = peticion.state.usuario.id
     avisos_telefono.anotar_desde(uid, "consulta", peticion.headers)
     respuesta = {"avisos": avisos_telefono.pendientes(uid)}
+    firebase = push_firebase.para_la_app()
+    if firebase:
+        respuesta["firebase"] = firebase   # con que se registra el APK v16+ (nada secreto)
     if programados:
         respuesta["programados"] = telefono_programados.programados(uid)
     return respuesta

@@ -37,7 +37,7 @@ def modelo() -> str:
 def crear(usuario_id: str, ref: str, hilo: str | None, remitente: str, asunto: str,
           resumen: str, *, tipo: str = "correo", app: str = "gmail") -> bool:
     """True si es nuevo. El mismo correo o mensaje dos veces no crea un segundo aviso."""
-    from . import entrega
+    from . import entrega, push_firebase
 
     id_aviso = uuid.uuid4().hex[:12]
     # Los de WhatsApp van siempre (se encienden y apagan con las notificaciones del telefono); los demas,
@@ -54,6 +54,7 @@ def crear(usuario_id: str, ref: str, hilo: str | None, remitente: str, asunto: s
              int(al_telefono)))
         nuevo = cursor.rowcount == 1
     if nuevo and al_telefono:
+        push_firebase.senal(usuario_id)
         _web_push(usuario_id, id_aviso, ref, hilo, remitente, resumen, tipo, app)
     return nuevo
 
@@ -115,9 +116,14 @@ def contador(usuario_id: str) -> int:
 
 
 def marcar_visto(usuario_id: str, id_aviso: str) -> bool:
+    from . import push_firebase
+
     with basedatos.conexion() as con:
-        return con.execute("UPDATE avisos SET visto = 1 WHERE id = ? AND usuario_id = ?",
-                           (id_aviso, usuario_id)).rowcount == 1
+        hecho = con.execute("UPDATE avisos SET visto = 1 WHERE id = ? AND usuario_id = ?",
+                            (id_aviso, usuario_id)).rowcount == 1
+    if hecho:
+        push_firebase.senal(usuario_id, nuevo=False)   # que se quite de la barra del telefono
+    return hecho
 
 
 # --------------------------------------------------------------------------
