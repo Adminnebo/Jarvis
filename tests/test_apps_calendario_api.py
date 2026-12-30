@@ -40,19 +40,23 @@ def test_la_pagina(cliente):
 
 
 def test_sin_gmail(cliente):
-    assert cliente.get("/api/apps/calendario/estado").json() == {"conectado": False}
+    datos = cliente.get("/api/apps/calendario/estado").json()
+    assert datos["conectado"] is False and datos["cuentas"] == [] and "reconectar" not in datos
     r = cliente.get("/api/apps/calendario/calendarios")
     assert r.status_code == 409 and r.json()["conectar"] is True
 
 
 def test_sin_permiso_de_calendario(cliente, monkeypatch):
     con_permisos(monkeypatch, gmail.LEER)
-    assert cliente.get("/api/apps/calendario/estado").json() == {"conectado": False, "reconectar": True}
+    datos = cliente.get("/api/apps/calendario/estado").json()
+    assert datos["conectado"] is False and datos["reconectar"] is True
     assert cliente.get("/api/apps/calendario/calendarios").status_code == 409
 
 
 def test_estado(conectado):
-    assert conectado.get("/api/apps/calendario/estado").json() == {"conectado": True, "cuenta": "yo@gmail.com", "lista": True}
+    datos = conectado.get("/api/apps/calendario/estado").json()
+    assert datos["conectado"] is True and datos["lista"] is True and datos["fallas"] == []
+    assert datos["cuentas"] == [{"id": "google", "nombre": "Google", "cuenta": "yo@gmail.com"}]
 
 
 def test_calendarios(conectado):
@@ -68,10 +72,10 @@ def test_sin_la_lista_solo_el_principal(cliente, monkeypatch):
 
 def test_eventos_del_rango(conectado, monkeypatch):
     pedidos = []
-    monkeypatch.setattr(apps_calendario, "eventos_de", lambda t, cals, d, h: pedidos.append((cals, d, h)) or [{"id": "e1"}])
+    monkeypatch.setattr(apps_calendario, "eventos_de", lambda t, cals, d, h, fallidos=None: pedidos.append((cals, d, h)) or [{"id": "e1"}])
     r = conectado.get("/api/apps/calendario/eventos", params={
         "desde": "2026-11-22T00:00:00-04:00", "hasta": "2026-11-29T00:00:00-04:00", "calendarios": "yo@gmail.com,feriados,ajeno"})
-    assert r.json() == {"eventos": [{"id": "e1"}]}
+    assert r.json() == {"eventos": [{"id": "e1", "cuenta": "google"}], "fallas": []}
     assert pedidos == [([("yo@gmail.com", True), ("feriados", False)], "2026-11-22T00:00:00-04:00", "2026-11-29T00:00:00-04:00")]
 
 
@@ -89,7 +93,7 @@ def test_crear_cambiar_borrar_responder(conectado, monkeypatch):
     monkeypatch.setattr(apps_calendario, "responder", lambda t, c, i, r: hechos.append(("responder", i, r)) or {"id": i})
     assert conectado.post("/api/apps/calendario/eventos", json={
         "calendario": "yo@gmail.com", "titulo": "Visita", "inicio": "2026-11-24T09:00:00-04:00",
-        "fin": "2026-11-24T10:00:00-04:00"}).json() == {"id": "e9"}
+        "fin": "2026-11-24T10:00:00-04:00"}).json() == {"id": "e9", "cuenta": "google"}
     conectado.patch("/api/apps/calendario/eventos/yo@gmail.com/e9?todos=1", json={"titulo": "Visita 2"})
     conectado.delete("/api/apps/calendario/eventos/yo@gmail.com/e9")
     conectado.post("/api/apps/calendario/eventos/yo@gmail.com/e9/respuesta", json={"respuesta": "si"})

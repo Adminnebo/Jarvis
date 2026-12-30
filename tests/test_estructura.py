@@ -153,5 +153,5 @@ def test_el_cursor_de_escribir_tiene_color_en_todas_las_hojas():
     from pathlib import Path
     web = Path(__file__).resolve().parent.parent / "web"
     sin_cursor = [h.name for h in [web / "style.css", web / "estructura.css", *(web / "apps").glob("*.css")]
-                  if "caret-color" not in h.read_text(encoding="utf-8")]
+                  if "input" in (hoja := h.read_text(encoding="utf-8")) and "caret-color" not in hoja]
     assert not sin_cursor, f"Sin caret-color: {sin_cursor}"

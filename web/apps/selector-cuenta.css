@@ -1,0 +1,20 @@
+/* Selector de cuenta de arriba (selector-cuenta.js): igual en Correo y en Calendario. */
+.cuentas { display: flex; gap: 2px; flex: none; padding: 3px; border-radius: 12px; background: #2b2b2b; }
+.cuentas[hidden] { display: none; }
+.cuentas button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 32px; padding: 0 14px;
+  border-radius: 9px; color: #a6a6a6; font-weight: 500; font-size: 13px; white-space: nowrap; }
+.cuentas button:hover { color: #e3e3e3; background: rgba(255,255,255,.05); }
+.cuentas button[aria-pressed="true"] { background: #004a77; color: #c2e7ff; }
+.cuentas .n { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: rgba(255,255,255,.14); }
+.cuentas .falla { width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; background: #f6c344; color: #1f1f1f; }
+
+/* La letra de la cuenta (G, O): en el selector y en cada evento cuando se ven las dos. */
+.marca-cuenta { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 4px; vertical-align: 1px;
+  background: rgba(0,0,0,.42); color: #fff; font: 700 10px/1 Roboto, Inter, system-ui, sans-serif; text-decoration: none; }
+.cuentas .marca-cuenta { background: rgba(255,255,255,.16); color: inherit; }
+
+/* En el telefono, una fila completa bajo la barra. */
+@media (max-width: 900px) {
+  .cuentas { order: 10; flex: 1 0 100%; }
+  .cuentas button { flex: 1 1 0; height: 38px; padding: 0 6px; font-size: 14px; }
+}
