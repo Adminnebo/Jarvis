@@ -44,6 +44,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     calendario,
     cerebro,
     ventanas,
+    visor,
     voz_lentes,
     conectores,
     consumo,
@@ -640,6 +641,8 @@ class PeticionDeChat(BaseModel):
     # Desde jarvis-widget.js (presentacion): todo lo que se ve en la pantalla, en texto, con los datos de
     # los graficos. Va como dato del turno, no al historial.
     pantalla: str = ""
+    # Desde la app: como esta el visor de fotos en esa pantalla (visor.ESTADOS). Sin el, no hay visor que manejar.
+    visor: str = ""
 
 
 class PeticionDeHerramienta(BaseModel):
@@ -876,9 +879,13 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
         # distingue -ningun navegador lo pide-. Cuando mande su token, la
         # cookie ya dira de quien es y esto no se usa.
         dispositivo = consumo.RELOJ_SIN_VINCULAR
+    estado_visor = peticion.visor if peticion.visor in visor.ESTADOS and not token_panel else ""
+    if estado_visor:
+        extra = (extra + "\n\n" if extra else "") + visor.INSTRUCCION
 
     def flujo():
-        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo, **({"guardar": False} if externo else {})):
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo, **({"guardar": False} if externo else {}),
+                                           **({"estado_visor": estado_visor} if estado_visor else {})):
             yield cerebro.evento_sse(evento)
         if externo:
             presentacion.guardar_charla_cliente(usuario.id, mensajes)
@@ -892,7 +899,8 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
 
 @app.post("/api/chat/archivo")
 def chat_con_archivo(peticion_http: Request, archivo: UploadFile = File(...),
-                     mensaje: str = Form(""), contexto: str = Form("")):
+                     mensaje: str = Form(""), contexto: str = Form(""),
+                     estado_visor: str = Form("", alias="visor")):
     """El chat escrito con un archivo (foto, PDF, Excel o Word). Contesta con el mismo flujo que /api/chat.
 
     Es solo de la app: desde un panel (token de Supabase) no, porque alli la conversacion puede ser la
@@ -907,6 +915,9 @@ def chat_con_archivo(peticion_http: Request, archivo: UploadFile = File(...),
     except chat_archivos.ErrorArchivo as error:
         return JSONResponse(status_code=error.status, content={"error": str(error)})
     extra = _texto_de_contexto(usuario, contexto)
+    estado_visor = estado_visor if estado_visor in visor.ESTADOS else ""
+    if estado_visor:
+        extra = (extra + "\n\n" if extra else "") + visor.INSTRUCCION
     dispositivo = peticion_http.state.dispositivo
 
     def flujo():
@@ -919,7 +930,8 @@ def chat_con_archivo(peticion_http: Request, archivo: UploadFile = File(...),
         # Se carga despues de leer (tarda unos segundos): lo que haya entrado mientras tanto no se pierde.
         mensajes = memoria.cargar_conversacion(usuario.id)
         mensajes.append(chat_archivos.turno(mensaje, datos, lectura))
-        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo):
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo,
+                                           **({"estado_visor": estado_visor} if estado_visor else {})):
             yield cerebro.evento_sse(evento)
 
     return StreamingResponse(
@@ -1227,10 +1239,14 @@ async def negociar_voz(peticion: Request):
         abierto = _texto_de_contexto(peticion.state.usuario, peticion.query_params.get("contexto", ""))
         if abierto:
             extra += "\n\n" + abierto
+    con_visor = peticion.query_params.get("visor") == "1" and not getattr(peticion.state, "token_panel", None)
+    if con_visor:   # la app: su pantalla tiene el visor de fotos
+        extra = visor.INSTRUCCION
 
     try:
         respuesta = cerebro.negociar_webrtc(oferta, peticion.state.usuario, extra,
-                                            apagable=peticion.query_params.get("apagar") == "1")
+                                            apagable=peticion.query_params.get("apagar") == "1",
+                                            **({"con_visor": True} if con_visor else {}))
     except Exception as error:  # noqa: BLE001
         return JSONResponse(status_code=502, content={"error": str(error)})
     voz_registro.al_log(peticion.state.dispositivo, "sesion de voz", "abierta")

@@ -12,13 +12,17 @@
    - Se cierra con la X, Escape, tocando fuera del contenido (sin zoom) y con el boton atras
      de Android (una entrada en el historial, como el menu «Mas» en cajon.js).
 
-   Uso: abrirVisor({ tipo: "imagen" | "pdf", url, titulo, original }) y cerrarVisor().
+   Uso: abrirVisor({ tipo: "imagen" | "pdf", url, titulo, original }) y cerrarVisor(); para
+   manejarlo por voz o por chat (visor-ordenes.js), visorAbierto() y zoomVisor().
    «original» es el enlace de «Abrir aparte»; si es una URL data: (fotos del usuario o de los
    lentes) ese boton no sale. */
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 5;
 const ZOOM_DOBLE = 2.5;
+const PASO_ORDEN = 1.6;          // «acércala más», «aléjala»
+const PRIMER_ZOOM = 2;           // «dale zoom» con la foto entera: que se note
+const ESPERA_CONTENIDO = 2200;   // lo que se espera a que cargue para contestar como quedó
 // Tope de pixeles por pagina de PDF pintada (ancho x alto): mas que esto el telefono sufre.
 const MAX_PIXELES_PAGINA = 12e6;
 const RUTA_PDFJS = new URL("./vendor/pdfjs/pdf.min.mjs", import.meta.url).href;
@@ -176,9 +180,11 @@ export function abrirVisor({ tipo, url, titulo = "", original } = {}) {
     quitar: [],                  // listeners por quitar al cerrar
     pdf: null, paginas: [], tareaCarga: null, observador: null, relojNitido: 0,
     ignorarPop: false, conHistoria: false,
+    listo: null, alListo: null,  // promesa: true al cargar, false si no se pudo o se cerró
     focoAntes: habia ? habia.focoAntes : document.activeElement,
     overflowAntes: habia && habia.doc === doc ? habia.overflowAntes : doc.documentElement.style.overflow,
   };
+  v.listo = new Promise((r) => { v.alListo = r; });
   actual = v;
 
   const escuchar = (blanco, evento, fn, opciones) => {
@@ -362,6 +368,7 @@ function cargarImagen(v, url, titulo, medirBase) {
     if (v.cerrado) return;
     v.natural = { w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
     medirBase();
+    v.alListo(true);
   };
   img.onerror = () => {
     if (v.cerrado) return;
@@ -372,6 +379,7 @@ function cargarImagen(v, url, titulo, medirBase) {
 }
 
 function mostrarAviso(v, texto) {
+  v.alListo(false);
   v.contenido.remove();
   const aviso = crear(v.doc, "div", "jv-visor-aviso");
   aviso.append(crear(v.doc, "p", null, texto));
@@ -434,6 +442,7 @@ async function cargarPdf(v, url, { medirBase, textoPaginas }) {
       v.paginas.push({ n, pagina, canvas, ancho: vista.width, pintada: 0, tarea: null, visible: false });
     }
     textoPaginas.textContent = `Página 1 de ${pdf.numPages}`;
+    v.alListo(true);
 
     // Se pinta (o se vuelve a pintar nitida) cada pagina cuando entra a la vista.
     v.observador = new v.ventana.IntersectionObserver((entradas) => {
@@ -505,6 +514,28 @@ function repintarVisibles(v) {
   for (const p of v.paginas) if (p.visible) pintar(v, p);
 }
 
+// ---------------------------------------------------------------- Manejarlo hablando
+
+export const visorAbierto = () => Boolean(actual);
+
+/**
+ * Acerca (sentido 1) o aleja (-1) lo que está abierto; con 0 solo espera a que cargue.
+ * Devuelve { zoom, antes } (1 = entera), { error: true } si no se pudo cargar o { cargando: true }
+ * si tarda (el zoom se aplica igual en cuanto carga). null = no hay nada abierto.
+ */
+export async function zoomVisor(sentido) {
+  const v = actual;
+  if (!v) return null;
+  const hecho = v.listo.then((bien) => {
+    if (!bien || v.cerrado) return { error: true };
+    const antes = v.zoom;
+    if (sentido > 0) v.fijarZoom(Math.max(v.zoom * PASO_ORDEN, PRIMER_ZOOM));
+    else if (sentido < 0) v.fijarZoom(v.zoom / PASO_ORDEN < 1.2 ? 1 : v.zoom / PASO_ORDEN);
+    return { zoom: v.zoom, antes };
+  });
+  return Promise.race([hecho, new Promise((r) => setTimeout(() => r({ cargando: true }), ESPERA_CONTENIDO))]);
+}
+
 // ---------------------------------------------------------------- Cerrar
 
 /**
@@ -515,6 +546,7 @@ export function cerrarVisor({ historia = true } = {}) {
   const v = actual;
   if (!v || v.cerrado) return false;
   v.cerrado = true;
+  v.alListo(false);
   actual = null;
 
   clearTimeout(v.relojNitido);

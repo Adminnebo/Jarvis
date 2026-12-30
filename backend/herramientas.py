@@ -962,6 +962,20 @@ def grabar_meet(link: str, titulo: str = "", usuario: str = "") -> str:
     return reuniones.grabar_link(usuario, link, titulo)
 
 
+@herramienta(
+    "Le cambia el nombre a una reunión grabada de la persona («renombra la última reunión a X», «ponle X a la de "
+    "las 2»). Si no dijo el nombre nuevo, pregunta solo eso antes de llamarla. Hazlo de una, sin pedir confirmación.",
+    disponible=_reuniones_disponible,
+    titulo="El nombre nuevo, tal cual lo dijo.",
+    cual="Cuál reunión, como la dijo: 'ultima', la hora en 24 h ('14:00'), la fecha AAAA-MM-DD (o fecha y hora) o "
+         "palabras de su nombre actual. Vacío si no dijo cuál.",
+)
+def renombrar_reunion(titulo: str, cual: str = "", usuario: str = "") -> str:
+    from . import reuniones_nombre
+
+    return reuniones_nombre.renombrar(usuario, titulo, cual)[0]
+
+
 FRASES_POR_REUNION = 8   # de la transcripcion, las que nombran lo buscado
 
 

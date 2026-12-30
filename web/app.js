@@ -23,6 +23,7 @@ import { confirmar } from "./dialogo.js";
 import { cerrarDialogo } from "./atras.js";
 import { tocarSinCerrarElTeclado } from "./tocar.js";
 import { crearOrdenEnVivo } from "./orden-vivo.js";
+import { crearVisorDelChat } from "./visor-ordenes.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -140,23 +141,14 @@ function burbujaDeAdjuntos(adjuntos) {
 }
 
 // Tocar una imagen o un PDF del chat lo abre en el visor (visor.js): a pantalla completa,
-// con zoom y una X para volver. El visor se carga al primer toque (trae pdf.js); si no
-// carga, se abre aparte como antes. Las videollamadas siguen abriendose aparte.
-let visor = null;   // visor.js, cuando ya se cargo
-conversacion.addEventListener("click", (evento) => {
-  const enlace = evento.target.closest("a.adjunto-imagen, a.adjunto-ficha:not(.adjunto-meet)");
-  const foto = !enlace && evento.target.closest(".mensaje.imagen img");
-  if (!enlace && !foto) return;
-  evento.preventDefault();
-  const datos = foto
-    ? { tipo: "imagen", url: foto.src, titulo: foto.alt || "Imagen", original: foto.src }
-    : enlace.classList.contains("adjunto-imagen")
-      ? { tipo: "imagen", url: enlace.querySelector("img")?.src || enlace.href, titulo: enlace.title, original: enlace.href }
-      : { tipo: "pdf", url: enlace.href, titulo: enlace.title || enlace.textContent, original: enlace.href };
-  import("./visor.js")
-    .then((m) => { visor = m; m.abrirVisor(datos); })
-    .catch(() => window.open(datos.original, "_blank", "noopener"));
-});
+// con zoom y una X para volver. Jarvis tambien lo maneja («dale zoom», «cierrala»).
+const visorDelChat = crearVisorDelChat(conversacion, { alAgregar: () => aLoUltimo(true) });
+
+/* Las ordenes de Jarvis para el visor. Devuelve lo que paso, para la voz; null si no habia. */
+function ordenesDelVisor(adjuntos) {
+  const acciones = adjuntos.filter((a) => a.tipo === "visor" && a.orden).map((a) => a.orden.accion);
+  return acciones.length ? visorDelChat.cumplir(acciones) : null;
+}
 
 // Lo que queda en el historial como texto, para el modelo y por si falla la
 // miniatura: que se mando, no las URLs.
@@ -460,7 +452,7 @@ async function enviar(mensaje, archivo = null) {
     const respuesta = await (archivo ? mandarConArchivo(mensaje, archivo) : fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mensaje, contexto: contextoApps.texto }),
+      body: JSON.stringify({ mensaje, contexto: contextoApps.texto, visor: visorDelChat.estado() }),
     }));
 
     if (!respuesta.ok) {
@@ -507,7 +499,9 @@ async function enviar(mensaje, archivo = null) {
           estadoVisual("pensando", `Consultando ${evento.dato}...`);
           usoHerramientas = true;
         } else if (evento.tipo === "adjuntos") {
-          burbujaDeAdjuntos(evento.dato);
+          const archivos = evento.dato.filter((a) => !a.orden);
+          if (archivos.length) burbujaDeAdjuntos(archivos);
+          ordenesDelVisor(evento.dato);
         } else if (evento.tipo === "aviso") {
           // Algo degradado, pero la respuesta sigue en camino.
           burbuja("error", evento.dato);
@@ -551,6 +545,7 @@ function mandarConArchivo(mensaje, archivo) {
   datos.append("archivo", archivo.contenido, archivo.nombre);
   datos.append("mensaje", mensaje);
   datos.append("contexto", contextoApps.texto);
+  datos.append("visor", visorDelChat.estado());
   return fetch("/api/chat/archivo", { method: "POST", body: datos });
 }
 
@@ -686,10 +681,16 @@ async function abrirVozEnVivo({ sola = false } = {}) {
 
     onHerramienta: (nombre) => estadoVisual("pensando", `Consultando ${nombre}...`),
 
+    // Lo que cambio algo de otra vista (el nombre de una reunion) la refresca, como en el chat.
+    onHerramientaLista: (nombre) => {
+      if (EMBEBIDO && nombre === "renombrar_reunion") parent.postMessage({ tipo: "herramientas-usadas" }, location.origin);
+    },
+
     onAdjuntos: (todos) => {
-      // Las ordenes para una pagina (mover la presentacion) no son archivos.
+      // Las ordenes para una pagina (mover la presentacion) no son archivos; las del visor se
+      // cumplen aqui y lo que paso se le devuelve al modelo.
       const adjuntos = todos.filter((a) => !a.orden);
-      if (!adjuntos.length) return;
+      if (!adjuntos.length) return ordenesDelVisor(todos);
       burbujaDeAdjuntos(adjuntos);
       orden?.completar(orden.reservar(), ["assistant", resumenDeAdjuntos(adjuntos), adjuntos]);
     },
@@ -718,7 +719,7 @@ async function abrirVozEnVivo({ sola = false } = {}) {
     onError: (mensaje) => burbuja("error", mensaje),
 
     onCierre: () => cerrarVozEnVivo(),
-  });
+  }, { consulta: () => ({ visor: 1 }) });   // esta pantalla tiene el visor de fotos
 
   try {
     pintarBarra();
@@ -1024,7 +1025,7 @@ function capasAbiertas() {
 
 /** El boton atras del telefono (estructura.js): el visor, un dialogo o el panel de encima. */
 window.jarvisAtras = () => {
-  if (visor?.cerrarVisor() || cerrarDialogo()) return true;
+  if (visorDelChat.cerrar() || cerrarDialogo()) return true;
   const encima = capasAbiertas().at(-1);
   if (encima) encima.hidden = true;
   return Boolean(encima);
