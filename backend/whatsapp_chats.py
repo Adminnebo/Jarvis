@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from . import (avisos, avisos_telefono, basedatos, confirmacion, evolution_wa, integraciones, parecidos,
-               whatsapp_agenda, whatsapp_medios, whatsapp_nombres, zernio)
+               whatsapp_agenda, whatsapp_lista, whatsapp_medios, whatsapp_nombres, zernio)
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -613,6 +613,8 @@ def recibir_evolution(evento: dict, clave: str) -> str:
         para_la_vista = apps_whatsapp.evento_de_webhook(evento)
         if para_la_vista:
             apps_whatsapp.publicar(usuario_id, para_la_vista)
+            if para_la_vista["tipo"] == "estado" and datos.get("fromMe") is not False:
+                whatsapp_lista.anotar(usuario_id, str(para_la_vista["id"] or ""), para_la_vista["estado"])
     except Exception as error:  # noqa: BLE001 - la vista nunca frena los avisos
         print(f"  AVISO: no se pudo avisar a la vista de WhatsApp: {error}")
 

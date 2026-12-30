@@ -5,7 +5,8 @@
 
 import { enEstructura } from "./comun.js";
 
-const estructura = enEstructura("aldia", { refrescar: () => cargar(true), abrir: (id) => mostrar(id) });
+const estructura = enEstructura("aldia", { refrescar: () => cargar(true), abrir: (id) => mostrar(id),
+  atras: () => { if ($("ajustes").hidden) return false; cerrarAjustes(); return true; } });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/al-dia";

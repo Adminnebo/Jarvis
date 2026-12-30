@@ -3,16 +3,20 @@
    - dentro, esconden su barra propia (la de la estructura ya esta);
    - cuentan que tienen abierto (contexto para Jarvis), y atienden "refrescar" y "abrir";
    - avisan cuando cambian sus contadores ("contadores"), para el globo de su pestaña;
+   - con el boton atras del telefono cierran lo que tengan encima ("atras");
    - Ctrl+J abre Jarvis aunque el foco este dentro de la app. */
+
+import { cerrarDialogo } from "/atras.js";
 
 export const EMBEBIDO = window.self !== window.top;
 
-export function enEstructura(app, { refrescar = () => {}, abrir = () => {} } = {}) {
+export function enEstructura(app, { refrescar = () => {}, abrir = () => {}, atras = () => false } = {}) {
   if (!EMBEBIDO) {
     location.replace(`/#${app}`);
     return { contexto: () => {}, contadores: () => {} };
   }
   document.body.classList.add("embebido");
+  window.jarvisAtras = () => cerrarDialogo() || !!atras();   // el boton atras del telefono (estructura.js)
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== parent || !e.data) return;
     if (e.data.tipo === "refrescar") refrescar();
