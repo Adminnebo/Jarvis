@@ -18,6 +18,7 @@ const estado = {
   mensajes: new Map(),  // jid -> [mensaje]
   pagina: new Map(),    // jid -> ultima pagina cargada
   sinMas: new Set(),    // jids sin mensajes mas viejos
+  borradores: new Map(), // jid -> lo escrito sin enviar
   cita: null,           // {id, texto, mia, quien}
   filtro: "",
   temporal: 0,
@@ -142,7 +143,7 @@ function pintarLista() {
       const li = document.createElement("li");
       li.className = "lista-vacia";
       li.innerHTML = `<button class="enlace-chat" type="button" style="color:var(--wa-acento)">Abrir chat con ${esc(filtro)}</button>`;
-      li.querySelector("button").addEventListener("click", () => abrirChat(digitos));
+      li.querySelector("button").addEventListener("click", () => abrirChat(digitos, { escribir: true }));
       lista.appendChild(li);
     }
     return;
@@ -163,7 +164,7 @@ function itemDeChat(chat) {
         ${chat.no_leidos ? `<span class="contador">${chat.no_leidos}</span>` : ""}</div>
     </div>`;
   avatar(li.querySelector(".avatar"), chat.id, true);
-  li.addEventListener("click", () => abrirChat(chat.id));
+  li.addEventListener("click", () => abrirChat(chat.id, { escribir: true }));
   return li;
 }
 
@@ -185,7 +186,10 @@ async function cargarChats() {
 
 // ---------------------------------------------------------------- conversacion
 
-async function abrirChat(jidOTexto) {
+/** `escribir`: la persona toco el chat. En el celular se abre con el cursor en la caja y el
+    teclado listo. Va dentro del toque, antes de esperar al servidor: despues Android pone el
+    cursor pero no abre el teclado. Al abrirlo Jarvis o un aviso, no salta el teclado. */
+async function abrirChat(jidOTexto, { escribir = false } = {}) {
   let jid = jidOTexto;
   $("emojis").hidden = true; $("adjuntar-menu").hidden = true;
   if (!jid.includes("@")) {   // numero nuevo: el servidor dice como queda
@@ -195,6 +199,7 @@ async function abrirChat(jidOTexto) {
     estado.pagina.set(jid, 1);
   }
   const chat = chatDe(jid);
+  cambiarBorrador(jid);
   estado.abierto = jid;
   estructura.contexto(`WhatsApp: chat con ${nombreDe(chat)} (${numeroLegible(jid) || jid}), id ${jid}`, `chat con ${nombreDe(chat)}`);
   quitarCita();
@@ -207,6 +212,7 @@ async function abrirChat(jidOTexto) {
     document.body.classList.add("en-chat");
     history.pushState({ chat: jid }, "");
   }
+  if (escribir && tactil()) $("texto").focus({ preventScroll: true });
   pintarLista();
   if (!estado.mensajes.has(jid)) {
     $("mensajes").innerHTML = '<div class="cargando-mas">Cargando…</div>';
@@ -225,7 +231,17 @@ async function abrirChat(jidOTexto) {
   if (!tactil()) $("texto").focus();
 }
 
+/** Lo escrito sin enviar se queda en su chat: que no aparezca en el de otra persona. */
+function cambiarBorrador(jid) {
+  if (estado.abierto === jid) return;
+  if (estado.abierto) estado.borradores.set(estado.abierto, $("texto").value);
+  $("texto").value = estado.borradores.get(jid) || "";
+  ajustarCaja();
+}
+
 function cerrarChat() {
+  cambiarBorrador(null);
+  $("texto").blur();   // de vuelta en la lista, sin teclado
   estado.abierto = null;
   estructura.contexto(null);
   document.body.classList.remove("en-chat");
@@ -705,8 +721,23 @@ $("texto").addEventListener("input", ajustarCaja);
 $("texto").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !tactil()) { e.preventDefault(); enviarTexto(); }
 });
-$("btn-enviar").addEventListener("click", () => ($("texto").value.trim() ? enviarTexto() : empezarGrabacion()));
-$("cita-quitar").addEventListener("click", quitarCita);
+
+/** Un boton de la barra de escribir que no le quita el foco a la caja: al tocarlo el teclado se
+    queda abierto, como en WhatsApp. En el telefono actua al levantar el dedo y no espera el
+    `click`: si la caja perdia el foco, el teclado se cerraba, volvia la barra de abajo, el boton
+    cambiaba de sitio y el mensaje se quedaba sin enviar. */
+function tocarSinCerrarElTeclado(boton, alTocar) {
+  boton.addEventListener("mousedown", (e) => e.preventDefault());
+  boton.addEventListener("touchend", (e) => {
+    const dedo = e.changedTouches[0];
+    if (!e.cancelable || e.touches.length || !boton.contains(document.elementFromPoint(dedo.clientX, dedo.clientY))) return;
+    e.preventDefault();   // sin el `click` de despues: no se envia dos veces
+    alTocar();
+  });
+  boton.addEventListener("click", alTocar);   // raton, teclado fisico y lector de pantalla
+}
+tocarSinCerrarElTeclado($("btn-enviar"), () => ($("texto").value.trim() ? enviarTexto() : empezarGrabacion()));
+tocarSinCerrarElTeclado($("cita-quitar"), quitarCita);
 
 const EMOJIS = {
   "Caritas": "😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🤩🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤬🤯😳🥵🥶😱😨😰😥😓🤗🤔🤭🤫🤥😶😐😑😬🙄😯😦😧😮😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠",
