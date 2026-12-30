@@ -25,6 +25,9 @@
           <button id="presencial-sala" type="button" class="boton-sala" title="Cada uno entra con su teléfono: así se sabe quién habla">
             Crear sala
           </button>
+          <button id="presencial-voces" type="button" class="boton-voces" title="Cada persona graba unos segundos su voz y la transcripción sale con su nombre">
+            Identificar voces antes
+          </button>
         </div>
         <div id="presencial-grabando" class="presencial-grabando" hidden>
           <p class="presencial-titulo" id="presencial-titulo"></p>
@@ -44,6 +47,15 @@
           <button id="presencial-terminar" type="button">Terminar</button>
         </div>
         <p class="mensaje" id="presencial-mensaje" role="status"></p>
+        <form id="presencial-despues" class="presencial-despues" hidden>
+          <label for="despues-titulo">Ponle un título (opcional)</label>
+          <div class="fila-form">
+            <input id="despues-titulo" maxlength="200" autocomplete="off">
+            <button type="submit" id="despues-guardar">Guardar</button>
+          </div>
+          <p class="nota">Los nombres se ponen cuando esté el resumen: abre la reunión y toca cada voz.</p>
+          <p class="mensaje" id="despues-mensaje" role="status"></p>
+        </form>
       </section>
       <section id="en-curso" class="en-curso" aria-label="Grabando ahora" hidden></section>
       <form id="grabar-link" class="grabar-link">
@@ -89,6 +101,7 @@
       </div>
       <p class="mensaje" id="calibrar-mensaje" role="alert"></p>
       <div class="botones">
+        <button type="button" id="calibrar-ya" class="secundario" hidden>Grabar sin más voces</button>
         <button type="button" id="calibrar-saltar" class="secundario">Grabar sin nombres</button>
         <button type="button" id="calibrar-muestra" class="secundario" hidden>Grabar su voz (6 s)</button>
         <button type="button" id="calibrar-seguir" class="primario">Seguir</button>

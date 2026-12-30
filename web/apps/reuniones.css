@@ -43,13 +43,13 @@ body.embebido { --k-barra: 0px; }
 .en-curso-fila button:hover:not(:disabled) { background: #3a2323; }
 .en-curso-fila button:disabled { opacity: .6; cursor: default; }
 .grabar-link { padding: 14px 12px 10px; border-bottom: 1px solid var(--k-linea); }
-.grabar-link label { display: block; font-size: 12px; color: var(--k-tenue); margin-bottom: 6px; }
-.grabar-link .fila-form { display: flex; gap: 6px; }
-.grabar-link input { flex: 1; min-width: 0; font: inherit; color: var(--k-texto); background: var(--k-panel);
+:is(.grabar-link, .presencial-despues) label { display: block; font-size: 12px; color: var(--k-tenue); margin-bottom: 6px; }
+:is(.grabar-link, .presencial-despues) .fila-form { display: flex; gap: 6px; }
+:is(.grabar-link, .presencial-despues) input { flex: 1; min-width: 0; font: inherit; color: var(--k-texto); background: var(--k-panel);
   border: 1px solid var(--k-linea); border-radius: 8px; padding: 7px 10px; }
-.grabar-link input:focus { outline: none; border-color: var(--k-azul); }
-.grabar-link button { padding: 7px 14px; border-radius: 8px; background: var(--k-azul); color: #062e6f; font-weight: 500; }
-.grabar-link button:disabled { opacity: .6; cursor: default; }
+:is(.grabar-link, .presencial-despues) input:focus { outline: none; border-color: var(--k-azul); }
+:is(.grabar-link, .presencial-despues) button { padding: 7px 14px; border-radius: 8px; background: var(--k-azul); color: #062e6f; font-weight: 500; }
+:is(.grabar-link, .presencial-despues) button:disabled { opacity: .6; cursor: default; }
 .grabar-link .mensaje { margin: 6px 0 0; font-size: 12.5px; color: var(--k-tenue); min-height: 1em; }
 .grabar-link .mensaje.mal { color: #f28b82; }
 .grabar-link .mensaje:empty { display: none; }
@@ -81,7 +81,17 @@ body.embebido { --k-barra: 0px; }
 /* ---------------------------------------------------------------- presencial */
 .presencial [hidden] { display: none !important; }
 .presencial { padding: 14px 12px 12px; border-bottom: 1px solid var(--k-linea); }
-.presencial-botones { display: flex; gap: 8px; }
+.presencial-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.presencial .boton-voces { flex: 1 0 100%; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--k-linea); color: var(--k-tenue);
+  font-size: 13.5px; }
+.boton-voces:hover:not(:disabled) { background: var(--k-hover); color: var(--k-texto); }
+.presencial-despues { margin-top: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--k-linea);
+  background: var(--k-panel); }
+.presencial-despues .fila-form button { min-height: 40px; }
+.presencial-despues .nota { margin: 8px 0 0; font-size: 12.5px; color: var(--k-tenue); }
+.cambiar-titulo { min-height: 36px; margin-top: 8px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--k-linea);
+  font-size: 13px; }
+.cambiar-titulo:hover { background: var(--k-hover); }
 .boton-sala { flex: none; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--k-linea);
   font-weight: 500; }
 .boton-sala:hover:not(:disabled) { background: var(--k-hover); }

@@ -881,9 +881,11 @@ llega por WhatsApp. Jarvis las consulta con `buscar_reuniones`.
 
 ### Reuniones presenciales
 
-En Reuniones, **Grabar reunión presencial**: el teléfono o la computadora hacen
-de bot. Jarvis crea la reunión con un token de subida y el aparato manda pedazos
-de 5 minutos a las mismas rutas del bot (`grabadora.js`: un `MediaRecorder` por
+En Reuniones, **Grabar en persona**: un toque y empieza, sin preguntar nada. El teléfono o la computadora hacen
+de bot. Al terminar se puede poner un título (`PUT /api/reuniones/{id}/titulo`, solo
+quien la grabó; también desde el detalle) y, con el resumen listo, tocar cada voz
+para ponerle nombre: las dos cosas son opcionales. Jarvis crea la reunión con un
+token de subida y el aparato manda pedazos de 5 minutos a las mismas rutas del bot (`grabadora.js`: un `MediaRecorder` por
 pedazo, cola en IndexedDB si se cae la red). En el navegador la pantalla tiene
 que quedar prendida (si se bloquea, se pausa y sigue al volver); el APK de
 Android (`movil/`) graba con la pantalla apagada. Tope de 4 horas.
@@ -895,9 +897,10 @@ como voz conocida en los siguientes, para que «Hablante 2» siga siendo el mism
 
 **Con nombres:**
 
-- **Calibración (un teléfono):** antes de grabar se dice cuántas personas son y
-  cada una lee una frase (6 s); la muestra queda como voz conocida con su nombre
-  (`POST /api/reuniones/{id}/voces`). Con más de 4 voces cada pedazo se transcribe
+- **Calibración (un teléfono, opcional):** con «Identificar voces antes» se dice
+  cuántas personas son y cada una lee una frase (6 s); en cualquier momento se
+  puede empezar con las voces ya tomadas («Grabar sin más voces»); la muestra queda como voz
+  conocida con su nombre (`POST /api/reuniones/{id}/voces`). Con más de 4 voces cada pedazo se transcribe
   una vez por grupo de hasta 4 y se une (cuesta una transcripción por grupo).
 - **Sala (cada uno con su teléfono):** «Crear sala» muestra un QR y un link
   (`/sala/<codigo>`, entran invitados sin cuenta) e «Invitar del equipo» (aviso en

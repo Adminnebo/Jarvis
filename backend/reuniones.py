@@ -295,6 +295,25 @@ def crear_presencial(usuario_id: str, titulo: str = "", sala: bool = False, nomb
     return salida
 
 
+def puede_titular(r: dict, usuario_id: str) -> bool:
+    """El título de una presencial lo cambia quien la grabó. El de un Meet viene del calendario."""
+    return r.get("tipo") == "presencial" and rd.dueno(r["id"]) == usuario_id
+
+
+def titular(usuario_id: str, reunion_id: str, titulo: str) -> str | None:
+    """None si quedó; si no, el motivo ('no_existe', 'permiso' o 'vacio')."""
+    r = rd.obtener(reunion_id)
+    if r is None or not rd.puede_ver(reunion_id, usuario_id):
+        return "no_existe"
+    if not puede_titular(r, usuario_id):
+        return "permiso"
+    titulo = " ".join((titulo or "").split())[:200]
+    if not titulo:
+        return "vacio"
+    rd.actualizar(reunion_id, titulo=titulo)
+    return None
+
+
 # --------------------------------------------------------------------------
 # Nombres: en la base quedan las etiquetas; el mapa (IA + persona) se aplica al mostrar
 # --------------------------------------------------------------------------
