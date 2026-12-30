@@ -92,11 +92,12 @@ def cerrar(r: dict) -> None:
     rd.actualizar(r["id"], estado="lista", transcripcion=texto, resumen=resumen["resumen"],
                   puntos=resumen["puntos_clave"], tareas=resumen["tareas"], duracion_s=_duracion(r, pedazos),
                   nombres=resumen.get("nombres") or {}, incompleta=int(bool(r["incompleta"]) or faltan))
+    # Se vuelve a leer: el título pudo cambiar mientras se hacía el resumen.
     puesta = reuniones.con_nombres_puestos(rd.obtener(r["id"]))
     corto = (puesta["resumen"] or "").split("\n")[0][:300]
     for usuario_id in rd.interesados(r["id"]):
         avisos.crear(usuario_id, f"reunion-lista:{r['id']}", r["id"], "Reuniones",
-                     f"{BASE}/apps/reuniones#{r['id']}", f"{r['titulo']}: {corto}",
+                     f"{BASE}/apps/reuniones#{r['id']}", f"{puesta['titulo']}: {corto}",
                      con_whatsapp=True, tipo="reunion-lista", app="reuniones")
     shutil.rmtree(reuniones.ruta_pedazo(r["id"], 1).parent, ignore_errors=True)
     if r.get("sala"):

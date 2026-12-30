@@ -146,3 +146,19 @@ def test_con_mas_de_cuatro_voces_transcribe_por_grupos(todo, monkeypatch):
     assert pedidos == [["Ana", "Beto", "Caro"], ["Dani", "Eva", "Fede"]]
     (p,) = rd.pedazos(x["id"])
     assert p["segmentos"][0]["hablante"] == "Eva" and p["segmentos"][0]["texto"] == "hola"
+
+
+def test_el_titulo_puesto_mientras_se_resume_no_se_pierde(todo, monkeypatch):
+    x = reuniones.crear_presencial("u1")
+
+    def resumir(titulo, texto, usuario):
+        assert reuniones.titular("u1", x["id"], "Entrega del lunes") is None   # la persona lo pone justo ahora
+        return {"resumen": "R", "puntos_clave": [], "tareas": [], "nombres": {}}
+    monkeypatch.setattr(reuniones_ia, "resumir", resumir)
+    reuniones.recibir_audio(x["id"], 1, b"W", "webm", 0)
+    reuniones.recibir_evento(x["id"], {"tipo": "terminado", "motivo": "usuario"})
+    reuniones_trabajo.una_vuelta()
+    r = rd.obtener(x["id"])
+    assert r["estado"] == "lista" and r["titulo"] == "Entrega del lunes"
+    (args, _), = [c for c in todo["creados"] if c[1].get("tipo") == "reunion-lista"]
+    assert any("Entrega del lunes: R" in str(a) for a in args)

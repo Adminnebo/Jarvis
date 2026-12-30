@@ -4,7 +4,7 @@
    que comun.js redirija a la estructura, y aqui se abre al cargar. */
 import { EMBEBIDO, enEstructura } from "./comun.js";
 import * as grabadora from "./grabadora.js";
-import { confirmar, pedir as pedirTexto } from "/dialogo.js";
+import { avisar, confirmar, pedir as pedirTexto } from "/dialogo.js";
 
 const PENDIENTE = "jarvis-reunion-abrir";
 if (!EMBEBIDO && location.hash.length > 1) {
@@ -106,6 +106,18 @@ function tareasDe(x) {
   return caja;
 }
 
+/** Guarda el título. Devuelve "" si quedó, o qué pasó. */
+async function guardarTitulo(id, titulo) {
+  try {
+    const r = await fetch(`/api/reuniones/${encodeURIComponent(id)}/titulo`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ titulo }) });
+    if (r.ok) return "";
+    return (await r.json().catch(() => ({}))).error || "No se pudo guardar, inténtalo otra vez.";
+  } catch {
+    return "No hay conexión. Inténtalo otra vez.";
+  }
+}
+
 async function abrir(id) {
   abierta = id;
   document.querySelectorAll(".fila").forEach((f) => f.classList.toggle("activa", f.dataset.id === id));
@@ -125,6 +137,21 @@ async function abrir(id) {
   sub.textContent = `${hora(x.inicio)} · ${ESTADOS[x.estado] || x.estado}` + (x.tipo === "presencial" ? " · en persona" : "")
     + (x.incompleta ? " · grabación incompleta" : "");
   caja.append(h, sub);
+  if (x.puede_titular) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cambiar-titulo";
+    b.textContent = "Cambiar título";
+    b.addEventListener("click", async () => {
+      const t = await pedirTexto("¿Cómo se llama la reunión?", { valor: x.titulo, si: "Guardar" });
+      if (!t?.trim() || t.trim() === x.titulo) return;
+      const fallo = await guardarTitulo(id, t);
+      if (fallo) { await avisar(fallo); return; }
+      cargarLista();
+      if (abierta === id) abrir(id);
+    });
+    caja.append(b);
+  }
   estructura.contexto(`Reuniones: reunión grabada «${x.titulo}» del ${hora(x.inicio)}, id ${x.id}`, x.titulo);
   if (x.estado !== "lista") return;
 
@@ -232,18 +259,7 @@ function prepararSala() {
   $("presencial-sala").addEventListener("click", async () => {
     const titulo = await pedirTexto("¿Cómo se llama la reunión? (opcional)", { si: "Crear sala" });
     if (titulo === null) return;
-    const boton = $("presencial-sala");
-    boton.disabled = true;
-    $("presencial-mensaje").textContent = "Pidiendo el micrófono…";
-    try {
-      await grabadora.empezar(titulo, { sala: true });
-      $("presencial-mensaje").textContent = "";
-      cargarEnCurso();
-    } catch (error) {
-      $("presencial-mensaje").textContent = mensajeMicrofono(error);
-    } finally {
-      boton.disabled = !grabadora.puedeGrabar();
-    }
+    await empezarAGrabar(titulo, { sala: true });
   });
   $("sala-copiar").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("sala-link").value); $("sala-copiar").textContent = "Copiado"; }
@@ -297,11 +313,46 @@ function prepararSala() {
   setInterval(cargarGenteSala, 5000);
 }
 
+// Al terminar se le puede poner título: opcional, y los botones de grabar siguen a mano.
+let ultima = null, sinTitulo = null;
+const TITULO_AUTOMATICO = /^Reunión presencial de las /;
+function pintarDespues(e) {
+  sinTitulo = e.id;
+  const campo = $("despues-titulo");
+  const automatico = TITULO_AUTOMATICO.test(e.titulo);
+  campo.value = automatico ? "" : e.titulo;
+  campo.placeholder = automatico ? e.titulo : "";
+  $("despues-mensaje").textContent = "";
+  $("presencial-despues").hidden = false;
+}
+
+function prepararDespues() {
+  $("presencial-despues").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const id = sinTitulo, titulo = $("despues-titulo").value.trim();
+    if (!titulo) { $("presencial-despues").hidden = true; return; }
+    $("despues-guardar").disabled = true;
+    const fallo = await guardarTitulo(id, titulo);
+    $("despues-guardar").disabled = false;
+    if (id !== sinTitulo) return;   // mientras tanto terminó otra
+    if (fallo) { $("despues-mensaje").textContent = fallo; return; }
+    $("presencial-despues").hidden = true;
+    $("presencial-mensaje").textContent = `Guardada como «${titulo}». Te aviso cuando esté el resumen.`;
+    cargarLista();
+  });
+}
+
 function pintarPresencial(e = grabadora.estado()) {
   $("presencial-botones").hidden = e.grabando;
   $("presencial-grabando").hidden = !e.grabando;
   pintarSala(e);
-  if (!e.grabando) return;
+  if (!e.grabando) {
+    if (ultima) pintarDespues(ultima);   // recién terminó (aquí, desde otro aparato o por el tope)
+    ultima = null;
+    return;
+  }
+  ultima = e;
+  $("presencial-despues").hidden = true;
   $("presencial-titulo").textContent = e.titulo;
   $("presencial-reloj").textContent = desde(new Date(Date.now() - e.segundos * 1000).toISOString());
   $("presencial-nota").textContent = (e.sala ? NOTA.sala : e.nativo ? NOTA.nativo : NOTA.web)
@@ -313,7 +364,7 @@ const mensajeMicrofono = (error) => error?.name === "NotAllowedError"
   : error?.message || "No pude empezar la grabación.";
 
 // ---------------------------------------------------------------- calibración
-// Antes de grabar, cada persona dice su nombre y lee una frase: esa muestra es la que
+// Opcional («Identificar voces antes»): antes de grabar, cada persona dice su nombre y lee una frase: esa muestra es la que
 // el modelo usa para reconocer su voz. Devuelve [{nombre, blob}], [] (sin nombres) o
 // null (canceló).
 const FRASES = [
@@ -332,12 +383,13 @@ const FRASES = [
 function calibrar() {
   const d = $("calibrar");
   const n = $("calibrar-n");
-  let total = 0, i = 0, muestras = [], blob = null, grabando = false, vuelta = null;
+  let total = 0, i = 0, muestras = [], blob = null, grabando = false, vuelta = null, avisado = false;
   const mensaje = (t) => { $("calibrar-mensaje").textContent = t || ""; };
   const pintarPersona = () => {
     $("calibrar-cuantos").hidden = true;
     $("calibrar-persona").hidden = false;
     $("calibrar-saltar").hidden = true;
+    $("calibrar-ya").hidden = false;
     $("calibrar-muestra").hidden = false;
     $("calibrar-paso").textContent = `Persona ${i + 1} de ${total}`;
     $("calibrar-nombre").value = "";
@@ -347,10 +399,21 @@ function calibrar() {
     $("calibrar-seguir").textContent = i + 1 < total ? "Siguiente" : "Empezar a grabar";
     $("calibrar-seguir").disabled = true;
     blob = null;
+    avisado = false;
     mensaje("");
     $("calibrar-nombre").focus();
   };
-  const listo = () => { $("calibrar-seguir").disabled = grabando || !blob || !$("calibrar-nombre").value.trim(); };
+  const listo = () => {
+    $("calibrar-seguir").disabled = grabando || !blob || !$("calibrar-nombre").value.trim();
+    $("calibrar-ya").disabled = grabando;
+  };
+  /** Suma la voz de esta persona. false si el nombre ya está. */
+  const sumar = () => {
+    const nombre = $("calibrar-nombre").value.trim();
+    if (muestras.some((m) => m.nombre.toLowerCase() === nombre.toLowerCase())) { mensaje("Ese nombre ya está."); return false; }
+    muestras.push({ nombre, blob });
+    return true;
+  };
   return new Promise((resolver) => {
     const fin = (valor) => {
       clearInterval(vuelta);
@@ -361,6 +424,16 @@ function calibrar() {
     };
     const manejadores = new Map([
       ["calibrar-saltar", ["click", () => fin([])]],
+      ["calibrar-ya", ["click", () => {   // las voces ya tomadas se conservan
+        if (blob && $("calibrar-nombre").value.trim()) {
+          if (!sumar()) return;
+        } else if (blob && !avisado) {
+          avisado = true;
+          mensaje("Falta el nombre de esta voz. Escríbelo, o toca otra vez para grabar sin ella.");
+          return;
+        }
+        fin(muestras);
+      }]],
       ["calibrar-cerrar", ["click", () => fin(null)]],
       ["calibrar-nombre", ["input", listo]],
       ["calibrar-seguir", ["click", async () => {
@@ -376,9 +449,7 @@ function calibrar() {
           pintarPersona();
           return;
         }
-        const nombre = $("calibrar-nombre").value.trim();
-        if (muestras.some((m) => m.nombre.toLowerCase() === nombre.toLowerCase())) { mensaje("Ese nombre ya está."); return; }
-        muestras.push({ nombre, blob });
+        if (!sumar()) return;
         i += 1;
         if (i < total) pintarPersona();
         else fin(muestras);
@@ -409,6 +480,8 @@ function calibrar() {
     $("calibrar-cuantos").hidden = false;
     $("calibrar-persona").hidden = true;
     $("calibrar-saltar").hidden = false;
+    $("calibrar-ya").hidden = true;
+    $("calibrar-ya").disabled = false;
     $("calibrar-muestra").hidden = true;
     $("calibrar-seguir").textContent = "Seguir";
     $("calibrar-seguir").disabled = false;
@@ -418,31 +491,36 @@ function calibrar() {
   });
 }
 
+const BOTONES_GRABAR = ["presencial-empezar", "presencial-sala", "presencial-voces"];
+const apagarBotones = (si) => { for (const id of BOTONES_GRABAR) $(id).disabled = si; };
+
+async function empezarAGrabar(titulo, opciones) {
+  apagarBotones(true);   // los tres: un segundo toque no crea otra grabación
+  $("presencial-mensaje").textContent = "Pidiendo el micrófono…";
+  try {
+    const e = await grabadora.empezar(titulo, opciones);
+    $("presencial-mensaje").textContent = e.fallidas?.length
+      ? `No pude guardar la voz de ${e.fallidas.join(", ")}: saldrá como «Hablante» y puedes corregirlo después.` : "";
+    cargarEnCurso();
+  } catch (error) {
+    $("presencial-mensaje").textContent = mensajeMicrofono(error);
+  } finally {
+    apagarBotones(!grabadora.puedeGrabar());
+  }
+}
+
 function prepararPresencial() {
   prepararSala();
+  prepararDespues();
   if (!grabadora.puedeGrabar()) {
-    $("presencial-empezar").disabled = true;
-    $("presencial-sala").disabled = true;
+    apagarBotones(true);
     $("presencial-mensaje").textContent = "Este navegador no puede grabar audio.";
   }
-  $("presencial-empezar").addEventListener("click", async () => {
-    const titulo = await pedirTexto("¿Cómo se llama la reunión? (opcional)", { si: "Empezar" });
-    if (titulo === null) return;
+  // Un toque y graba: el título y los nombres se ponen después, si hacen falta.
+  $("presencial-empezar").addEventListener("click", () => empezarAGrabar("", {}));
+  $("presencial-voces").addEventListener("click", async () => {
     const muestras = await calibrar();
-    if (muestras === null) return;   // canceló
-    const boton = $("presencial-empezar");
-    boton.disabled = true;
-    $("presencial-mensaje").textContent = "Pidiendo el micrófono…";
-    try {
-      const e = await grabadora.empezar(titulo, { muestras });
-      $("presencial-mensaje").textContent = e.fallidas?.length
-        ? `No pude guardar la voz de ${e.fallidas.join(", ")}: saldrá como «Hablante» y puedes corregirlo después.` : "";
-      cargarEnCurso();
-    } catch (error) {
-      $("presencial-mensaje").textContent = mensajeMicrofono(error);
-    } finally {
-      boton.disabled = !grabadora.puedeGrabar();
-    }
+    if (muestras !== null) await empezarAGrabar("", { muestras });
   });
   $("presencial-terminar").addEventListener("click", async () => {
     if (!(await confirmar("¿Terminar la grabación? Jarvis la resume en unos minutos.", { si: "Terminar" }))) return;

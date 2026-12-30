@@ -140,3 +140,31 @@ def test_muestras_de_voz(entrar, monkeypatch):
                        headers={**cab, "Content-Type": "text/plain"}).status_code == 415
     assert afuera.post(f"/api/reuniones/{x['id']}/voces?nombre=Ana", content=b"W",
                        headers={"Authorization": "Bearer otro", "Content-Type": "audio/webm"}).status_code == 401
+
+
+def test_titulo_lo_pone_quien_grabo(entrar):
+    c = entrar("la-del-admin")
+    x = c.post("/api/reuniones/presencial", json={}).json()
+    ruta = f"/api/reuniones/{x['id']}"
+    assert c.get(ruta).json()["puede_titular"] is True
+    assert c.put(f"{ruta}/titulo", json={"titulo": "  Entrega   del lunes "}).json() == {"titulo": "Entrega del lunes"}
+    assert c.put(f"{ruta}/titulo", json={"titulo": "   "}).status_code == 400
+    assert len(c.put(f"{ruta}/titulo", json={"titulo": "x" * 300}).json()["titulo"]) == 200
+    c.put(f"{ruta}/titulo", json={"titulo": "Entrega del lunes"})
+    # Quien no la ve no se entera de que existe; quien solo entró a la sala la ve, pero no la titula.
+    ana = entrar("la-de-ana")
+    assert ana.put(f"{ruta}/titulo", json={"titulo": "Otra"}).status_code == 404
+    rd.interesar(x["id"], "ana", True)
+    assert ana.get(ruta).json()["puede_titular"] is False
+    assert ana.put(f"{ruta}/titulo", json={"titulo": "Otra"}).status_code == 403
+    assert TestClient(main.app).put(f"{ruta}/titulo", json={"titulo": "Otra"},
+                                    headers={"Authorization": f"Bearer {x['token']}"}).status_code == 401
+    assert rd.obtener(x["id"])["titulo"] == "Entrega del lunes"
+
+
+def test_el_titulo_de_un_meet_no_se_cambia():
+    r = rd.crear_o_obtener("cal:1", "https://meet.google.com/abc-defg-hij", "Ventas",
+                           "2026-12-01T14:00:00-04:00", "2026-12-01T15:00:00-04:00")
+    rd.interesar(r["id"], "admin", True)
+    assert reuniones.titular("admin", r["id"], "Otra") == "permiso"
+    assert rd.obtener(r["id"])["titulo"] == "Ventas"
