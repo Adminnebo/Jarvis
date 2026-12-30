@@ -227,7 +227,7 @@ function filaDeHora(valor) {
 }
 
 function abrirAjustes() {
-  const { ajustes, canales, numero_whatsapp: numero, fuentes, conectado } = estado.datos;
+  const { ajustes, canales, fuentes, conectado } = estado.datos;
   $("aj-activo").checked = ajustes.activo;
   $("aj-horas").innerHTML = "";
   ajustes.horas.forEach(filaDeHora);
@@ -240,9 +240,6 @@ function abrirAjustes() {
     + (sinConectar[f.id] ? ' <small>(no conectado: se conecta en Integraciones)</small>' : "") + "</label>").join("");
   $("aj-app").checked = canales.app;
   $("aj-telefono").checked = canales.telefono;
-  $("aj-whatsapp").checked = canales.whatsapp;
-  $("aj-whatsapp").disabled = !numero && !canales.whatsapp;
-  $("aj-numero").textContent = numero ? `(${numero})` : "(primero pon tu número en Integraciones › Avisos)";
   $("aj-error").textContent = "";
   $("ajustes").hidden = false;
   $("btn-ajustes").setAttribute("aria-expanded", "true");
@@ -263,7 +260,7 @@ async function guardarAjustes(e) {
     dias: [...$("aj-dias").querySelectorAll("input:checked")].map((i) => Number(i.value)),
     zona: $("aj-zona").value,
     incluir: Object.fromEntries([...$("aj-incluir").querySelectorAll("input")].map((i) => [i.value, i.checked])),
-    canales: { app: $("aj-app").checked, telefono: $("aj-telefono").checked, whatsapp: $("aj-whatsapp").checked },
+    canales: { app: $("aj-app").checked, telefono: $("aj-telefono").checked },
   };
   if (!cuerpo.dias.length) { $("aj-error").textContent = "Marca al menos un día."; return; }
   if (!cuerpo.horas.length) { $("aj-error").textContent = "Pon al menos una hora."; return; }
@@ -285,7 +282,7 @@ async function probar() {
   try {
     await pedir("/probar", { method: "POST" });
     const c = estado.datos.canales;
-    const por = [c.app && "la campanita", c.telefono && "el teléfono", c.whatsapp && "WhatsApp"].filter(Boolean);
+    const por = [c.app && "la campanita", c.telefono && "el teléfono"].filter(Boolean);
     avisar(por.length ? `Prueba enviada por ${por.join(", ")} (con lo guardado).` : "No tienes ningún canal encendido.");
   } catch (error) {
     avisar(error.message);

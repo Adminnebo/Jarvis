@@ -118,5 +118,5 @@ def test_invitar_manda_un_aviso_con_el_link(con_equipo, monkeypatch):
     assert salas.invitar(JORGE, x["id"], ["sb-1", "sb-9", "sb-1"]) == 1   # sb-9 es de otra organización
     (args, kw), = creados
     assert args[0] == "sb-1" and args[4] == x["link"] and "Jorge te invitó" in args[5]
-    assert kw["tipo"] == "sala" and kw["con_whatsapp"] is True
+    assert kw["tipo"] == "sala"
     assert salas.invitar(ANA, x["id"], ["sb-1"]) == 0                    # no es suya

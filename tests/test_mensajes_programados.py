@@ -29,7 +29,6 @@ def enviados(monkeypatch):
     monkeypatch.setenv("ZERNIO_API_KEY", "z")
     monkeypatch.setattr(zernio, "perfil_de", lambda u, n: "p1")
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u in ("u1", "u2") else None)
-    monkeypatch.setattr(whatsapp, "numeros_propios", lambda: {"18090000000"})
     for usuario, cuenta in (("u1", "acc-1"), ("u2", "acc-2")):
         integraciones.iniciar_whatsapp(usuario, usuario)
         integraciones.guardar_whatsapp(usuario, cuenta, "+1 809 555 1234")

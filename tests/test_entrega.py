@@ -1,21 +1,14 @@
-"""Jarvis pasivo: entrega.py (campanita, telefono y WhatsApp a uno mismo)."""
+"""Jarvis pasivo: entrega.py (campanita y telefono)."""
 
 import pytest
 
 from backend import avisos, avisos_telefono, entrega, integraciones, whatsapp
 
 
-@pytest.fixture
-def sin_hilo(monkeypatch):
-    """El WhatsApp sale en un hilo: en las pruebas se manda en el momento."""
-    monkeypatch.setattr(entrega, "_despachar", entrega.mandar_pendientes)
-
-
 def test_canales_por_defecto_y_guardar():
-    assert entrega.canales("u1") == {"app": True, "telefono": True, "whatsapp": False}
-    assert entrega.guardar_canales("u1", whatsapp=True, telefono=False) == {
-        "app": True, "telefono": False, "whatsapp": True}
-    assert entrega.canales("u1")["whatsapp"] is True
+    assert entrega.canales("u1") == {"app": True, "telefono": True}
+    assert entrega.guardar_canales("u1", telefono=False) == {"app": True, "telefono": False}
+    assert entrega.canales("u1")["telefono"] is False
     assert entrega.canales("u2") == entrega.CANALES_DEFECTO   # cada persona lo suyo
 
 
@@ -54,38 +47,6 @@ def test_visto_en_la_campanita_lo_quita_del_telefono():
     assert entrega.marcar_visto("u2", id2) is False   # de otra persona: no
     assert entrega.marcar_visto("u1", id2) is True
     assert avisos.contador("u1") == 0
-
-
-def test_whatsapp_solo_si_lo_encendio_y_a_su_numero(monkeypatch, sin_hilo):
-    enviados = []
-    monkeypatch.setattr(whatsapp, "configurado", lambda: True)
-    monkeypatch.setattr(whatsapp, "enviar_texto", lambda n, t: enviados.append((n, t)))
-    integraciones.guardar_reglas("u1", "", "+1 809 555 1234", True)
-    entrega.entregar("u1", "al_dia", "Al día", "sin whatsapp", ref="r1")
-    assert enviados == []                       # apagado por defecto
-    entrega.guardar_canales("u1", whatsapp=True)
-    entrega.entregar("u1", "al_dia", "Al día", "con whatsapp", ref="r2")
-    assert len(enviados) == 1 and enviados[0][0] == integraciones.reglas("u1")["whatsapp"]
-    assert "con whatsapp" in enviados[0][1]
-    entrega.guardar_canales("u2", whatsapp=True)   # sin numero: nada
-    entrega.entregar("u2", "al_dia", "Al día", "x", ref="r1")
-    assert len(enviados) == 1
-    assert entrega.listar("u2")[0]["whatsapp"] == "no_aplica"
-
-
-def test_whatsapp_que_falla_se_reintenta_y_se_rinde(monkeypatch, sin_hilo):
-    monkeypatch.setattr(whatsapp, "configurado", lambda: True)
-
-    def falla(n, t):
-        raise RuntimeError("caido")
-    monkeypatch.setattr(whatsapp, "enviar_texto", falla)
-    integraciones.guardar_reglas("u1", "", "+18095551234", True)
-    entrega.guardar_canales("u1", whatsapp=True)
-    entrega.entregar("u1", "al_dia", "Al día", "x", ref="r1")
-    assert entrega.listar("u1")[0]["whatsapp"] == "pendiente"
-    entrega.mandar_pendientes()
-    entrega.mandar_pendientes()
-    assert entrega.listar("u1")[0]["whatsapp"] == "fallido"
 
 
 def test_ruta_visto_marca_la_entrega_aunque_no_haya_campanita(monkeypatch):

@@ -98,7 +98,7 @@ def cerrar(r: dict) -> None:
     for usuario_id in rd.interesados(r["id"]):
         avisos.crear(usuario_id, f"reunion-lista:{r['id']}", r["id"], "Reuniones",
                      f"{BASE}/apps/reuniones#{r['id']}", f"{puesta['titulo']}: {corto}",
-                     con_whatsapp=True, tipo="reunion-lista", app="reuniones")
+                     tipo="reunion-lista", app="reuniones")
     shutil.rmtree(reuniones.ruta_pedazo(r["id"], 1).parent, ignore_errors=True)
     if r.get("sala"):
         salas.borrar_niveles(r["id"])
@@ -145,7 +145,6 @@ def una_vuelta() -> None:
     vencer_presenciales()
     transcribir_pendientes()
     cerrar_terminadas()
-    avisos.mandar_pendientes()
 
 
 def cada() -> int:

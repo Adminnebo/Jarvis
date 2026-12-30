@@ -8,15 +8,15 @@ from backend import avisos, cerebro
 
 
 def test_crear_no_duplica_y_cuenta_no_vistos():
-    assert avisos.crear("u1", "m1", "h1", "Carlos", "Precio", "pide precio", con_whatsapp=True)
-    assert not avisos.crear("u1", "m1", "h1", "Carlos", "Precio", "pide precio", con_whatsapp=True)
+    assert avisos.crear("u1", "m1", "h1", "Carlos", "Precio", "pide precio")
+    assert not avisos.crear("u1", "m1", "h1", "Carlos", "Precio", "pide precio")
     assert avisos.contador("u1") == 1 and avisos.contador("u2") == 0
     (aviso,) = avisos.listar("u1", solo_no_vistos=True)
-    assert aviso["whatsapp"] == "pendiente" and aviso["ref"] == "m1"
+    assert aviso["whatsapp"] == "no_aplica" and aviso["ref"] == "m1"
 
 
 def test_marcar_visto_es_solo_del_dueno():
-    avisos.crear("u1", "m1", "h1", "C", "A", "r", con_whatsapp=False)
+    avisos.crear("u1", "m1", "h1", "C", "A", "r")
     (aviso,) = avisos.listar("u1")
     assert not avisos.marcar_visto("u2", aviso["id"])
     assert avisos.marcar_visto("u1", aviso["id"])
@@ -69,7 +69,7 @@ def _correo(ref, etiquetas=("INBOX",), de="Carlos <c@jh.com>"):
 def buzon(monkeypatch):
     """u1 con Gmail conectado desde el cursor 100 y reglas escritas."""
     integraciones.guardar_gmail("u1", "ana@gmail.com", "r1", "100")
-    integraciones.guardar_reglas("u1", "clientes que piden precio", "8095551234", True)
+    integraciones.guardar_reglas("u1", "clientes que piden precio", True)
     monkeypatch.setattr(dispositivos, "usuario_para", lambda uid: acceso.Usuario(uid, "Ana", "usuario"))
     monkeypatch.setattr(gmail, "token_de_acceso", lambda r: "t")
     monkeypatch.setattr(whatsapp, "configurado", lambda: True)
@@ -92,7 +92,7 @@ def test_avisa_de_lo_importante_y_avanza_el_cursor(buzon):
     buzon["correos"]["m1"] = _correo("m1")
     avisos.revisar_buzon(integraciones.conexion("u1"))
     (aviso,) = avisos.listar("u1")
-    assert aviso["resumen"] == "resumen de Asunto m1" and aviso["whatsapp"] == "pendiente"
+    assert aviso["resumen"] == "resumen de Asunto m1" and aviso["telefono"] == 1
     assert integraciones.conexion("u1")["cursor"] == "200"
 
 
@@ -107,7 +107,7 @@ def test_descarta_categorias_y_lo_propio_sin_llamar_a_la_ia(buzon):
 
 
 def test_sin_reglas_no_hay_avisos(buzon):
-    integraciones.guardar_reglas("u1", "", "", True)
+    integraciones.guardar_reglas("u1", "", True)
     buzon["ids"] = ["m1"]
     buzon["correos"]["m1"] = _correo("m1")
     avisos.revisar_buzon(integraciones.conexion("u1"))
@@ -176,29 +176,6 @@ def test_quien_perdio_el_acceso_a_jarvis_no_se_revisa(buzon, monkeypatch):
     assert buzon["clasificados"] == []
 
 
-def test_mandar_pendientes_respeta_el_tope_y_reintenta(buzon, monkeypatch):
-    enviados = []
-    monkeypatch.setattr(whatsapp, "enviar_texto", lambda n, t: enviados.append((n, t)))
-    monkeypatch.setattr(avisos, "MAX_WHATSAPP_HORA", 2)
-    for i in range(3):
-        avisos.crear("u1", f"m{i}", None, "Carlos", "A", f"resumen {i}", con_whatsapp=True)
-    avisos.mandar_pendientes()
-    estados = sorted(a["whatsapp"] for a in avisos.listar("u1"))
-    assert estados == ["enviado", "enviado", "tope"]
-    assert enviados[0][0] == "18095551234" and "📧 Carlos" in enviados[0][1]
-
-
-def test_whatsapp_que_falla_tres_veces_queda_fallido(buzon, monkeypatch):
-    def falla(n, t):
-        raise whatsapp.ErrorEnvio("caido")
-
-    monkeypatch.setattr(whatsapp, "enviar_texto", falla)
-    avisos.crear("u1", "m1", None, "Carlos", "A", "r", con_whatsapp=True)
-    for _ in range(3):
-        avisos.mandar_pendientes()
-    assert avisos.listar("u1")[0]["whatsapp"] == "fallido"
-
-
 def test_una_vuelta_no_se_cae_si_un_buzon_explota(buzon, monkeypatch):
     integraciones.guardar_gmail("u2", "b@gmail.com", "r2", "1")
     vistos = []
@@ -209,38 +186,54 @@ def test_una_vuelta_no_se_cae_si_un_buzon_explota(buzon, monkeypatch):
             raise RuntimeError("boom")
 
     monkeypatch.setattr(avisos, "revisar_buzon", revisar)
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: None)
     avisos.una_vuelta()
     assert vistos == ["u1", "u2"]
 
 
-def test_crear_aviso_de_whatsapp_y_su_texto():
+def test_crear_aviso_de_whatsapp():
     assert avisos.crear("u1", "wamid.1", "conv-1", "Pedro (+18095551234)", "WhatsApp de Pedro",
-                        "Pedro reclama un pedido", con_whatsapp=True, app="whatsapp")
+                        "Pedro reclama un pedido", app="whatsapp")
     (aviso,) = avisos.listar("u1")
     assert aviso["app"] == "whatsapp" and aviso["hilo"] == "conv-1"
-    texto = avisos._texto_whatsapp(aviso)
-    assert texto.startswith("💬 Pedro") and "chat" in texto
+    assert aviso["whatsapp"] == "no_aplica"   # nada sale por WhatsApp
+
+
+@pytest.mark.parametrize("app, tipo, remitente, titulo", [
+    ("whatsapp", "correo", "Pedro (+18095551234)", "Pedro"),
+    ("gmail", "correo", '"Ana Ruiz" <ana@x.com>', "📧 Ana Ruiz"),
+    ("outlook", "correo", "ana@x.com", "📧 ana@x.com"),
+    ("gmail", "correo", "<ana@x.com>", "📧 ana@x.com"),
+    ("gmail", "sistema", "Gmail", "⚠️ Gmail"),
+    ("reuniones", "sala", "Reuniones", "🎙️ Reuniones"),
+])
+def test_titulo_de_la_notificacion(app, tipo, remitente, titulo):
+    assert avisos.titulo_corto(app, tipo, remitente) == titulo
+
+
+def test_al_tocar_un_chat_o_un_correo_abre_jarvis_escuchando():
+    avisos.crear("u1", "m1", "conv-1", "Pedro (+18095551234)", "WhatsApp de Pedro", "Reclama un pedido", app="whatsapp")
+    avisos.crear("u1", "m2", "h2", "Ana <ana@x.com>", "Precio del cable", "Pide precio")
+    por_app = {a["app"]: a["id"] for a in avisos.listar("u1")}
+    chat = avisos.al_tocar("u1", por_app["whatsapp"])
+    assert (chat["hacer"], chat["corto"]) == ("voz", "chat con Pedro")
+    assert "id conv-1" in chat["contexto"] and "+18095551234" in chat["contexto"] and "Reclama un pedido" in chat["contexto"]
+    correo = avisos.al_tocar("u1", por_app["gmail"])
+    assert correo["corto"] == "correo de Ana" and "hilo id h2" in correo["contexto"] and "ana@x.com" in correo["contexto"]
+    assert avisos.al_tocar("u2", por_app["gmail"]) is None   # de otra persona
+    integraciones.guardar_reglas("u1", "", True, "abrir")
+    assert avisos.al_tocar("u1", por_app["gmail"])["hacer"] == "abrir"
+
+
+def test_al_tocar_lo_demas_abre_su_vista():
+    avisos.crear("u1", "r1", None, "Revision", "https://teams/x", "15:00", tipo="reunion", app="outlook")
+    avisos.crear("u1", "s1", None, "Gmail", "Reconecta tu Gmail", "Se perdió el acceso", tipo="sistema")
+    for a in avisos.listar("u1"):
+        assert avisos.al_tocar("u1", a["id"])["hacer"] == "abrir"
 
 
 def test_el_mismo_ref_en_dos_apps_son_dos_avisos():
-    assert avisos.crear("u1", "x", None, "a", "b", "c", con_whatsapp=False)
-    assert avisos.crear("u1", "x", None, "a", "b", "c", con_whatsapp=False, app="whatsapp")
-
-
-def test_mandar_pendientes_no_corre_dos_veces_a_la_vez(monkeypatch):
-    from backend import whatsapp
-
-    monkeypatch.setattr(whatsapp, "configurado", lambda: True)
-    avisos._candado_envio.acquire()
-    try:
-        llamadas = []
-        monkeypatch.setattr(whatsapp, "enviar_texto", lambda n, t: llamadas.append(n))
-        avisos.crear("u1", "m1", None, "C", "A", "r", con_whatsapp=True)
-        avisos.mandar_pendientes()
-        assert llamadas == []   # otro hilo ya esta enviando: este no hace nada
-    finally:
-        avisos._candado_envio.release()
+    assert avisos.crear("u1", "x", None, "a", "b", "c")
+    assert avisos.crear("u1", "x", None, "a", "b", "c", app="whatsapp")
 
 
 def test_clasificar_anota_con_la_etiqueta(monkeypatch):
@@ -251,10 +244,8 @@ def test_clasificar_anota_con_la_etiqueta(monkeypatch):
     assert etiquetas == ["avisos-whatsapp"]
 
 
-def test_existe_y_texto_de_reunion():
+def test_existe():
     assert not avisos.existe("u1", "outlook", "reunion:e1@x")
-    avisos.crear("u1", "reunion:e1@x", None, "Revision", "https://teams/x", "15:00 · Revision. Pedro pidio precio",
-                 con_whatsapp=False, tipo="reunion", app="outlook")
+    avisos.crear("u1", "reunion:e1@x", None, "Revision", "https://teams/x", "15:00 · Revision. Pedro pidio precio", tipo="reunion", app="outlook")
     assert avisos.existe("u1", "outlook", "reunion:e1@x")
-    (aviso,) = avisos.listar("u1")
-    assert avisos._texto_whatsapp(aviso) == "📅 15:00 · Revision. Pedro pidio precio\nTeams: https://teams/x"
+

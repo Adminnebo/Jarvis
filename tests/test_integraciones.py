@@ -52,16 +52,17 @@ def test_mover_cursor():
 
 
 def test_reglas_por_defecto_y_guardadas():
-    assert integraciones.reglas("u1") == {"reglas": "", "whatsapp": None, "activo": True}
-    integraciones.guardar_reglas("u1", "clientes y pagos", "809 555 1234", True)
-    assert integraciones.reglas("u1") == {"reglas": "clientes y pagos", "whatsapp": "18095551234", "activo": True}
-    integraciones.guardar_reglas("u1", "x", "", False)
-    assert integraciones.reglas("u1")["whatsapp"] is None
+    assert integraciones.reglas("u1") == {"reglas": "", "activo": True, "al_tocar": "voz"}
+    integraciones.guardar_reglas("u1", "clientes y pagos", True)
+    assert integraciones.reglas("u1") == {"reglas": "clientes y pagos", "activo": True, "al_tocar": "voz"}
+    integraciones.guardar_reglas("u1", "x", False, "abrir")
+    integraciones.guardar_reglas("u1", "x", True)            # sin decirlo: queda como estaba
+    assert integraciones.reglas("u1")["al_tocar"] == "abrir"
 
 
-def test_un_whatsapp_malo_es_valueerror():
+def test_al_tocar_solo_admite_dos_valores():
     with pytest.raises(ValueError):
-        integraciones.guardar_reglas("u1", "x", "123", True)
+        integraciones.guardar_reglas("u1", "x", True, "otra")
 
 
 def test_catalogo_muestra_gmail_con_su_estado(monkeypatch):

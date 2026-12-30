@@ -31,11 +31,6 @@ def _conectado(usuario_id: str) -> dict:
     }
 
 
-def _numero(usuario_id: str) -> str | None:
-    numero = entrega.numero_propio(usuario_id)
-    return f"…{numero[-4:]}" if numero else None
-
-
 @router.get("/apps/al-dia")
 def pagina():
     return FileResponse(WEB / "apps-al-dia.html")
@@ -46,7 +41,7 @@ def ver(peticion: Request):
     usuario_id = peticion.state.usuario.id
     lista = al_dia.historial(usuario_id)
     return {"resumenes": lista, "ajustes": al_dia.ajustes(usuario_id), "canales": entrega.canales(usuario_id),
-            "numero_whatsapp": _numero(usuario_id), "conectado": _conectado(usuario_id),
+            "conectado": _conectado(usuario_id),
             "manuales_hoy": al_dia.manuales_de_hoy(usuario_id), "max_manuales": al_dia.MAX_MANUALES_DIA,
             "fuentes": [{"id": f, "nombre": al_dia.NOMBRE_FUENTE[f]} for f in al_dia.FUENTES]}
 
@@ -56,7 +51,7 @@ def generar(peticion: Request):
     usuario = peticion.state.usuario
     if al_dia.manuales_de_hoy(usuario.id) >= al_dia.MAX_MANUALES_DIA:
         return _error(429, f"Ya generaste {al_dia.MAX_MANUALES_DIA} resumenes hoy. El proximo sale a su hora.")
-    # Desde la pestaña no se avisa por el telefono ni WhatsApp: la persona ya lo esta mirando.
+    # Desde la pestaña no se avisa por el telefono: la persona ya lo esta mirando.
     resumen = al_dia.generar(usuario, origen="manual", avisar=False)
     if resumen is None:
         return _error(409, "Ya se esta armando uno, espera un momento.")
@@ -76,16 +71,13 @@ class Ajustes(BaseModel):
 def guardar(datos: Ajustes, peticion: Request):
     usuario_id = peticion.state.usuario.id
     canales = datos.canales or {}
-    if canales.get("whatsapp") and not entrega.numero_propio(usuario_id):
-        return _error(400, "Para recibirlo por WhatsApp pon tu numero en Integraciones › Avisos.")
     try:
         ajustes = al_dia.guardar_ajustes(usuario_id, activo=datos.activo, horas=datos.horas, dias=datos.dias,
                                          zona=datos.zona, incluir=datos.incluir)
     except ValueError as error:
         return _error(400, str(error))
     if canales:
-        entrega.guardar_canales(usuario_id, app=canales.get("app"), telefono=canales.get("telefono"),
-                                whatsapp=canales.get("whatsapp"))
+        entrega.guardar_canales(usuario_id, app=canales.get("app"), telefono=canales.get("telefono"))
     return {"ajustes": ajustes, "canales": entrega.canales(usuario_id)}
 
 

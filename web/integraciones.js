@@ -1,7 +1,7 @@
 /* Panel de Integraciones: una tarjeta por app (Google, WhatsApp, Outlook), la de
    "Reloj y lentes" (los aparatos de la persona) y, si hay alguna conectada, la
-   tarjeta "Avisos" con las reglas de "importante" y el WhatsApp donde llegan los
-   avisos. El horario laboral va con el calendario (Google, o el Outlook por Zernio). */
+   tarjeta "Avisos" con las reglas de "importante" y que hace la app al tocar
+   un aviso. El horario laboral va con el calendario (Google, o el Outlook por Zernio). */
 
 import { agendaNativa, enLaApp, olvidarAgenda, sincronizarAgenda } from "./agenda.js";
 import {
@@ -601,7 +601,7 @@ function bloqueDeNotificaciones() {
     contactoDelTelefono().then((c) => { pintarContacto(c, contacto); contacto.hidden = false; })
       .catch(() => { contacto.hidden = true; });
     if (!e?.activo) {
-      texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats de WhatsApp que cumplan tus reglas te llegan como notificación y se quitan solas cuando lees el chat.";
+      texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats y correos que cumplan tus reglas te llegan como notificación.";
       boton("Activar notificaciones", async () => {
         try {
           await activar();
@@ -658,15 +658,16 @@ async function formularioDeReglas() {
     <label><span>¿De qué quieres que te avise?</span>
       <textarea name="reglas" rows="4" maxlength="2000"
         placeholder="Ej.: clientes que piden cotización o reclaman, pagos y transferencias, cualquier cosa de JH o de bancos. Nada de publicidad, newsletters ni saludos."></textarea></label>
-    <label><span>WhatsApp para avisos (opcional)</span>
-      <input name="whatsapp" inputmode="tel" placeholder="809 555 1234"></label>
     <label class="casilla"><input type="checkbox" name="activo"> Avisarme</label>
+    <label><span>Al tocar un aviso de un chat o un correo</span>
+      <select name="al_tocar"><option value="voz">Abrir Jarvis escuchando</option>
+        <option value="abrir">Abrir el chat o el correo</option></select></label>
     <label class="casilla" data-grabar hidden><input type="checkbox" name="grabar"> Grabar siempre mis reuniones de Meet</label>
     <small class="integracion-casilla-ayuda" data-grabar hidden>El bot de Jarvis entra solo a las reuniones de tu calendario que tengan Meet. Apagado, el aviso de 15 minutos te pregunta si grabar.</small>
     <div class="fuente-acciones"><button class="boton-mini" type="submit">Guardar</button>
       <span class="integracion-mensaje" role="status"></span></div>`;
   form.reglas.value = reglas.reglas || "";
-  form.whatsapp.value = reglas.whatsapp ? `+${reglas.whatsapp}` : "";
+  form.al_tocar.value = reglas.al_tocar;
   form.activo.checked = reglas.activo;
   // "Grabar siempre" se guarda solo, al marcarlo (no espera al botón Guardar).
   const preferencias = await fetch("/api/reuniones/preferencias");
@@ -684,7 +685,7 @@ async function formularioDeReglas() {
     const mensaje = form.querySelector(".integracion-mensaje");
     const r = await fetch("/api/avisos/reglas", {
       method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reglas: form.reglas.value, whatsapp: form.whatsapp.value, activo: form.activo.checked }),
+      body: JSON.stringify({ reglas: form.reglas.value, activo: form.activo.checked, al_tocar: form.al_tocar.value }),
     });
     const datos = await r.json();
     mensaje.textContent = r.ok ? "Guardado." : datos.error;

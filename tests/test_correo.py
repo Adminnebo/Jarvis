@@ -79,7 +79,7 @@ def test_revocado_desconecta(conectado, monkeypatch):
 
 
 def test_ver_avisos_los_marca_vistos():
-    avisos.crear("u1", "m1", "h1", "Carlos", "A", "pide precio", con_whatsapp=False)
+    avisos.crear("u1", "m1", "h1", "Carlos", "A", "pide precio")
     assert "pide precio" in correo.ver_avisos("u1")
     assert avisos.contador("u1") == 0
     assert "No tienes avisos" in correo.ver_avisos("u1")
@@ -122,7 +122,7 @@ def test_preparar_correo_acepta_desde(conectado, con_outlook):
     assert "ana@contoso.com" in texto
 
 def test_ver_avisos_incluye_los_de_whatsapp():
-    avisos.crear("u1", "wamid.1", "conv-9", "Pedro", "WhatsApp de Pedro", "reclama", con_whatsapp=False, app="whatsapp")
+    avisos.crear("u1", "wamid.1", "conv-9", "Pedro", "WhatsApp de Pedro", "reclama", app="whatsapp")
     texto = correo.ver_avisos("u1")
     assert "Pedro: reclama" in texto and "chat id conv-9" in texto
 
@@ -192,5 +192,5 @@ def test_error_de_outlook_llega_como_frase(con_outlook, monkeypatch):
 
 
 def test_ver_avisos_de_outlook_da_el_id_del_hilo():
-    avisos.crear("u1", "ol:t1:2026", "o:t1", "Luis", "Pedido", "quiere 10", con_whatsapp=False, app="outlook")
+    avisos.crear("u1", "ol:t1:2026", "o:t1", "Luis", "Pedido", "quiere 10", app="outlook")
     assert "correo id o:t1" in correo.ver_avisos("u1")

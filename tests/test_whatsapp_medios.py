@@ -216,7 +216,7 @@ def test_la_nota_de_voz_llega_leida_al_clasificador(acme, openai, archivo, conec
 def test_sin_avisos_no_se_lee_solo(openai, archivo, conectado, monkeypatch):  # noqa: F811
     from backend import integraciones
 
-    integraciones.guardar_reglas("u1", "", "8095551234", False)
+    integraciones.guardar_reglas("u1", "", False)
     evento = upsert(conectado["clave"])
     evento["data"]["message"] = {"audioMessage": {"ptt": True, "seconds": 12}}
     whatsapp_chats.recibir_evolution(evento, conectado["clave"])

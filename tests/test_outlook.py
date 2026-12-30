@@ -99,7 +99,7 @@ def _hilo_lista(id_, recibido):
 
 @pytest.fixture
 def buzon(conectado, monkeypatch):
-    integraciones.guardar_reglas("u1", "clientes que piden precio", "8095551234", True)
+    integraciones.guardar_reglas("u1", "clientes que piden precio", True)
     integraciones.mover_cursor("u1", "2026-11-18T09:00:00+00:00", app="outlook")
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u == "u1" else None)
     conectado["veredicto"], conectado["clasificados"] = True, []
@@ -133,7 +133,7 @@ def test_revisar_avisa_y_mueve_el_cursor(buzon):
     outlook.revisar("u1")
     (aviso,) = avisos.listar("u1")
     assert aviso["app"] == "outlook" and aviso["hilo"] == "o:t1" and aviso["resumen"] == "resumen de Pedido"
-    assert aviso["ref"] == "ol:t1:2026-11-18T10:00:00Z" and aviso["whatsapp"] == "pendiente"
+    assert aviso["ref"] == "ol:t1:2026-11-18T10:00:00Z" and aviso["telefono"] == 1
     assert buzon["clasificados"] == [("Pedido", "avisos-outlook")]
     assert buzon["kw"] == {"despues": "2026-11-18T09:00:00+00:00", "limite": 21, "ascendente": True}
     assert integraciones.conexion("u1", "outlook")["cursor"] == "2026-11-18T10:00:00Z"
@@ -159,7 +159,7 @@ def test_si_la_ia_falla_no_avanza_y_a_los_tres_avisa_igual(buzon):
 
 
 def test_sin_reglas_solo_mueve_el_cursor(buzon):
-    integraciones.guardar_reglas("u1", "", "", True)
+    integraciones.guardar_reglas("u1", "", True)
     buzon["hilos"] = [_hilo_lista("t1", "2026-11-18T10:00:00Z")]
     outlook.revisar("u1")
     assert buzon["clasificados"] == []
@@ -169,7 +169,6 @@ def test_sin_reglas_solo_mueve_el_cursor(buzon):
 def test_una_vuelta_revisa_anotados_y_barre_cada_media_hora(buzon, monkeypatch):
     revisados = []
     monkeypatch.setattr(outlook, "revisar", revisados.append)
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: None)
     outlook.una_vuelta()                     # primera vez: barrido
     outlook.una_vuelta()                     # nada anotado y barrido reciente: no revisa
     outlook._por_revisar.add("u1")

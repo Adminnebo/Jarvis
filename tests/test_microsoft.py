@@ -186,7 +186,7 @@ def test_desconectar_borra_el_token(conectado):
 
 @pytest.fixture
 def buzon(conectado, monkeypatch):
-    integraciones.guardar_reglas("u1", "clientes que piden precio", "8095551234", True)
+    integraciones.guardar_reglas("u1", "clientes que piden precio", True)
     integraciones.mover_cursor("u1", "2026-12-15T09:00:00+00:00", app="outlook")
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u == "u1" else None)
     conectado["clasificados"], conectado["veredicto"] = [], True
@@ -207,7 +207,7 @@ def test_revisar_avisa_de_lo_ajeno_y_mueve_el_cursor(buzon):
     outlook.revisar("u1")
     (aviso,) = avisos.listar("u1")
     assert aviso["app"] == "outlook" and aviso["hilo"] == "o:" + integraciones.corto_de_hilo("u1", CONV)
-    assert aviso["resumen"] == "resumen de Pedido" and aviso["whatsapp"] == "pendiente"
+    assert aviso["resumen"] == "resumen de Pedido" and aviso["telefono"] == 1
     assert buzon["clasificados"] == [("Pedido", "Quiero 10", "avisos-outlook")]   # el propio (M2) no
     pedido = [p for p in buzon["pedidos"] if p[1] == "/v1.0/me/mailFolders/inbox/messages"][-1][2]
     assert pedido["$filter"] == "receivedDateTime ge 2026-12-15T09:00:00Z"
@@ -231,7 +231,6 @@ def test_si_la_ia_falla_no_avanza(buzon):
 def test_una_vuelta_mira_la_bandeja_cada_dos_minutos(buzon, monkeypatch):
     revisados = []
     monkeypatch.setattr(outlook, "revisar", revisados.append)
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: None)
     reloj = [1000.0]
     monkeypatch.setattr(outlook.time, "time", lambda: reloj[0])
     outlook.una_vuelta()

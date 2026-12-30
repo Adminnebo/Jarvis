@@ -219,6 +219,6 @@ def invitar(usuario, reunion_id: str, ids: list[str]) -> int:
         texto = (f"{usuario.nombre} te invitó a la reunión presencial «{r['titulo']}». "
                  "Entra desde tu teléfono y déjalo frente a ti: así se sabe cuándo hablas.")
         if avisos.crear(uid, f"sala:{reunion_id}", reunion_id, "Reuniones", link(r["sala"]), texto,
-                        con_whatsapp=True, tipo="sala", app="reuniones"):
+                        tipo="sala", app="reuniones"):
             enviados += 1
     return enviados

@@ -613,7 +613,7 @@ async function guardarAhora(role, content, adjuntos = null) {
   }
 }
 
-async function abrirVozEnVivo() {
+async function abrirVozEnVivo({ sola = false } = {}) {
   // En la app, con los lentes conectados, la conversacion va por ellos.
   btnVivo.disabled = true;
   const porLentes = await vozPorLentes();
@@ -647,6 +647,7 @@ async function abrirVozEnVivo() {
     onEstado: (modo, texto) => {
       const animacion = { escuchando: "escuchando", conectando: "pensando" }[modo] || null;
       estadoVisual(animacion, texto);
+      if (modo === "listo") contarleElContexto();   // antes de esto no hay por donde mandarlo
     },
 
     // Empezaste a hablar: tu burbuja (con puntos) va antes que la respuesta.
@@ -726,7 +727,9 @@ async function abrirVozEnVivo() {
     estadoVisual("escuchando", "En vivo. Habla cuando quieras.");
     $("meta").textContent = porLentes ? "por los lentes · en vivo" : `${datos.modelo} · en vivo`;
   } catch (error) {
-    burbuja("error", `No pude abrir la voz en vivo: ${motivoDeVoz(error)}`);
+    // Abierta sola (al tocar un aviso), sin un toque aquí el navegador puede negar el micrófono.
+    if (sola) burbuja("jarvis", "Toca el teléfono para hablar conmigo, o escríbeme qué hago con el aviso.");
+    else burbuja("error", `No pude abrir la voz en vivo: ${motivoDeVoz(error)}`);
     cerrarVozEnVivo();
   }
 }
@@ -748,6 +751,12 @@ function motivoDeVoz(error) {
     return "el microfono lo esta usando otra app; cierrala y reintenta.";
   }
   return error && error.message ? error.message : "error desconocido";
+}
+
+/* «Sobre: chat con Ana»: la voz en vivo tambien sabe de que se habla (el chat escrito lo manda en
+   cada mensaje). Con clave: si cambia, reemplaza al anterior. */
+function contarleElContexto() {
+  if (contextoApps.texto) sesionViva?.contexto?.(contextoApps.texto, "aviso");
 }
 
 /* La respuesta en vivo termino: su turno se guarda en su lugar (si hay texto). */
@@ -1307,6 +1316,7 @@ function pintarChipApps() {
     document.querySelector(".entrada")?.prepend(chip);
   }
   chip.hidden = !contextoApps.texto;
+  aLoUltimo();   // la etiqueta ocupa su linea: lo ultimo sigue a la vista
   chip.querySelector("span").textContent = contextoApps.corto ? `Sobre: ${contextoApps.corto}` : "";
 }
 
@@ -1323,6 +1333,13 @@ if (EMBEBIDO) {
       contextoApps.texto = String(e.data.texto || "");
       contextoApps.corto = String(e.data.corto || "");
       pintarChipApps();
+    } else if (e.data.tipo === "hablar") {
+      // Se toco una notificacion (estructura.js): escuchando, y sabiendo de cual se habla.
+      contextoApps.texto = String(e.data.texto || "");
+      contextoApps.corto = String(e.data.corto || "");
+      pintarChipApps();
+      if (sesionViva) contarleElContexto();
+      else abrirVozEnVivo({ sola: true });
     }
   });
   document.addEventListener("keydown", (e) => {
