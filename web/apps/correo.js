@@ -6,9 +6,11 @@
    Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { cerrarCapa, soltarHistorial } from "/atras.js";
 import { pedir as pedirTexto } from "/dialogo.js";
 
 const estructura = enEstructura("correo", {
+  atras,
   refrescar: () => { cargarEtiquetas(); if (!estado.abierto) cargarLista(false, true); },
   abrir: (id) => abrirDesdeFuera(String(id || "")),
 });
@@ -590,6 +592,15 @@ function cerrarHilo(volverAtras = true) {
   document.body.classList.remove("leyendo");
   pintarLista();
   if (volverAtras && history.state?.hilo) history.back();
+}
+/** El boton atras del telefono. El redactor se cierra con su boton: guarda el borrador. */
+function atras() {
+  if (cerrarCapa([["capa-etiquetas", cerrarMover], ["redactor", () => $("redactor-cerrar").click()]])) return true;
+  if (document.body.classList.contains("menu-abierto")) { document.body.classList.remove("menu-abierto"); return true; }
+  if (!estado.abierto) return false;
+  soltarHistorial();
+  cerrarHilo(false);
+  return true;
 }
 $("btn-volver").addEventListener("click", () => cerrarHilo());
 window.addEventListener("popstate", () => { if (estado.abierto) cerrarHilo(false); });

@@ -309,6 +309,15 @@ _ESQUEMA = """
         PRIMARY KEY (instancia, jid)
     );
 
+    -- Entregado / leido de lo que cada persona mando, para la lista de chats (whatsapp_lista.py).
+    CREATE TABLE IF NOT EXISTS whatsapp_marcas (
+        usuario_id TEXT NOT NULL,
+        mensaje_id TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        cuando REAL NOT NULL,
+        PRIMARY KEY (usuario_id, mensaje_id)
+    );
+
     -- La agenda del telefono de cada persona (la manda la app de Android): el nombre con
     -- que ella guardo cada numero. Va por encima del que se puso el contacto (whatsapp_agenda.py).
     CREATE TABLE IF NOT EXISTS whatsapp_agenda (

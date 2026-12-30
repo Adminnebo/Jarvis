@@ -19,6 +19,7 @@ import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
 import { sincronizarAgenda } from "./agenda.js";
 import { confirmar } from "./dialogo.js";
+import { cerrarDialogo } from "./atras.js";
 import { crearOrdenEnVivo } from "./orden-vivo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -134,6 +135,7 @@ function burbujaDeAdjuntos(adjuntos) {
 // Tocar una imagen o un PDF del chat lo abre en el visor (visor.js): a pantalla completa,
 // con zoom y una X para volver. El visor se carga al primer toque (trae pdf.js); si no
 // carga, se abre aparte como antes. Las videollamadas siguen abriendose aparte.
+let visor = null;   // visor.js, cuando ya se cargo
 conversacion.addEventListener("click", (evento) => {
   const enlace = evento.target.closest("a.adjunto-imagen, a.adjunto-ficha:not(.adjunto-meet)");
   const foto = !enlace && evento.target.closest(".mensaje.imagen img");
@@ -145,7 +147,7 @@ conversacion.addEventListener("click", (evento) => {
       ? { tipo: "imagen", url: enlace.querySelector("img")?.src || enlace.href, titulo: enlace.title, original: enlace.href }
       : { tipo: "pdf", url: enlace.href, titulo: enlace.title || enlace.textContent, original: enlace.href };
   import("./visor.js")
-    .then((m) => m.abrirVisor(datos))
+    .then((m) => { visor = m; m.abrirVisor(datos); })
     .catch(() => window.open(datos.original, "_blank", "noopener"));
 });
 
@@ -888,6 +890,14 @@ function capasAbiertas() {
   // En orden del documento, asi que la ultima es la que esta mas encima.
   return [...document.querySelectorAll(".modal:not([hidden]), .panel:not([hidden])")];
 }
+
+/** El boton atras del telefono (estructura.js): el visor, un dialogo o el panel de encima. */
+window.jarvisAtras = () => {
+  if (visor?.cerrarVisor() || cerrarDialogo()) return true;
+  const encima = capasAbiertas().at(-1);
+  if (encima) encima.hidden = true;
+  return Boolean(encima);
+};
 
 document.addEventListener("keydown", (evento) => {
   if (evento.key !== "Escape" || evento.defaultPrevented) return;

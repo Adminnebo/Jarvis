@@ -243,6 +243,7 @@ _TIPOS = {
 }
 _ESTADOS = {"PENDING": 0, "SERVER_ACK": 1, "DELIVERY_ACK": 2, "READ": 3, "PLAYED": 3}
 _NOMBRE_ESTADO = {0: "pendiente", 1: "enviado", 2: "entregado", 3: "leido"}
+_NIVEL_ESTADO = {nombre: nivel for nivel, nombre in _NOMBRE_ESTADO.items()}
 
 
 def estado_de(status: str | None) -> str | None:
@@ -315,7 +316,14 @@ def mensajes(instancia: str, jid: str, limite: int = 30, pagina: int = 1) -> lis
     datos = _llamar("POST", f"/chat/findMessages/{_q(instancia)}",
                     cuerpo={"where": {"key": {"remoteJid": jid}}, "limit": limite, "page": max(1, pagina)}) or {}
     registros = ((datos.get("messages") or {}).get("records") or []) if isinstance(datos, dict) else []
-    salida = [m for m in (normalizar_mensaje(r) for r in registros) if m]
+    unicos: dict[str, dict] = {}   # Evolution guarda a veces el mismo mensaje dos veces
+    for m in (normalizar_mensaje(r) for r in registros):
+        if not m:
+            continue
+        antes = unicos.get(m["id"])
+        if antes is None or _NIVEL_ESTADO.get(m["estado"], -1) > _NIVEL_ESTADO.get(antes["estado"], -1):
+            unicos[m["id"]] = m
+    salida = list(unicos.values())
     salida.sort(key=lambda m: m["momento"])
     return salida
 

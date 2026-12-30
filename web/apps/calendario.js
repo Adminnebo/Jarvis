@@ -3,8 +3,9 @@
    Ver docs/superpowers/specs/2026-11-23-apps-calendario-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { cerrarCapa } from "/atras.js";
 
-const estructura = enEstructura("calendario", { refrescar: () => cargarEventos(true) });
+const estructura = enEstructura("calendario", { refrescar: () => cargarEventos(true), atras });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/apps/calendario";
@@ -729,6 +730,14 @@ $("vistas").addEventListener("click", (e) => {
   estado.vista = v;
   render();
 });
+/** El boton atras del telefono. */
+function atras() {
+  if (cerrarCapa([["capa-serie", () => $("serie-cancelar").click()], ["capa-editor", () => $("editor-cerrar").click()],
+    ["tarjeta", () => cerrarTarjeta()]])) return true;
+  if (!document.body.classList.contains("lado-abierto")) return false;
+  cerrarLado();
+  return true;
+}
 function cerrarLado() { document.body.classList.remove("lado-abierto"); }
 $("btn-menu").addEventListener("click", () => {
   if (esCelular()) document.body.classList.toggle("lado-abierto");

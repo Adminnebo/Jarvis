@@ -11,6 +11,7 @@ import { iniciar as iniciarUbicacion } from "/ubicacion.js";
 import { reportarVersion } from "/app-movil.js";
 import * as cajon from "/cajon.js";
 import { iniciar as iniciarTeclado } from "/teclado.js";
+import { cerrarDialogo } from "/atras.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -438,9 +439,34 @@ $("btn-ajustes").addEventListener("click", (e) => cajon.abrir({ pagina: "ajustes
 $("btn-avisos").addEventListener("click", (e) => abrirAvisos(e.currentTarget));
 $("btn-mas").addEventListener("click", (e) => cajon.abrir({ boton: e.currentTarget }));
 
+/** Lo que la vista de ahora tenga abierto (un chat, un correo, un panel): lo cierra ella. */
+function atrasEnLaVista() {
+  try { return !!estado.marcos.get(estado.vista)?.contentWindow?.jarvisAtras?.(); } catch { return false; }
+}
+
+/** En la pantalla principal de Jarvis, el primer atras avisa y el segundo sale. */
+const PARA_SALIR = 2500;
+let avisoDeSalir = null;
+function salirConDos() {
+  if (avisoDeSalir) {
+    clearTimeout(avisoDeSalir);
+    avisoDeSalir = null;
+    $("aviso-salir").hidden = true;
+    return false;   // MainActivity sale
+  }
+  $("aviso-salir").hidden = false;
+  avisoDeSalir = setTimeout(() => { avisoDeSalir = null; $("aviso-salir").hidden = true; }, PARA_SALIR);
+  return true;
+}
+
 /** El boton atras de Android (MainActivity del APK lo pregunta antes de salir de la app):
-    cierra lo que este encima. Devuelve si hizo algo. */
-window.jarvisAtras = () => cajon.atras() || cerrarMenus();
+    cierra lo que este encima; si no hay nada, vuelve a la pantalla principal de Jarvis; y
+    ahi pide otro atras para salir. Devuelve si hizo algo. */
+window.jarvisAtras = () => {
+  if (cerrarDialogo() || cajon.atras() || cerrarMenus() || atrasEnLaVista()) return true;
+  if (estado.vista !== "jarvis") { ir("jarvis"); return true; }
+  return salirConDos();
+};
 
 // ---------------------------------------------------------------- Jarvis rapido
 
