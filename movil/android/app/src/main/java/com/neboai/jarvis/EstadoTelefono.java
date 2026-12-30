@@ -57,6 +57,8 @@ final class EstadoTelefono {
         JSONObject o = new JSONObject();
         o.put("aparato", aparato(c));
         o.put("avisos", Avisos.activado(c));
+        // A dónde manda Jarvis la señal de «hay algo nuevo»; vacío con los avisos apagados (lo borra).
+        o.put("token_push", Avisos.activado(c) ? AvisoInstantaneo.token(c) : "");
         o.put("notificaciones", NotificationManagerCompat.from(c).areNotificationsEnabled());
         o.put("canal_jarvis", Avisos.canalEncendido(nm, "avisos-jarvis"));
         o.put("canal_whatsapp", Avisos.canalEncendido(nm, "avisos-whatsapp"));

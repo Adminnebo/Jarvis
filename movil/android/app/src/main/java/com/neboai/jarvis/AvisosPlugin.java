@@ -216,6 +216,7 @@ public class AvisosPlugin extends Plugin {
         android.app.NotificationManager nm = getContext().getSystemService(android.app.NotificationManager.class);
         o.put("canalJarvis", Avisos.canalEncendido(nm, "avisos-jarvis"));
         o.put("canalWhatsapp", Avisos.canalEncendido(nm, "avisos-whatsapp"));
+        o.put("alMomento", !AvisoInstantaneo.token(getContext()).isEmpty());   // v16+: señal de Firebase
         o.put("respaldo", true);   // v15+: revisión cada 15 min y alarmas, sin notificación fija
         return o;
     }

@@ -13,8 +13,8 @@ android {
     defaultConfig {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "15"
+        versionCode 16
+        versionName "16"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -141,6 +141,8 @@ dependencies {
     implementation "com.flyfishxu:kadb:2.1.1"   // 2.1.2+ pide compileSdk 37
     // Recordatorios con lugar (UbicacionTrabajo): mandar la ubicación aproximada cada 15 min.
     implementation "androidx.work:work-runtime:2.10.0"
+    // La señal de los avisos con la app cerrada (AvisoInstantaneo). Solo la mensajería, sin Analytics.
+    implementation "com.google.firebase:firebase-messaging:24.1.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
@@ -149,11 +151,4 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
+// Sin google-services.json: los datos de Firebase los da el servidor de cada asistente (AvisoInstantaneo).

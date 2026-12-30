@@ -662,6 +662,17 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, aparato)
     );
 
+    -- A que telefonos se les manda la señal de Firebase (push_firebase.py, APK v16+). Un aparato
+    -- es de una sola persona: la que tiene la sesion.
+    CREATE TABLE IF NOT EXISTS telefono_push (
+        aparato TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        token TEXT NOT NULL,
+        guardado TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_telefono_push_usuario ON telefono_push (usuario_id);
+
     -- Mensajes de WhatsApp que la persona pidio mandar mas tarde a un chat suyo que ya existe
     -- (mensajes_programados.py): «mandale a Lucas en 4 horas que...». enviar en ISO UTC (se compara
     -- como texto). estado: pendiente -> enviando (tomado, justo antes de mandarlo) -> enviado |

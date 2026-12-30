@@ -21,13 +21,14 @@ import java.util.Set;
 /**
  * Las notificaciones de Jarvis en el teléfono (avisos importantes de WhatsApp, «Al día»,
  * recordatorios, reuniones), SIN notificación fija (decisión de Ed, 2026-12-17: nada
- * permanente). Desde la v15 no hay servicio en primer plano; llegan por tres caminos:
+ * permanente). Desde la v15 no hay servicio en primer plano; llegan por estos caminos:
  *
  *  - la revisión de fondo (Revision: WorkManager cada 15 min y una alarma cada 15 min que
  *    sí corre con el teléfono dormido): trae la lista de avisos sin ver y lo que tiene hora;
  *  - alarmas locales exactas (Alarmas) para lo que tiene hora: recordatorios, reuniones y el
  *    «Al día» salen a su hora aunque el teléfono duerma;
- *  - con la app abierta, la conexión en vivo (ConexionEnVivo): al instante.
+ *  - con la app abierta, la conexión en vivo (ConexionEnVivo): al instante;
+ *  - con la app cerrada, la señal de Firebase (AvisoInstantaneo, v16): en segundos.
  *
  * Todo pasa por aquí: «mostrados» (ids) y «claves» (tipo:ref, la misma en la alarma y en lo
  * que entrega el servidor) hacen que nada salga dos veces, venga por donde venga.
