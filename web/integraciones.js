@@ -523,8 +523,8 @@ function botonDeProbar() {
     b.disabled = true;
     try {
       await probarAviso();
-      // Con la app abierta sale al instante; cerrada, en la próxima revisión (hasta 15 min).
-      b.textContent = "Enviada: sale enseguida con la app abierta, o en la próxima revisión (hasta 15 min)";
+      // v16+ (Firebase): en segundos también con la app cerrada. Antes: hasta 15 min.
+      b.textContent = "Enviada: llega en segundos (con la app cerrada en una versión vieja, hasta 15 min)";
     } catch {
       b.textContent = "No se pudo enviar: prueba otra vez";
     } finally {
@@ -616,7 +616,9 @@ function bloqueDeNotificaciones() {
     // v15+: sin notificación fija. Revisa cada 15 min y pone alarmas para lo que tiene hora.
     const v15 = Boolean(e.marca);
     const partes = [v15
-      ? "Notificaciones en este teléfono: encendidas, sin notificación fija. Recordatorios, reuniones y el «Al día» salen a su hora; los WhatsApp importantes, en la próxima revisión (cada 15 min; con el teléfono quieto puede tardar más, y llegan al tomarlo)."
+      ? `Notificaciones en este teléfono: encendidas, sin notificación fija. Recordatorios, reuniones y el «Al día» salen a su hora; ${e.alMomento
+        ? "los chats y correos importantes, al momento."
+        : "los chats y correos importantes, en la próxima revisión (cada 15 min; con el teléfono quieto puede tardar más, y llegan al tomarlo)."}`
       : `Notificaciones en este teléfono: encendidas (${e.conectado ? "conectadas ahora" : "reconectando"}).`];
     if (v15 && e.revisadoHaceMin >= 0) partes.push(`Última revisión: ${haceCuanto(e.revisadoHaceMin)}.`);
     if (v15 && e.alarmasExactas === false) {

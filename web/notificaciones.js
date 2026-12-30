@@ -2,7 +2,7 @@
 
    El plugin nativo Avisos (movil/, AvisosPlugin + Avisos) pone en la barra los avisos sin
    ver; se quitan solos al leer el chat (en el WhatsApp del teléfono o en Jarvis). Desde la
-   v15 sin notificación fija: revisa cada 15 min, pone alarmas para lo que tiene hora y, con
+   v15 sin notificación fija (y desde la v16 una señal de Firebase la despierta al momento): revisa cada 15 min, pone alarmas para lo que tiene hora y, con
    la app abierta, queda conectado a /api/avisos/telefono. Aquí: encenderlo y apagarlo desde
    Integraciones, y abrir lo tocado en una notificación (estructura.js). */
 

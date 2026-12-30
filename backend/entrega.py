@@ -96,8 +96,9 @@ def entregar(usuario_id: str, tipo: str, titulo: str, texto: str, ref: str,
     if c["telefono"]:
         # Web Push (push_web.py): el iPhone con la app de inicio y los navegadores que lo encendieron.
         # En el APK esto no existe: alli lo lee el servicio nativo (para_el_telefono).
-        from . import push_web
+        from . import push_firebase, push_web
 
+        push_firebase.senal(usuario_id)   # el APK: que venga a buscarla ya
         push_web.avisar(usuario_id, {"id": id_entrega, "titulo": titulo, "texto": texto,
                                      "url": enlace if (enlace or "").startswith("/") else "/#aldia",
                                      "tag": id_entrega}, urgente=urgente)
@@ -181,4 +182,7 @@ def prueba_telefono(usuario_id: str) -> tuple[str, bool]:
             "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 'no_aplica')",
             (id_entrega, usuario_id, TIPO_PRUEBA, id_entrega, "Prueba de Jarvis",
              "Si ves esto, los avisos de Jarvis llegan a este teléfono. Tócala para quitarla.", _iso(ahora)))
+    from . import push_firebase
+
+    push_firebase.senal(usuario_id)
     return id_entrega, True
