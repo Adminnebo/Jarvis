@@ -34,6 +34,7 @@ from . import (
     powerbi,
     tareas_monitor,
     ventanas,
+    visor,
     whatsapp,
     zernio,
 )
@@ -628,8 +629,10 @@ def _cuentas_conectadas(usuario: acceso.Usuario) -> str:
         return ""
 
 
-def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuario | None = None) -> list[dict]:
-    catalogo = list(herramientas.esquemas())
+def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuario | None = None,
+                             con_visor: bool = False) -> list[dict]:
+    # Manejar el visor de fotos, solo en la pantalla que dijo que lo tiene (visor.py).
+    catalogo = [h for h in herramientas.esquemas() if con_visor or h.get("name") != visor.NOMBRE]
     if _para_cliente(usuario):
         # Delante de un cliente: mover la presentacion, los supuestos y la propuesta. Ni conectores ni datos de JH.
         from . import presentacion
@@ -678,11 +681,12 @@ def _anotar_para_la_voz(usuario: acceso.Usuario, mensajes: list[dict],
 
 def responder(
     mensajes: list[dict], usuario: acceso.Usuario, extra: str = "",
-    dispositivo: str = "navegador", guardar: bool = True,
+    dispositivo: str = "navegador", guardar: bool = True, estado_visor: str = "",
 ) -> Iterator[dict]:
     """Genera la respuesta como un flujo de eventos.
 
     Con guardar=False no toca la conversacion guardada (la usa la sala de juntas).
+    estado_visor: como esta el visor de fotos en esa pantalla (visor.ESTADOS); vacio, no tiene.
 
     Eventos posibles:
       {"tipo": "texto",       "dato": fragmento de texto}
@@ -702,11 +706,10 @@ def responder(
     # Solo los ultimos turnos van al modelo. La pantalla sigue mostrando todo
     # y los hechos importantes viven en la memoria, asi que no se pierde nada
     # por recortar aqui: se gana latencia en cada peticion.
-    entrada: list[dict] = [
-        {"role": mensaje["role"], "content": mensaje["content"]}
-        for mensaje in mensajes[-TURNOS_DE_CONTEXTO:]
-        if mensaje.get("content")
-    ]
+    # Con lo que dicen los archivos que la persona adjunto.
+    from . import chat_archivos   # aqui y no arriba: whatsapp_medios importa cerebro
+
+    entrada: list[dict] = chat_archivos.para_el_modelo(mensajes[-TURNOS_DE_CONTEXTO:])
 
     con_conectores = bool(conectores.activos())
     # Lo que quedo preparado en un turno anterior esperando el si. En el chat las
@@ -733,7 +736,7 @@ def responder(
                 reasoning={"effort": os.getenv("JARVIS_ESFUERZO_CHAT", "low")},
                 instructions=instrucciones(usuario, extra) + esperando_si,
                 input=entrada,
-                tools=catalogo_de_herramientas(con_conectores, usuario),
+                tools=catalogo_de_herramientas(con_conectores, usuario, bool(estado_visor)),
                 stream=True,
             )
 
@@ -794,9 +797,11 @@ def responder(
         entrada.extend(para_reenviar(item) for item in salida)
 
         for llamada in llamadas:
-            resultado, adjuntos = herramientas.ejecutar_completo(
-                llamada.name, llamada.arguments, usuario.id, usuario, dispositivo
-            )
+            with visor.con_estado(estado_visor):
+                resultado, adjuntos = herramientas.ejecutar_completo(
+                    llamada.name, llamada.arguments, usuario.id, usuario, dispositivo
+                )
+            estado_visor = visor.despues_de(estado_visor, adjuntos)
             if adjuntos:
                 # Una orden para la pagina (mover la presentacion) se usa una vez: no
                 # queda en el historial, donde el chat de Jarvis la pintaria vacia.
@@ -965,7 +970,8 @@ APAGAR_VOZ = {
 }
 
 
-def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "", apagable: bool = False) -> dict:
+def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "", apagable: bool = False,
+                            con_visor: bool = False) -> dict:
     modelo = os.getenv("OPENAI_MODELO_VOZ", "gpt-realtime-2.1")
 
     return {
@@ -1001,7 +1007,7 @@ def configuracion_de_sesion(usuario: acceso.Usuario, extra: str = "", apagable: 
             },
             "output": {"voice": os.getenv("JARVIS_VOZ", "marin")},
         },
-        "tools": catalogo_de_herramientas(usuario=usuario) + ([APAGAR_VOZ] if apagable else []),
+        "tools": catalogo_de_herramientas(usuario=usuario, con_visor=con_visor) + ([APAGAR_VOZ] if apagable else []),
         "tool_choice": "auto",
     }
 
@@ -1015,7 +1021,8 @@ def ajustes_de_voz() -> dict:
     }
 
 
-def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "", apagable: bool = False) -> str:
+def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "", apagable: bool = False,
+                    con_visor: bool = False) -> str:
     """Hace el intercambio SDP con OpenAI en nombre del navegador.
 
     El navegador no puede llamar a api.openai.com directamente: el navegador
@@ -1032,7 +1039,7 @@ def negociar_webrtc(sdp_oferta: str, usuario: acceso.Usuario, extra: str = "", a
             # Multipart con dos campos sueltos: el SDP crudo y la sesion.
             files={
                 "sdp": (None, sdp_oferta),
-                "session": (None, json.dumps(configuracion_de_sesion(usuario, extra, apagable))),
+                "session": (None, json.dumps(configuracion_de_sesion(usuario, extra, apagable, con_visor))),
             },
         )
 

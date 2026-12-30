@@ -10,6 +10,7 @@ import { crearSesionDeLentes, vozPorLentes } from "./lentes.js";
 import { abrirPanelFuentes } from "./fuentes.js";
 import { abrirPanelConsumo } from "./consumo.js";
 import { prepararImagen } from "./imagen.js";
+import { ACEPTA, burbujaDeArchivo, prepararArchivo, tarjetaDeArchivo } from "./adjunto.js";
 import { abrirPanelIntegraciones } from "./integraciones.js";
 import { iniciarAvisos } from "./avisos.js";
 import { abrirPanelOrganizacion } from "./organizacion.js";
@@ -19,7 +20,10 @@ import { configurarAvatar } from "./avatar.js";
 import { configurarMesa, refrescar as refrescarMesa } from "./mesa.js";
 import { sincronizarAgenda } from "./agenda.js";
 import { confirmar } from "./dialogo.js";
+import { cerrarDialogo } from "./atras.js";
+import { tocarSinCerrarElTeclado } from "./tocar.js";
 import { crearOrdenEnVivo } from "./orden-vivo.js";
+import { crearVisorDelChat } from "./visor-ordenes.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,11 +39,16 @@ const puntoEstado = $("punto-estado");
 const btnVivo = $("btn-vivo");
 const btnImagen = $("btn-imagen");
 const archivoImagen = $("archivo-imagen");
+const btnEnviar = $("btn-enviar");
+const barraEntrada = document.querySelector(".entrada");
+const cajaArchivo = $("archivo-listo");
 
 let ocupado = false;       // hay una respuesta en curso
 let escuchando = false;    // el microfono esta abierto
 let queremosEscuchar = false;
 let sesionViva = null;     // sesion de voz en vivo, si esta activa
+let archivoListo = null;   // el archivo elegido para el proximo mensaje (adjunto.js)
+let preparando = false;    // se eligio uno y todavia se esta achicando la foto
 
 // --------------------------------------------------------------------------
 // Estado visual
@@ -132,22 +141,14 @@ function burbujaDeAdjuntos(adjuntos) {
 }
 
 // Tocar una imagen o un PDF del chat lo abre en el visor (visor.js): a pantalla completa,
-// con zoom y una X para volver. El visor se carga al primer toque (trae pdf.js); si no
-// carga, se abre aparte como antes. Las videollamadas siguen abriendose aparte.
-conversacion.addEventListener("click", (evento) => {
-  const enlace = evento.target.closest("a.adjunto-imagen, a.adjunto-ficha:not(.adjunto-meet)");
-  const foto = !enlace && evento.target.closest(".mensaje.imagen img");
-  if (!enlace && !foto) return;
-  evento.preventDefault();
-  const datos = foto
-    ? { tipo: "imagen", url: foto.src, titulo: foto.alt || "Imagen", original: foto.src }
-    : enlace.classList.contains("adjunto-imagen")
-      ? { tipo: "imagen", url: enlace.querySelector("img")?.src || enlace.href, titulo: enlace.title, original: enlace.href }
-      : { tipo: "pdf", url: enlace.href, titulo: enlace.title || enlace.textContent, original: enlace.href };
-  import("./visor.js")
-    .then((m) => m.abrirVisor(datos))
-    .catch(() => window.open(datos.original, "_blank", "noopener"));
-});
+// con zoom y una X para volver. Jarvis tambien lo maneja («dale zoom», «cierrala»).
+const visorDelChat = crearVisorDelChat(conversacion, { alAgregar: () => aLoUltimo(true) });
+
+/* Las ordenes de Jarvis para el visor. Devuelve lo que paso, para la voz; null si no habia. */
+function ordenesDelVisor(adjuntos) {
+  const acciones = adjuntos.filter((a) => a.tipo === "visor" && a.orden).map((a) => a.orden.accion);
+  return acciones.length ? visorDelChat.cumplir(acciones) : null;
+}
 
 // Lo que queda en el historial como texto, para el modelo y por si falla la
 // miniatura: que se mando, no las URLs.
@@ -355,11 +356,24 @@ casillaManosLibres.addEventListener("change", () => {
   if (!ocupado && !hablando) enReposo();
 });
 
+// En el telefono «Manos libres» no se muestra: si quedo encendido (se achico la ventana, o el
+// navegador lo recordo al recargar) se apaga, porque seguiria botando todo lo dictado sin «Jarvis».
+const enTelefono = window.matchMedia("(max-width: 720px)");
+function sinManosLibresEnTelefono() {
+  if (!enTelefono.matches || !casillaManosLibres.checked) return;
+  casillaManosLibres.checked = false;
+  casillaManosLibres.dispatchEvent(new Event("change"));
+}
+enTelefono.addEventListener("change", sinManosLibresEnTelefono);
+window.addEventListener("pageshow", sinManosLibresEnTelefono);
+
 // Barra espaciadora como pulsar-para-hablar, salvo mientras se escribe.
 // Cuenta cualquier campo de texto, no solo el del chat: en los formularios
 // de fuentes un espacio abriria el microfono en medio de una contrasena.
 function escribiendo() {
   const activo = document.activeElement;
+  // Con el foco en un boton (el clip, enviar), el espacio es para tocarlo.
+  if (activo?.closest?.(".boton-clip, .boton-enviar, .archivo-listo button")) return true;
   return activo && (
     activo.tagName === "INPUT" ||
     activo.tagName === "TEXTAREA" ||
@@ -379,8 +393,26 @@ document.addEventListener("keydown", (evento) => {
 // Conversacion con el backend
 // --------------------------------------------------------------------------
 
+/* La barra segun lo que hay para enviar: con texto o un archivo sale «enviar» y, en el
+   telefono, se guardan el microfono y la voz en vivo. En una llamada el archivo espera. */
+const enLlamada = () => Boolean(sesionViva && !sesionViva.porLentes);
+const hayParaEnviar = () => Boolean(campo.value.trim() || (archivoListo && !sesionViva));
+function pintarBarra() {
+  barraEntrada.classList.toggle("con-algo", hayParaEnviar());
+  barraEntrada.classList.toggle("ocupada", (ocupado || preparando) && !enLlamada());
+}
+campo.addEventListener("input", pintarBarra);
 campo.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Enter" || !campo.value.trim()) return;
+  // isComposing: el Enter que acepta una palabra del teclado no es enviar.
+  if (evento.key === "Enter" && !evento.isComposing) enviarLoEscrito();
+});
+tocarSinCerrarElTeclado(btnEnviar, () => enviarLoEscrito());
+
+function enviarLoEscrito() {
+  if (!hayParaEnviar()) return;
+  // Mientras contesta no se manda otro: lo escrito se queda en la caja (antes se perdia).
+  // Y si la foto no esta lista, el texto no sale sin ella.
+  if ((ocupado || preparando) && !enLlamada()) return;
 
   const texto = campo.value.trim();
   campo.value = "";
@@ -393,35 +425,40 @@ campo.addEventListener("keydown", (evento) => {
     else guardarTurno("user", texto);
     sesionViva.escribir(texto);
   } else {
-    enviar(texto);
+    const archivo = sesionViva ? null : archivoListo;
+    if (archivo) ponerArchivo(null);
+    enviar(texto, archivo);
   }
-});
+  pintarBarra();
+}
 
-async function enviar(mensaje) {
+async function enviar(mensaje, archivo = null) {
   if (ocupado) return;
   ocupado = true;
+  pintarBarra();
   callar();
   cerrarMicrofono();
 
-  burbuja("usuario", mensaje);
+  const enviado = archivo ? burbujaDeArchivo(burbuja, archivo, mensaje, aLoUltimo) : burbuja("usuario", mensaje);
   estadoVisual("pensando", "Pensando...");
 
   const nodoRespuesta = burbuja("jarvis");
   let completo = "";
   let porDecir = "";
   let usoHerramientas = false;
+  let leido = false;   // con un archivo: ya se leyo y Jarvis empezo a contestar
 
   try {
-    const respuesta = await fetch("/api/chat", {
+    const respuesta = await (archivo ? mandarConArchivo(mensaje, archivo) : fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mensaje, contexto: contextoApps.texto }),
-    });
+      body: JSON.stringify({ mensaje, contexto: contextoApps.texto, visor: visorDelChat.estado() }),
+    }));
 
     if (!respuesta.ok) {
       // Si el servidor explico que paso, eso vale mas que el numero del estado.
       const motivo = await respuesta.json().then((d) => d.error).catch(() => null);
-      throw new Error(motivo || `El servidor respondio ${respuesta.status}`);
+      throw Object.assign(new Error(motivo || `El servidor respondio ${respuesta.status}`), { delArchivo: Boolean(motivo) });
     }
 
     const lector = respuesta.body.getReader();
@@ -443,6 +480,7 @@ async function enviar(mensaje) {
         const evento = JSON.parse(linea.slice(6));
 
         if (evento.tipo === "texto") {
+          leido = true;
           completo += evento.dato;
           porDecir += evento.dato;
           nodoRespuesta.textContent = completo;
@@ -454,11 +492,16 @@ async function enviar(mensaje) {
             decir(porDecir.slice(0, corte + 1));
             porDecir = porDecir.slice(corte + 1);
           }
+        } else if (evento.tipo === "leyendo") {
+          estadoVisual("pensando", "Leyendo el archivo...");
         } else if (evento.tipo === "herramienta") {
+          leido = true;
           estadoVisual("pensando", `Consultando ${evento.dato}...`);
           usoHerramientas = true;
         } else if (evento.tipo === "adjuntos") {
-          burbujaDeAdjuntos(evento.dato);
+          const archivos = evento.dato.filter((a) => !a.orden);
+          if (archivos.length) burbujaDeAdjuntos(archivos);
+          ordenesDelVisor(evento.dato);
         } else if (evento.tipo === "aviso") {
           // Algo degradado, pero la respuesta sigue en camino.
           burbuja("error", evento.dato);
@@ -468,6 +511,7 @@ async function enviar(mensaje) {
           burbuja("error", evento.dato);
           completo = "";
           porDecir = "";
+          if (archivo && !leido) devolverALaBarra(enviado, mensaje, archivo);
         }
       }
     }
@@ -479,15 +523,58 @@ async function enviar(mensaje) {
     if (usoHerramientas && EMBEBIDO) parent.postMessage({ tipo: "herramientas-usadas" }, location.origin);
   } catch (error) {
     nodoRespuesta.remove();
-    burbuja("error", `No pude conectar con el servidor: ${error.message}`);
+    burbuja("error", archivo && error.delArchivo ? error.message : `No pude conectar con el servidor: ${error.message}`);
+    if (archivo && !leido) devolverALaBarra(enviado, mensaje, archivo);
   } finally {
     ocupado = false;
+    pintarBarra();
     if (!hablando) {
       enReposo();
       if (queremosEscuchar) abrirMicrofono();
     }
     cargarEstado();
   }
+}
+
+// --------------------------------------------------------------------------
+// Un archivo en el chat escrito (adjunto.js)
+// --------------------------------------------------------------------------
+
+function mandarConArchivo(mensaje, archivo) {
+  const datos = new FormData();
+  datos.append("archivo", archivo.contenido, archivo.nombre);
+  datos.append("mensaje", mensaje);
+  datos.append("contexto", contextoApps.texto);
+  datos.append("visor", visorDelChat.estado());
+  return fetch("/api/chat/archivo", { method: "POST", body: datos });
+}
+
+/** Lo que se va a mandar con el proximo mensaje, a la vista encima de la barra. null = nada. */
+function ponerArchivo(archivo) {
+  archivoListo = archivo;
+  cajaArchivo.replaceChildren();
+  cajaArchivo.hidden = !archivo;
+  if (archivo) {
+    const tarjeta = tarjetaDeArchivo(archivo);
+    const quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.className = "archivo-quitar";
+    quitar.setAttribute("aria-label", `Quitar ${archivo.nombre}`);
+    quitar.textContent = "×";
+    tocarSinCerrarElTeclado(quitar, () => ponerArchivo(null));
+    tarjeta.append(quitar);
+    cajaArchivo.append(tarjeta);
+  }
+  pintarBarra();
+  aLoUltimo();
+}
+
+/** No se pudo leer: el archivo y el texto vuelven a la barra para mandarlos otra vez o cambiarlos. */
+function devolverALaBarra(enviado, mensaje, archivo) {
+  if (archivoListo || campo.value.trim()) return;   // ya esta escribiendo otra cosa
+  enviado.remove();
+  campo.value = mensaje;
+  ponerArchivo(archivo);
 }
 
 // --------------------------------------------------------------------------
@@ -521,7 +608,7 @@ async function guardarAhora(role, content, adjuntos = null) {
   }
 }
 
-async function abrirVozEnVivo() {
+async function abrirVozEnVivo({ sola = false } = {}) {
   // En la app, con los lentes conectados, la conversacion va por ellos.
   btnVivo.disabled = true;
   const porLentes = await vozPorLentes();
@@ -537,11 +624,14 @@ async function abrirVozEnVivo() {
 
   btnVivo.classList.add("activo");
   btnVivo.textContent = "Cortar";
+  btnVivo.title = "Terminar la voz en vivo";
+  btnVivo.setAttribute("aria-label", "Terminar la voz en vivo");
   document.body.classList.add("en-vivo");
   campo.placeholder = "Escribe y te responde hablando...";
   // Por los lentes no hay medidor ni adjuntar imagen: Jarvis les toma la foto.
   medidor.hidden = porLentes;
   btnImagen.hidden = porLentes;
+  cajaArchivo.hidden = true;   // lo elegido para el chat escrito espera a que termine la llamada
 
   // Por los lentes, Jarvis guarda solo lo dicho en el historial (guardaSola).
   const guardar = (...turno) => { if (!sesionViva?.guardaSola) guardarTurno(...turno); };
@@ -552,6 +642,7 @@ async function abrirVozEnVivo() {
     onEstado: (modo, texto) => {
       const animacion = { escuchando: "escuchando", conectando: "pensando" }[modo] || null;
       estadoVisual(animacion, texto);
+      if (modo === "listo") contarleElContexto();   // antes de esto no hay por donde mandarlo
     },
 
     // Empezaste a hablar: tu burbuja (con puntos) va antes que la respuesta.
@@ -590,10 +681,16 @@ async function abrirVozEnVivo() {
 
     onHerramienta: (nombre) => estadoVisual("pensando", `Consultando ${nombre}...`),
 
+    // Lo que cambio algo de otra vista (el nombre de una reunion) la refresca, como en el chat.
+    onHerramientaLista: (nombre) => {
+      if (EMBEBIDO && nombre === "renombrar_reunion") parent.postMessage({ tipo: "herramientas-usadas" }, location.origin);
+    },
+
     onAdjuntos: (todos) => {
-      // Las ordenes para una pagina (mover la presentacion) no son archivos.
+      // Las ordenes para una pagina (mover la presentacion) no son archivos; las del visor se
+      // cumplen aqui y lo que paso se le devuelve al modelo.
       const adjuntos = todos.filter((a) => !a.orden);
-      if (!adjuntos.length) return;
+      if (!adjuntos.length) return ordenesDelVisor(todos);
       burbujaDeAdjuntos(adjuntos);
       orden?.completar(orden.reservar(), ["assistant", resumenDeAdjuntos(adjuntos), adjuntos]);
     },
@@ -622,15 +719,18 @@ async function abrirVozEnVivo() {
     onError: (mensaje) => burbuja("error", mensaje),
 
     onCierre: () => cerrarVozEnVivo(),
-  });
+  }, { consulta: () => ({ visor: 1 }) });   // esta pantalla tiene el visor de fotos
 
   try {
+    pintarBarra();
     const datos = await sesionViva.conectar();
     burbuja("jarvis", "").remove();
     estadoVisual("escuchando", "En vivo. Habla cuando quieras.");
     $("meta").textContent = porLentes ? "por los lentes · en vivo" : `${datos.modelo} · en vivo`;
   } catch (error) {
-    burbuja("error", `No pude abrir la voz en vivo: ${motivoDeVoz(error)}`);
+    // Abierta sola (al tocar un aviso), sin un toque aquí el navegador puede negar el micrófono.
+    if (sola) burbuja("jarvis", "Toca el teléfono para hablar conmigo, o escríbeme qué hago con el aviso.");
+    else burbuja("error", `No pude abrir la voz en vivo: ${motivoDeVoz(error)}`);
     cerrarVozEnVivo();
   }
 }
@@ -652,6 +752,12 @@ function motivoDeVoz(error) {
     return "el microfono lo esta usando otra app; cierrala y reintenta.";
   }
   return error && error.message ? error.message : "error desconocido";
+}
+
+/* «Sobre: chat con Ana»: la voz en vivo tambien sabe de que se habla (el chat escrito lo manda en
+   cada mensaje). Con clave: si cambia, reemplaza al anterior. */
+function contarleElContexto() {
+  if (contextoApps.texto) sesionViva?.contexto?.(contextoApps.texto, "aviso");
 }
 
 /* La respuesta en vivo termino: su turno se guarda en su lugar (si hay texto). */
@@ -676,10 +782,13 @@ function cerrarVozEnVivo() {
   orden = null;
   document.body.classList.remove("en-vivo");
   medidor.hidden = true;
-  btnImagen.hidden = true;
+  btnImagen.hidden = false;
+  cajaArchivo.hidden = !archivoListo;
+  pintarBarra();
   barraMedidor.style.width = "0%";
   btnVivo.classList.remove("activo");
-  btnVivo.textContent = "Voz en vivo";
+  btnVivo.textContent = btnVivo.title = "Voz en vivo";
+  btnVivo.setAttribute("aria-label", "Voz en vivo");
   btnMicrofono.disabled = !Reconocimiento;
   casillaManosLibres.disabled = !Reconocimiento;
   campo.placeholder = "Escribe algo...";
@@ -694,10 +803,13 @@ btnVivo.addEventListener("click", () => {
 });
 
 // --------------------------------------------------------------------------
-// Imagenes en la voz en vivo
+// El clip: en el chat escrito, una foto, PDF, Excel o Word; en la voz en vivo, solo fotos
 // --------------------------------------------------------------------------
 
-btnImagen.addEventListener("click", () => archivoImagen.click());
+btnImagen.addEventListener("click", () => {
+  archivoImagen.accept = sesionViva ? "image/*" : ACEPTA;
+  archivoImagen.click();
+});
 
 archivoImagen.addEventListener("change", async () => {
   const archivo = archivoImagen.files?.[0];
@@ -705,7 +817,29 @@ archivoImagen.addEventListener("change", async () => {
   archivoImagen.value = "";
   // La sesion puede cerrarse mientras se reduce la foto; se usa la de ahora.
   const sesion = sesionViva;
-  if (!archivo || !sesion) return;
+  if (!archivo) return;
+  if (!sesion) {
+    preparando = true;
+    cajaArchivo.textContent = "Preparando el archivo...";
+    cajaArchivo.hidden = false;
+    pintarBarra();
+    try {
+      const listo = await prepararArchivo(archivo);
+      preparando = false;
+      ponerArchivo(listo);
+      if (sesionViva) cajaArchivo.hidden = true;
+      if (!enTelefono.matches) campo.focus();   // en el telefono abriria el teclado sin pedirlo
+    } catch (error) {
+      preparando = false;
+      ponerArchivo(archivoListo);   // el que ya estaba, si habia
+      burbuja("error", error.message);
+    }
+    return;
+  }
+  if (!archivo.type.startsWith("image/")) {
+    burbuja("error", "En la voz en vivo solo puedo ver fotos. Para un PDF, Excel o Word, termina la voz y mándalo por el chat.");
+    return;
+  }
 
   try {
     const { url } = await prepararImagen(archivo, sesion.espacioParaImagen());
@@ -888,6 +1022,14 @@ function capasAbiertas() {
   // En orden del documento, asi que la ultima es la que esta mas encima.
   return [...document.querySelectorAll(".modal:not([hidden]), .panel:not([hidden])")];
 }
+
+/** El boton atras del telefono (estructura.js): el visor, un dialogo o el panel de encima. */
+window.jarvisAtras = () => {
+  if (visorDelChat.cerrar() || cerrarDialogo()) return true;
+  const encima = capasAbiertas().at(-1);
+  if (encima) encima.hidden = true;
+  return Boolean(encima);
+};
 
 document.addEventListener("keydown", (evento) => {
   if (evento.key !== "Escape" || evento.defaultPrevented) return;
@@ -1122,6 +1264,10 @@ async function cargarEstado() {
       burbujaDeAdjuntos(mensaje.adjuntos);
       continue;
     }
+    if (mensaje.archivo) {
+      burbujaDeArchivo(burbuja, mensaje.archivo, mensaje.mensaje || "");
+      continue;
+    }
     burbuja(mensaje.role === "user" ? "usuario" : "jarvis", mensaje.content || "");
   }
   aLoUltimo(true);
@@ -1171,6 +1317,7 @@ function pintarChipApps() {
     document.querySelector(".entrada")?.prepend(chip);
   }
   chip.hidden = !contextoApps.texto;
+  aLoUltimo();   // la etiqueta ocupa su linea: lo ultimo sigue a la vista
   chip.querySelector("span").textContent = contextoApps.corto ? `Sobre: ${contextoApps.corto}` : "";
 }
 
@@ -1187,6 +1334,13 @@ if (EMBEBIDO) {
       contextoApps.texto = String(e.data.texto || "");
       contextoApps.corto = String(e.data.corto || "");
       pintarChipApps();
+    } else if (e.data.tipo === "hablar") {
+      // Se toco una notificacion (estructura.js): escuchando, y sabiendo de cual se habla.
+      contextoApps.texto = String(e.data.texto || "");
+      contextoApps.corto = String(e.data.corto || "");
+      pintarChipApps();
+      if (sesionViva) contarleElContexto();
+      else abrirVozEnVivo({ sola: true });
     }
   });
   document.addEventListener("keydown", (e) => {

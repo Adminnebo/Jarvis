@@ -53,11 +53,11 @@ def sin_conexiones(monkeypatch):
 
 
 def _aviso_correo(usuario="u1", ref="c1", hilo="h1", de="Carlos <c@jh.com>", resumen="Carlos pide cotizacion para el viernes"):
-    avisos.crear(usuario, ref, hilo, de, "Cotización", resumen, False, app="gmail")
+    avisos.crear(usuario, ref, hilo, de, "Cotización", resumen, app="gmail")
 
 
 def _aviso_whatsapp(usuario="u1", ref="w1", hilo="1809@s.whatsapp.net", de="Pedro (+18097778888)"):
-    avisos.crear(usuario, ref, hilo, de, "WhatsApp de Pedro", "Pedro reclama un pedido", False, app="whatsapp")
+    avisos.crear(usuario, ref, hilo, de, "WhatsApp de Pedro", "Pedro reclama un pedido", app="whatsapp")
 
 
 # ---------------------------------------------------------------- cuando toca
@@ -263,13 +263,7 @@ def test_la_vuelta_de_fondo_solo_lee(modelo, monkeypatch):
     monkeypatch.setenv("JARVIS_CLAVE_SECRETA", "clave-de-pruebas-larga")
     for modulo, nombre in PROHIBIDAS:
         monkeypatch.setattr(modulo, nombre, lambda *a, _n=nombre, **k: pytest.fail(f"la vuelta llamo a {_n}"))
-    enviados = []
-    monkeypatch.setattr(whatsapp, "configurado", lambda: True)
-    monkeypatch.setattr(whatsapp, "enviar_texto", lambda n, t: enviados.append(n))
-    monkeypatch.setattr(entrega, "_despachar", entrega.mandar_pendientes)
     integraciones.guardar_gmail("admin", "yo@gmail.com", "refresh", "1")
-    integraciones.guardar_reglas("admin", "", "+1 809 555 0000", True)
-    entrega.guardar_canales("admin", whatsapp=True)
     monkeypatch.setattr(gmail, "token_de_acceso", lambda r: "tok")
     monkeypatch.setattr(gmail, "buscar", lambda t, q, n: [])
     monkeypatch.setattr(gmail, "hilo_completo", lambda *a, **k: {"messages": []})
@@ -280,7 +274,7 @@ def test_la_vuelta_de_fondo_solo_lee(modelo, monkeypatch):
     assert al_dia.personas() == ["admin"]
     assert al_dia.una_vuelta(OCHO) == 1
     assert al_dia.una_vuelta(OCHO) == 0            # el turno ya salio
-    assert enviados == [integraciones.reglas("admin")["whatsapp"]]   # solo a su propio numero
+    assert len(entrega.listar("admin")) == 1
     assert len(modelo.pedidos) == 1
 
 
@@ -315,19 +309,17 @@ def test_pagina_y_estado_inicial(cliente):
     assert "al-dia.js" in cliente.get("/apps/al-dia").text
     d = cliente.get("/api/al-dia").json()
     assert d["resumenes"] == [] and d["ajustes"]["horas"] == ["08:00"]
-    assert d["canales"] == {"app": True, "telefono": True, "whatsapp": False}
-    assert d["numero_whatsapp"] is None and [f["id"] for f in d["fuentes"]] == list(al_dia.FUENTES)
+    assert d["canales"] == {"app": True, "telefono": True}
+    assert [f["id"] for f in d["fuentes"]] == list(al_dia.FUENTES)
 
 
 def test_guardar_ajustes_y_canales_por_la_ruta(cliente):
     r = cliente.put("/api/al-dia/ajustes", json={"horas": ["7:00"], "dias": [1, 3], "canales": {"telefono": False}})
     assert r.status_code == 200 and r.json()["ajustes"]["horas"] == ["07:00"] and r.json()["canales"]["telefono"] is False
     assert cliente.put("/api/al-dia/ajustes", json={"horas": ["25:00"]}).status_code == 400
+    # Una pestaña abierta de antes todavia manda "whatsapp": se ignora.
     r = cliente.put("/api/al-dia/ajustes", json={"canales": {"whatsapp": True}})
-    assert r.status_code == 400 and "Integraciones" in r.json()["error"]   # sin su numero, no
-    integraciones.guardar_reglas("admin", "", "+18095550000", True)
-    assert cliente.put("/api/al-dia/ajustes", json={"canales": {"whatsapp": True}}).json()["canales"]["whatsapp"]
-    assert cliente.get("/api/al-dia").json()["numero_whatsapp"] == "…0000"
+    assert r.status_code == 200 and r.json()["canales"] == {"app": True, "telefono": False}
 
 
 def test_generar_ahora_votar_y_visto(cliente, modelo, sin_conexiones):

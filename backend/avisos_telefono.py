@@ -22,6 +22,9 @@ de la alarma) para no mostrar dos veces lo mismo. Se anota cuando se supo de cad
 Reuniones (2026-12-17): el aviso de una reunion que empieza (calendario.py, Google u Outlook)
 tambien va al telefono, con el mismo canal del telefono de entrega.py. Lleva "canal": "jarvis",
 "tipo": "reunion" y jid vacio: al tocarlo, la web abre el Calendario.
+
+Correos y lo demas (2026-12-30): los avisos de Gmail y Outlook, «reconecta tu…», las salas y los
+resumenes de reuniones tambien van al telefono, con el mismo canal del telefono de entrega.py.
 """
 
 import asyncio
@@ -29,7 +32,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import basedatos, entrega, whatsapp_agenda
+from . import avisos, basedatos, entrega, whatsapp_agenda
 
 DIAS = 2              # lo mas viejo que se notifica
 MAXIMO = 20
@@ -73,12 +76,13 @@ def pendientes(usuario_id: str) -> list[dict]:
                        "texto": str(f["resumen"] or "")[:300], "creado": f["creado"]})
     salida += entrega.para_el_telefono(usuario_id, dias=DIAS, maximo=MAXIMO)
     salida += reuniones_para_el_telefono(usuario_id)
+    salida += los_demas_para_el_telefono(usuario_id, desde)
     salida.sort(key=lambda a: a["creado"], reverse=True)
     return salida[:MAXIMO]
 
 
-def texto_de_reunion(resumen: str) -> str:
-    """El resumen de la campanita sin los enlaces (Grabar / No grabar): en la barra no se tocan."""
+def sin_enlaces(resumen: str) -> str:
+    """El resumen de la campanita sin las lineas con enlaces (Grabar / No grabar): en la barra no se tocan."""
     lineas = [l for l in str(resumen or "").splitlines() if "http" not in l]
     return "\n".join(lineas).strip()[:300]
 
@@ -94,8 +98,24 @@ def reuniones_para_el_telefono(usuario_id: str) -> list[dict]:
             "SELECT id, app, ref, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND tipo = 'reunion' "
             "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
     return [{"id": f["id"], "jid": "", "nombre": f"📅 {f['remitente'] or 'Reunión'}",
-             "texto": texto_de_reunion(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
+             "texto": sin_enlaces(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
              "tipo": "reunion", "clave": f"{f['app']}:{f['ref']}"} for f in filas]
+
+
+def los_demas_para_el_telefono(usuario_id: str, desde: str) -> list[dict]:
+    """Correos importantes, «reconecta tu…», salas y resumenes de reuniones, sin ver. Antes solo
+    llegaban al telefono por la copia de WhatsApp, que ya no existe (2026-12-30). Con telefono = 1:
+    los de antes de este cambio no lo tienen y no salen todos de golpe al actualizar."""
+    if not entrega.canales(usuario_id)["telefono"]:
+        return []
+    with basedatos.conexion() as con:
+        filas = con.execute(
+            "SELECT id, app, ref, remitente, resumen, creado, tipo FROM avisos WHERE usuario_id = ? "
+            "AND app NOT IN ('whatsapp', 'jarvis') AND tipo != 'reunion' AND telefono = 1 AND visto = 0 "
+            "AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
+    return [{"id": f["id"], "jid": "", "nombre": avisos.titulo_corto(f["app"], f["tipo"], f["remitente"]),
+             "texto": sin_enlaces(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
+             "tipo": f["tipo"], "clave": f"{f['app']}:{f['ref']}"} for f in filas]
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:

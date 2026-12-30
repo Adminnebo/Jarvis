@@ -138,7 +138,7 @@ def test_con_los_dos_la_reunion_pregunta_en_cual(con_outlook):
 
 def test_aviso_previo_tambien_para_google(google, monkeypatch):
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object())
-    integraciones.guardar_reglas("u1", "x", "", True)
+    integraciones.guardar_reglas("u1", "x", True)
     inicio = (datetime.now(RD) + timedelta(minutes=10)).replace(second=0, microsecond=0)
     evento = _evento("g1", inicio)
     evento["conferencing"] = {"url": "https://meet.google.com/abc"}
@@ -147,12 +147,10 @@ def test_aviso_previo_tambien_para_google(google, monkeypatch):
     calendario.revisar("u1")
     (aviso,) = avisos.listar("u1")
     assert aviso["tipo"] == "reunion" and aviso["app"] == "gmail" and aviso["asunto"] == "https://meet.google.com/abc"
-    assert avisos._texto_whatsapp(aviso).endswith("Meet: https://meet.google.com/abc")
 
 
 def test_una_vuelta_incluye_a_quien_tiene_solo_google(google, monkeypatch):
     revisados = []
     monkeypatch.setattr(calendario, "revisar", revisados.append)
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: None)
     calendario.una_vuelta()
     assert revisados == ["u1"]

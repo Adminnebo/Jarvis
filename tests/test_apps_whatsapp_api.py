@@ -130,7 +130,7 @@ def test_marcar_leido(conectado, monkeypatch):
 
 def test_marcar_leido_quita_los_avisos_del_telefono(conectado, monkeypatch):
     monkeypatch.setattr(evolution_wa, "marcar_leido", lambda inst, jid, ids: None)
-    avisos.crear("admin", "m1", JID, "Pedro", "WhatsApp de Pedro", "reclama", False, app="whatsapp")
+    avisos.crear("admin", "m1", JID, "Pedro", "WhatsApp de Pedro", "reclama", app="whatsapp")
     assert len(avisos_telefono.pendientes("admin")) == 1
     conectado.post(f"/api/apps/whatsapp/chats/{JID}/leido", json={"ids": ["m1"]})
     assert avisos_telefono.pendientes("admin") == []

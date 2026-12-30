@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import apps_whatsapp, avisos_telefono, evolution_wa, integraciones, whatsapp_agenda, whatsapp_medios, whatsapp_nombres
+from . import apps_whatsapp, avisos_telefono, evolution_wa, integraciones, whatsapp_agenda, whatsapp_lista, whatsapp_medios, whatsapp_nombres
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_ARCHIVO = 16 * 1024 * 1024   # el tope de WhatsApp para fotos; los documentos aguantan mas, pero basta
@@ -65,7 +65,10 @@ def chats(peticion: Request):
     if fallo:
         return fallo
     lista, fallo = _evolution(evolution_wa.chats, instancia, limite=200)
-    return fallo or {"chats": whatsapp_nombres.completar(instancia, lista)}
+    if fallo:
+        return fallo
+    lista = whatsapp_lista.juntar(whatsapp_nombres.completar(instancia, lista))
+    return {"chats": whatsapp_lista.con_marcas(peticion.state.usuario.id, lista)}
 
 
 class ContactoDeAgenda(BaseModel):
@@ -117,13 +120,21 @@ def renombrar(jid: str, peticion: Request, datos: NuevoNombre):
 
 
 @router.get("/api/apps/whatsapp/chats/{jid}/mensajes")
-def mensajes(jid: str, peticion: Request, pagina: int = 1):
+def mensajes(jid: str, peticion: Request, pagina: int = 1, otros: str = ""):
+    """`otros`: los demas chats de la misma persona (whatsapp_lista.juntar), separados por comas."""
     instancia, jid, fallo = _con_instancia(peticion, jid)
     if fallo:
         return fallo
     lista, fallo = _evolution(evolution_wa.mensajes, instancia, jid, POR_PAGINA, pagina=max(1, pagina))
     if fallo:
         return fallo
+    vistos = {m["id"] for m in lista}
+    for otro in [o for o in otros.split(",") if "@" in o and evolution_wa.es_chat_personal(o) and o != jid][:3]:
+        mas, error = _evolution(evolution_wa.mensajes, instancia, otro, POR_PAGINA, pagina=max(1, pagina))
+        if error is None:   # si el otro chat falla, se ve al menos este
+            lista += [m for m in mas if m["id"] not in vistos]
+            vistos |= {m["id"] for m in mas}
+            lista.sort(key=lambda m: m["momento"])
     whatsapp_medios.completar_mensajes(peticion.state.usuario.id, lista, a_pedido=0)   # solo lo ya leido
     return {"mensajes": lista, "jid": jid}
 

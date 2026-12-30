@@ -37,6 +37,7 @@ def calendarios(token: str) -> list[dict]:
             "id": c["id"], "nombre": c.get("summaryOverride") or c.get("summary") or c["id"],
             "color": c.get("backgroundColor") or "#7986cb", "texto": c.get("foregroundColor") or "#000000",
             "principal": bool(c.get("primary")), "puede_editar": c.get("accessRole") in ("owner", "writer"),
+            "feriados": "#holiday" in c["id"],
         })
     return sorted(salida, key=lambda c: (not c["principal"], c["nombre"].lower()))
 
@@ -103,8 +104,12 @@ def eventos(token: str, calendario: str, desde: str, hasta: str, puede_editar: b
     return salida
 
 
-def eventos_de(token: str, calendarios_: list[tuple[str, bool]], desde: str, hasta: str) -> list[dict]:
-    """Eventos de varios calendarios ((id, puede_editar)) en paralelo. Uno que falla se salta."""
+def eventos_de(token: str, calendarios_: list[tuple[str, bool]], desde: str, hasta: str,
+               fallidos: list[str] | None = None) -> list[dict]:
+    """Eventos de varios calendarios ((id, puede_editar)) en paralelo. Uno que falla se salta y
+    queda en `fallidos`; si fallan todos, el error sale."""
+    errores = []
+
     def uno(par):
         calendario, puede = par
         try:
@@ -112,10 +117,16 @@ def eventos_de(token: str, calendarios_: list[tuple[str, bool]], desde: str, has
         except ErrorGoogleCalendario as error:
             if error.revocado or error.sin_permiso:
                 raise
+            errores.append((calendario, error))
             return []
 
     with ThreadPoolExecutor(max_workers=EN_PARALELO) as grupo:
-        return [e for lista in grupo.map(uno, calendarios_) for e in lista]
+        salida = [e for lista in grupo.map(uno, calendarios_) for e in lista]
+    if errores and len(errores) == len(calendarios_):
+        raise errores[0][1]
+    if fallidos is not None:
+        fallidos += [calendario for calendario, _ in errores]
+    return salida
 
 
 # --------------------------------------------------------------------------

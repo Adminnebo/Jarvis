@@ -9,10 +9,9 @@ def conectado(monkeypatch):
     monkeypatch.setenv("ZERNIO_API_KEY", "z")
     monkeypatch.setattr(zernio, "perfil_de", lambda u, n: "p1")
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: object() if u == "u1" else None)
-    monkeypatch.setattr(whatsapp, "numeros_propios", lambda: {"18090000000"})
     integraciones.iniciar_whatsapp("u1", "Ana")
     integraciones.guardar_whatsapp("u1", "acc-1", "+1 809 555 1234")
-    integraciones.guardar_reglas("u1", "clientes que reclaman", "8095551234", True)
+    integraciones.guardar_reglas("u1", "clientes que reclaman", True)
 
 
 def evento(tipo="message.received", cuenta="acc-1", texto="hola", wamid="wamid.1", conv="c1",
@@ -42,7 +41,6 @@ def test_cuenta_ajena_se_ignora(conectado):
 
 
 @pytest.mark.parametrize("cambio, motivo", [
-    ({"telefono": "+1 809 000 0000"}, "aviso de jarvis"),
     ({"texto": ""}, "vacio"),
     ({"direccion": "outgoing"}, "sin accion"),
     ({"metadata": {"standby": True}}, "standby"),
@@ -53,9 +51,9 @@ def test_filtros(conectado, cambio, motivo):
 
 
 def test_sin_reglas_o_sin_acceso_no_guarda(conectado, monkeypatch):
-    integraciones.guardar_reglas("u1", "", "", True)
+    integraciones.guardar_reglas("u1", "", True)
     assert whatsapp_chats.recibir(evento()) == "sin reglas"
-    integraciones.guardar_reglas("u1", "x", "", True)
+    integraciones.guardar_reglas("u1", "x", True)
     monkeypatch.setattr(dispositivos, "usuario_para", lambda u: None)
     assert whatsapp_chats.recibir(evento()) == "sin acceso"
     assert pendientes() == []
@@ -129,8 +127,32 @@ def test_espera_la_calma_y_clasifica_el_bloque_una_vez(conectado, ia):
     assert item["asunto"] == "WhatsApp de Pedro" and "18097778888" in item["de"]
     (aviso,) = avisos.listar("u1")
     assert (aviso["app"], aviso["ref"], aviso["hilo"]) == ("whatsapp", "w2", "c1")
-    assert aviso["whatsapp"] == "pendiente"
     assert pendientes() == [] and avisos._resuelto("u1", "wa:w1")
+
+
+def test_un_chat_nuevo_avisa_enseguida_y_en_plena_conversacion_espera(conectado, ia):
+    whatsapp_chats._en_conversacion.clear()
+    whatsapp_chats.recibir(evento(texto="tengo un reclamo", wamid="w1"))
+    _envejecer(30)
+    whatsapp_chats.agrupar()
+    assert len(ia) == 1                              # 25 s sin mensajes y ya
+    whatsapp_chats.recibir(evento(texto="otro reclamo", wamid="w2"))
+    _envejecer(30)
+    whatsapp_chats.agrupar()
+    assert len(ia) == 1                              # se acaba de revisar: espera a que termine
+    _envejecer(100)
+    whatsapp_chats.agrupar()
+    assert len(ia) == 2
+    # La persona contesto: lo siguiente es parte de esa conversacion.
+    whatsapp_chats._en_conversacion.clear()
+    whatsapp_chats.recibir(evento(tipo="message.sent", texto="voy", wamid="w3", direccion="outgoing"))
+    whatsapp_chats.recibir(evento(texto="reclamo", wamid="w4"))
+    _envejecer(30)
+    whatsapp_chats.agrupar()
+    assert len(ia) == 2
+    whatsapp_chats._en_conversacion.clear()          # pasaron los 5 minutos
+    whatsapp_chats.agrupar()
+    assert len(ia) == 3
 
 
 def test_lo_que_no_importa_no_avisa(conectado, ia):
@@ -210,10 +232,10 @@ def test_barrido_detecta_cuenta_caida(conectado, monkeypatch):
 
 def test_una_vuelta_no_se_cae_por_un_error(conectado, monkeypatch):
     monkeypatch.setattr(whatsapp_chats, "barrer", lambda u: (_ for _ in ()).throw(RuntimeError("x")))
-    enviados = []
-    monkeypatch.setattr(avisos, "mandar_pendientes", lambda: enviados.append(1))
+    agrupados = []
+    monkeypatch.setattr(whatsapp_chats, "agrupar", lambda: agrupados.append(1))
     whatsapp_chats.una_vuelta()
-    assert enviados == [1]
+    assert agrupados == [1]
 
 
 CHATS = [

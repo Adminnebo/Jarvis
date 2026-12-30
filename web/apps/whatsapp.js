@@ -3,9 +3,11 @@
    Ver docs/superpowers/specs/2026-11-20-apps-whatsapp-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { cerrarCapa, soltarHistorial } from "/atras.js";
 import { avisar } from "/dialogo.js";
+import { tocarSinCerrarElTeclado } from "/tocar.js";
 
-const estructura = enEstructura("whatsapp", { refrescar: () => recargar(), abrir: (jid) => abrirChat(jid) });
+const estructura = enEstructura("whatsapp", { refrescar: () => recargar(), abrir: (jid) => abrirChat(jid), atras });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/apps/whatsapp";
@@ -18,6 +20,9 @@ const estado = {
   mensajes: new Map(),  // jid -> [mensaje]
   pagina: new Map(),    // jid -> ultima pagina cargada
   sinMas: new Set(),    // jids sin mensajes mas viejos
+  borradores: new Map(), // jid -> lo escrito sin enviar
+  alias: new Map(),     // jid de otro chat de la misma persona -> el jid de su fila
+  tempranas: new Map(), // id de mensaje -> marca que llego antes de saber que ese id es mio
   cita: null,           // {id, texto, mia, quien}
   filtro: "",
   temporal: 0,
@@ -142,7 +147,7 @@ function pintarLista() {
       const li = document.createElement("li");
       li.className = "lista-vacia";
       li.innerHTML = `<button class="enlace-chat" type="button" style="color:var(--wa-acento)">Abrir chat con ${esc(filtro)}</button>`;
-      li.querySelector("button").addEventListener("click", () => abrirChat(digitos));
+      li.querySelector("button").addEventListener("click", () => abrirChat(digitos, { escribir: true }));
       lista.appendChild(li);
     }
     return;
@@ -163,11 +168,23 @@ function itemDeChat(chat) {
         ${chat.no_leidos ? `<span class="contador">${chat.no_leidos}</span>` : ""}</div>
     </div>`;
   avatar(li.querySelector(".avatar"), chat.id, true);
-  li.addEventListener("click", () => abrirChat(chat.id));
+  li.addEventListener("click", () => abrirChat(chat.id, { escribir: true }));
   return li;
 }
 
+/** Una persona puede tener dos chats en WhatsApp (el de su numero y el @lid): en la lista es
+    una sola fila (whatsapp_lista.py) y todo lo de los dos va a esa. */
+const jidDe = (jid) => estado.alias.get(jid) || jid;
+
+function rutaMensajes(jid, pagina = 1) {
+  const q = new URLSearchParams({ pagina });
+  const otros = chatDe(jid).otros || [];
+  if (otros.length) q.set("otros", otros.join(","));
+  return `/chats/${encodeURIComponent(jid)}/mensajes?${q}`;
+}
+
 function chatDe(jid) {
+  jid = jidDe(jid);
   let chat = estado.chats.find((c) => c.id === jid);
   if (!chat) {
     chat = { id: jid, nombre: null, telefono: jid.split("@")[0].replace(/\D/g, ""), ultimo: "", no_leidos: 0, actualizado: 0 };
@@ -180,21 +197,34 @@ async function cargarChats() {
   const { chats } = await pedir("/chats");
   const abiertos = new Map(estado.chats.map((c) => [c.id, c]));
   estado.chats = chats.map((c) => ({ ...abiertos.get(c.id), ...c }));
+  estado.alias = new Map(chats.flatMap((c) => (c.otros || []).map((otro) => [otro, c.id])));
+  const antes = estado.abierto, ahora = antes && jidDe(antes);
+  if (antes !== ahora) {   // su fila paso al otro chat de la misma persona
+    if (!estado.mensajes.has(ahora) && estado.mensajes.has(antes)) estado.mensajes.set(ahora, estado.mensajes.get(antes));
+    estado.mensajes.delete(antes);
+    estado.abierto = ahora;
+  }
   pintarLista();
 }
 
 // ---------------------------------------------------------------- conversacion
 
-async function abrirChat(jidOTexto) {
-  let jid = jidOTexto;
+/** `escribir`: la persona toco el chat. En el celular se abre con el cursor en la caja y el
+    teclado listo. Va dentro del toque, antes de esperar al servidor: despues Android pone el
+    cursor pero no abre el teclado. Al abrirlo Jarvis o un aviso, no salta el teclado. */
+async function abrirChat(jidOTexto, { escribir = false } = {}) {
+  let jid = jidDe(jidOTexto);
   $("emojis").hidden = true; $("adjuntar-menu").hidden = true;
   if (!jid.includes("@")) {   // numero nuevo: el servidor dice como queda
     const datos = await pedir(`/chats/${encodeURIComponent(jid)}/mensajes`);
-    jid = datos.jid;
-    estado.mensajes.set(jid, datos.mensajes);
-    estado.pagina.set(jid, 1);
+    jid = jidDe(datos.jid);
+    if (jid === datos.jid) {
+      estado.mensajes.set(jid, datos.mensajes);
+      estado.pagina.set(jid, 1);
+    }
   }
   const chat = chatDe(jid);
+  cambiarBorrador(jid);
   estado.abierto = jid;
   estructura.contexto(`WhatsApp: chat con ${nombreDe(chat)} (${numeroLegible(jid) || jid}), id ${jid}`, `chat con ${nombreDe(chat)}`);
   quitarCita();
@@ -207,11 +237,12 @@ async function abrirChat(jidOTexto) {
     document.body.classList.add("en-chat");
     history.pushState({ chat: jid }, "");
   }
+  if (escribir && tactil()) $("texto").focus({ preventScroll: true });
   pintarLista();
   if (!estado.mensajes.has(jid)) {
     $("mensajes").innerHTML = '<div class="cargando-mas">Cargando…</div>';
     try {
-      const datos = await pedir(`/chats/${encodeURIComponent(jid)}/mensajes`);
+      const datos = await pedir(rutaMensajes(jid));
       estado.mensajes.set(jid, datos.mensajes);
       estado.pagina.set(jid, 1);
     } catch (error) {
@@ -225,7 +256,17 @@ async function abrirChat(jidOTexto) {
   if (!tactil()) $("texto").focus();
 }
 
+/** Lo escrito sin enviar se queda en su chat: que no aparezca en el de otra persona. */
+function cambiarBorrador(jid) {
+  if (estado.abierto === jid) return;
+  if (estado.abierto) estado.borradores.set(estado.abierto, $("texto").value);
+  $("texto").value = estado.borradores.get(jid) || "";
+  ajustarCaja();
+}
+
 function cerrarChat() {
+  cambiarBorrador(null);
+  $("texto").blur();   // de vuelta en la lista, sin teclado
   estado.abierto = null;
   estructura.contexto(null);
   document.body.classList.remove("en-chat");
@@ -236,13 +277,15 @@ function cerrarChat() {
 function marcarLeidos(jid) {
   const chat = chatDe(jid);
   const ids = (estado.mensajes.get(jid) || []).filter((m) => m.entrante && !m.leidoPorMi).slice(-50);
+  const porChat = new Map();   // cada uno se marca en el chat donde llego
+  for (const m of ids) porChat.set(m.jid || jid, [...(porChat.get(m.jid || jid) || []), m]);
   if (!ids.length && !chat.no_leidos) return;
   ids.forEach((m) => { m.leidoPorMi = true; });
   chat.no_leidos = 0;
   pintarLista();
-  if (ids.length) {
-    pedir(`/chats/${encodeURIComponent(jid)}/leido`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: ids.map((m) => m.id) }),
+  for (const [chatReal, suyos] of porChat) {
+    pedir(`/chats/${encodeURIComponent(chatReal)}/leido`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: suyos.map((m) => m.id) }),
     }).catch(() => {});
   }
 }
@@ -284,7 +327,7 @@ async function cargarAnteriores() {
   const caja = $("mensajes");
   const pagina = (estado.pagina.get(jid) || 1) + 1;
   try {
-    const { mensajes } = await pedir(`/chats/${encodeURIComponent(jid)}/mensajes?pagina=${pagina}`);
+    const { mensajes } = await pedir(rutaMensajes(jid, pagina));
     if (estado.abierto !== jid) return;
     const actuales = estado.mensajes.get(jid) || [];
     const ids = new Set(actuales.map((m) => m.id));
@@ -605,10 +648,25 @@ function quitarCita() {
 
 // ---------------------------------------------------------------- enviar
 
+const ORDEN_MARCAS = { pendiente: 0, enviado: 1, entregado: 2, leido: 3 };
+/** La marca mas avanzada: un leido no vuelve a enviado porque un aviso llego tarde. */
+const mayorMarca = (a, b) => ((ORDEN_MARCAS[b] ?? -1) > (ORDEN_MARCAS[a] ?? -1) ? b : a);
+
+/** El mensaje cambio de id (el provisional ya tiene el suyo) o de marca: tambien en la fila de
+    la lista. Antes la fila se quedaba con el id provisional y con el reloj para siempre. */
+function alDiaEnLaLista(jid, m, idAntes = m.id) {
+  if (estado.tempranas.has(m.id)) {
+    m.estado = mayorMarca(m.estado, estado.tempranas.get(m.id));
+    estado.tempranas.delete(m.id);
+  }
+  const chat = chatDe(jid);
+  if (chat.ultimo_id === m.id || chat.ultimo_id === idAntes) Object.assign(chat, { ultimo_id: m.id, ultimo_estado: m.estado });
+}
+
 function agregarMensaje(jid, m) {
   const lista = estado.mensajes.get(jid) || [];
   const i = lista.findIndex((x) => x.id === m.id);
-  if (i >= 0) lista[i] = { ...lista[i], ...m, temporalUrl: lista[i].temporalUrl };
+  if (i >= 0) lista[i] = m = { ...lista[i], ...m, estado: mayorMarca(lista[i].estado, m.estado), temporalUrl: lista[i].temporalUrl };
   else lista.push(m);
   lista.sort((a, b) => a.momento - b.momento);
   estado.mensajes.set(jid, lista);
@@ -620,6 +678,7 @@ function agregarMensaje(jid, m) {
       ultimo_id: m.id, actualizado: Math.max(chat.actualizado || 0, m.momento),
     });
   }
+  alDiaEnLaLista(jid, m);
   if (jid === estado.abierto) pintarMensajes();
   pintarLista();
 }
@@ -634,12 +693,14 @@ function temporal(jid, datos) {
 }
 
 async function confirmarEnvio(jid, m, promesa) {
+  const provisional = m.id;
   try {
     const { id, jid: real } = await promesa;
     const lista = estado.mensajes.get(jid) || [];
     const yaLlego = lista.find((x) => x.id === id && x !== m);
     if (yaLlego) estado.mensajes.set(jid, lista.filter((x) => x !== m));   // el evento en vivo llego antes
     else Object.assign(m, { id: id || m.id, temporal: false, estado: m.estado === "pendiente" ? "enviado" : m.estado, fallo: false });
+    alDiaEnLaLista(jid, yaLlego || m, provisional);
     if (real && real !== jid) { estado.mensajes.set(real, estado.mensajes.get(jid)); estado.mensajes.delete(jid); }
   } catch (error) {
     Object.assign(m, { fallo: true, error: error.message });
@@ -705,8 +766,9 @@ $("texto").addEventListener("input", ajustarCaja);
 $("texto").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !tactil()) { e.preventDefault(); enviarTexto(); }
 });
-$("btn-enviar").addEventListener("click", () => ($("texto").value.trim() ? enviarTexto() : empezarGrabacion()));
-$("cita-quitar").addEventListener("click", quitarCita);
+
+tocarSinCerrarElTeclado($("btn-enviar"), () => ($("texto").value.trim() ? enviarTexto() : empezarGrabacion()));
+tocarSinCerrarElTeclado($("cita-quitar"), quitarCita);
 
 const EMOJIS = {
   "Caritas": "😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🤩🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤬🤯😳🥵🥶😱😨😰😥😓🤗🤔🤭🤫🤥😶😐😑😬🙄😯😦😧😮😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠",
@@ -737,17 +799,14 @@ function pintarEmojis() {
     }
   }
 }
-$("btn-emoji").addEventListener("click", (e) => {
-  e.stopPropagation();
-  pintarEmojis();
-  $("emojis").hidden = !$("emojis").hidden;
-  $("adjuntar-menu").hidden = true;
-});
-$("btn-adjuntar").addEventListener("click", (e) => {
-  e.stopPropagation();
-  $("adjuntar-menu").hidden = !$("adjuntar-menu").hidden;
-  $("emojis").hidden = true;
-});
+/** Emojis y adjuntar ocupan el sitio del teclado: al abrirlos se cierra, ya con el toque hecho. */
+function alternarMenu(id, otro) {
+  $(id).hidden = !$(id).hidden;
+  $(otro).hidden = true;
+  if (!$(id).hidden && tactil()) $("texto").blur();
+}
+tocarSinCerrarElTeclado($("btn-emoji"), (e) => { e.stopPropagation(); pintarEmojis(); alternarMenu("emojis", "adjuntar-menu"); });
+tocarSinCerrarElTeclado($("btn-adjuntar"), (e) => { e.stopPropagation(); alternarMenu("adjuntar-menu", "emojis"); });
 document.addEventListener("click", (e) => {
   if (!$("emojis").contains(e.target)) $("emojis").hidden = true;
   if (!$("adjuntar-menu").contains(e.target)) $("adjuntar-menu").hidden = true;
@@ -875,12 +934,18 @@ function escuchar() {
 }
 
 function recibir(m) {
-  const jid = m.jid;
+  if (m.telefono && !estado.chats.some((c) => c.id === m.jid) && !estado.alias.has(m.jid)) {
+    const suya = estado.chats.find((c) => c.telefono === m.telefono);   // la misma persona, por su otro chat
+    if (suya) { estado.alias.set(m.jid, suya.id); suya.otros = [...(suya.otros || []), m.jid]; }
+  }
+  const jid = jidDe(m.jid);
   const lista = estado.mensajes.get(jid);
   if (!m.entrante && lista) {   // lo mio: puede ser el temporal que ya esta en pantalla
     const pendiente = lista.find((x) => x.temporal && !x.fallo && x.tipo === m.tipo && (x.texto || "") === (m.texto || ""));
     if (pendiente) {
+      const provisional = pendiente.id;
       Object.assign(pendiente, { id: m.id, temporal: false, estado: m.estado || "enviado" });
+      alDiaEnLaLista(jid, pendiente, provisional);
       if (jid === estado.abierto) pintarMensajes();
       pintarLista();
       return;
@@ -890,7 +955,7 @@ function recibir(m) {
   else {
     const chat = chatDe(jid);
     Object.assign(chat, { ultimo: m.texto, ultimo_tipo: m.tipo, ultimo_mio: !m.entrante, ultimo_estado: m.estado,
-      actualizado: m.momento, nombre: chat.nombre || (m.entrante ? m.nombre : null) });
+      ultimo_id: m.id, actualizado: m.momento, nombre: chat.nombre || (m.entrante ? m.nombre : null) });
     pintarLista();
   }
   const chat = chatDe(jid);
@@ -901,15 +966,24 @@ function recibir(m) {
   }
 }
 
-function cambiarEstado({ id, jid, estado: nuevo }) {
-  const orden = { pendiente: 0, enviado: 1, entregado: 2, leido: 3 };
-  const m = (estado.mensajes.get(jid) || []).find((x) => x.id === id);
-  if (m && (orden[nuevo] ?? 0) > (orden[m.estado] ?? -1)) {
+function cambiarEstado({ id, estado: nuevo }) {
+  // Se busca por el id del mensaje y no por el chat: la marca puede venir por el otro chat de
+  // la misma persona (sale por su numero y se confirma por su @lid).
+  let conocido = false;
+  for (const [jid, lista] of estado.mensajes) {
+    const m = lista.find((x) => x.id === id);
+    if (!m) continue;
+    conocido = true;
+    if (mayorMarca(m.estado, nuevo) === m.estado) continue;
     m.estado = nuevo;
     if (jid === estado.abierto) pintarMensajes();
   }
-  const chat = estado.chats.find((c) => c.id === jid);
-  if (chat && chat.ultimo_id === id) { chat.ultimo_estado = nuevo; pintarLista(); }
+  const chat = estado.chats.find((c) => c.ultimo_id === id);
+  if (chat) { chat.ultimo_estado = mayorMarca(chat.ultimo_estado, nuevo); pintarLista(); }
+  else if (!conocido) {   // puede ganarle a la respuesta del envio: se guarda para cuando se sepa el id
+    estado.tempranas.set(id, nuevo);
+    if (estado.tempranas.size > 200) estado.tempranas.delete(estado.tempranas.keys().next().value);
+  }
 }
 
 async function recargar() {
@@ -917,7 +991,7 @@ async function recargar() {
     await cargarChats();
     const jid = estado.abierto;
     if (jid) {
-      const { mensajes } = await pedir(`/chats/${encodeURIComponent(jid)}/mensajes`);
+      const { mensajes } = await pedir(rutaMensajes(jid));
       const temporales = (estado.mensajes.get(jid) || []).filter((m) => m.temporal);
       estado.mensajes.set(jid, [...mensajes, ...temporales]);
       estado.pagina.set(jid, 1);
@@ -932,6 +1006,18 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------------------------------------------------------------- navegacion
 
+/** El boton atras del telefono: cierra lo que este encima y, si no hay nada, el chat. */
+function atras() {
+  if (cerrarCapa([["visor"], ["previa", cerrarPrevia], ["nuevo"], ["emojis"], ["adjuntar-menu"]])) return true;
+  if (grabacion.recorder) { terminarGrabacion(false); return true; }
+  if (!estado.abierto) return false;
+  const renombrando = document.querySelector(".wa-renombrar");
+  if (renombrando) { renombrando.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; }
+  if (estado.cita) { quitarCita(); return true; }
+  soltarHistorial();
+  cerrarChat();
+  return true;
+}
 $("btn-atras").addEventListener("click", () => history.state?.chat ? history.back() : cerrarChat());
 
 // ---------------------------------------------------------------- renombrar

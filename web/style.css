@@ -474,6 +474,44 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 }
 #campo::placeholder { color: var(--muy-tenue); }
 
+/* El clip y enviar. Enviar solo sale cuando hay algo que mandar (app.js, pintarBarra). */
+.boton-clip, .boton-enviar {
+  width: 32px; height: 32px; flex: none; padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: var(--radio-chico); cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.boton-clip { background: transparent; color: var(--tenue); }
+.boton-clip:hover { color: var(--texto); }
+.boton-enviar { background: var(--acento); color: #04121f; }
+.boton-clip[hidden], .entrada:not(.con-algo) .boton-enviar { display: none; }
+.entrada.ocupada .boton-enviar { opacity: 0.45; }
+
+/* El archivo elegido, encima de la barra; y dentro de tu burbuja, ya mandado. */
+.archivo-listo {
+  order: 3; flex: none; margin: 6px auto -2px; width: min(780px, calc(100% - 32px));
+  border: 1px solid var(--borde-fuerte); border-radius: var(--radio); background: var(--superficie-2);
+}
+.archivo-listo[hidden] { display: none; }
+.archivo-listo:not(:has(*)) { padding: 14px; color: var(--tenue); font-size: 13px; }   /* preparando */
+.archivo-tarjeta { display: flex; align-items: center; gap: 10px; padding: 7px 8px; min-width: 0; }
+.archivo-icono {
+  width: 38px; height: 38px; flex: none; display: grid; place-items: center; overflow: hidden;
+  border-radius: 9px; background: var(--acento-suave); color: var(--acento);
+}
+.archivo-icono img { width: 100%; height: 100%; object-fit: cover; }
+.archivo-datos { flex: 1; min-width: 0; line-height: 1.35; }
+.archivo-datos strong, .archivo-datos small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.archivo-datos strong { font-size: 13.5px; font-weight: 600; }
+.archivo-datos small { color: var(--tenue); font-size: 12px; }
+.archivo-quitar {
+  width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%;
+  background: transparent; color: var(--tenue); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.archivo-quitar:hover { color: var(--texto); }
+.mensaje .archivo-tarjeta { padding: 0; max-width: 340px; }
+.archivo-texto { margin: 8px 0 0; }
+
 .boton-microfono {
   width: 32px; height: 32px;
   flex: none;
@@ -1151,7 +1189,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   .escena { padding-top: 16px; }
   .orbe { width: 88px; height: 88px; }
   .orbe .nucleo { width: 36px; height: 36px; }
-  .interruptor span { display: none; }
 
   /* Una sola fila: el nombre a la izquierda y "⋯" a la derecha; todo lo demas de la
      barra (accesos de admin, version, quien entro) va dentro del menu. */
@@ -1429,12 +1466,12 @@ body.con-avatar .orbe { position: absolute; width: 1px; height: 1px; opacity: 0;
 .integracion-reglas label { display: grid; gap: 4px; }
 .integracion-reglas label > span { font-size: 13px; color: var(--tenue); }
 .integracion-dias { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-.integracion-reglas textarea, .integracion-reglas input[inputmode], .integracion-reglas input[type="time"] {
+.integracion-reglas textarea, .integracion-reglas select, .integracion-reglas input[inputmode], .integracion-reglas input[type="time"] {
   width: 100%; box-sizing: border-box; font: inherit; background: var(--fondo); color: var(--texto);
   border: 1px solid var(--borde); border-radius: var(--radio-chico); padding: 8px 10px; resize: vertical;
 }
 .integracion-reglas input[type="time"] { max-width: 160px; color-scheme: dark; }
-.integracion-reglas textarea:focus, .integracion-reglas input[inputmode]:focus,
+.integracion-reglas textarea:focus, .integracion-reglas select:focus, .integracion-reglas input[inputmode]:focus,
 .integracion-reglas input[type="time"]:focus {
   outline: none; border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave);
 }
@@ -1484,7 +1521,8 @@ body.embebido #btn-reiniciar { display: none !important; }
 .chip-apps span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-apps button { width: 20px; height: 20px; border-radius: 50%; border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; }
 .chip-apps[hidden] { display: none; }
-@media (max-width: 700px) { .chip-apps { position: absolute; bottom: calc(100% + 6px); left: 12px; max-width: calc(100% - 24px); } }
+@media (max-width: 700px) { .chip-apps { position: absolute; bottom: calc(100% + 6px); left: 12px; max-width: calc(100% - 24px); }
+  .entrada:has(.chip-apps:not([hidden])) { margin-top: 38px; } }   /* su hueco: no tapa el ultimo mensaje */
 
 /* Pantallas bajitas (telefono acostado, teclado abierto): el orbe se achica para
    que la conversacion no quede en una rendija. */
@@ -1580,7 +1618,7 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   .barra > .marca { flex: 1 1 auto; min-width: 0; overflow: hidden; }
   .barra > .acciones { flex: none; }
   /* El bombillo (super admins) en el telefono: solo las dos luces, sin el numero de version
-     (sigue en su globo y se puede tocar para recargar); asi cabe «Voz en vivo». */
+     (sigue en su globo y se puede tocar para recargar). */
   .barra .bombillo { flex: none; }
   #bombillo-texto { display: none; }
   .barra .acciones { gap: 2px; }
@@ -1630,44 +1668,37 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   .adjunto-imagen { max-width: 100%; }
   .adjunto-ficha { background: var(--fondo); }
 
-  /* --- Barra de escribir: una pildora; el microfono de dictar, un circulo claro. --- */
+  /* --- Barra de escribir: una pildora. Vacia: clip, texto, microfono y voz en vivo (el telefono
+     azul). Con algo para mandar: clip, texto y enviar. --- */
   .entrada {
-    z-index: auto;   /* para que el boton de la voz en vivo pueda ir sobre la barra de arriba */
-    flex-wrap: nowrap; gap: 6px;
+    flex-wrap: nowrap; gap: 4px;
     width: auto; margin: 6px 12px calc(10px + env(safe-area-inset-bottom));
-    padding: 4px 4px 4px 16px;
+    padding: 4px;
     border: 1px solid var(--borde); border-radius: 26px; background: var(--superficie);
   }
   .entrada:focus-within { border-color: var(--borde-fuerte); }
-  #campo { order: 1; min-width: 0; padding: 10px 0; font-size: 15px; }
-  .interruptor { order: 2; padding: 0 6px; }
-  /* Manos libres (sin su texto en el telefono): un interruptor chico, no una casilla blanca. */
-  .interruptor input {
-    appearance: none; -webkit-appearance: none; position: relative; margin: 0;
-    width: 30px; height: 18px; border-radius: 9px; background: var(--borde-fuerte);
-    transition: background 0.15s;
+  #campo { order: 1; min-width: 0; padding: 10px 2px; font-size: 15px; }
+  .interruptor { display: none; }   /* Manos libres: solo en la computadora (app.js lo apaga aqui) */
+  .boton-clip { order: 0; width: 40px; height: 44px; border-radius: 50%; }
+  #btn-microfono {
+    order: 3; width: 44px; height: 44px; border-radius: 50%;
+    background: var(--borde); color: var(--texto);
   }
-  .interruptor input::after {
-    content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px;
-    border-radius: 50%; background: var(--tenue); transition: transform 0.15s, background 0.15s;
-  }
-  .interruptor input:checked { background: var(--acento); }
-  .interruptor input:checked::after { transform: translateX(12px); background: #fff; }
-  #btn-microfono { order: 3; width: 44px; height: 44px; border-radius: 50%; }
+  #btn-microfono.activo { background: var(--acento); color: #04121f; }
+  .boton-enviar { order: 5; width: 44px; height: 44px; border-radius: 50%; }
+  /* Si esta dictando, el microfono se queda para poder apagarlo. */
+  .entrada.con-algo #btn-microfono:not(.activo), body:not(.en-vivo) .entrada.con-algo #btn-vivo { display: none; }
+  .archivo-listo { width: auto; margin: 6px 12px 0; border-radius: 16px; }
+  .mensaje.imagen .archivo-texto { margin: 6px 10px 6px; }
+  .mensaje.usuario .archivo-icono { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .mensaje.usuario .archivo-datos small { color: #b9d3ee; }
   #btn-microfono svg { width: 20px; height: 20px; }
 
-  /* Voz en vivo: en el chat, una pildora con el telefono y «Voz en vivo» arriba a la
-     derecha (solo el icono no se entendia). */
-  body:not(.en-vivo) .barra { padding-right: 148px; }
+  /* Voz en vivo: al final de la barra, un circulo azul con el telefono, sin texto (Ed, 2026-12-30). */
   body:not(.en-vivo) #btn-vivo {
-    position: fixed; z-index: 31; right: 12px;
-    top: calc((var(--alto-barra, 61px) - 40px) / 2);
-    display: flex; align-items: center; gap: 7px;
-    height: 40px; padding: 0 14px 0 12px; border-radius: 20px;
-    border: 1px solid rgba(77, 163, 255, 0.45); background: rgba(77, 163, 255, 0.12);
-    color: #cfe4ff; font-size: 14px; font-weight: 500; white-space: nowrap;
+    order: 4; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--acento); color: #04121f; font-size: 0;
   }
-  body:not(.en-vivo) #btn-vivo::before { width: 16px; height: 16px; margin: 0; }
   #btn-vivo::before {
     content: ""; display: block; width: 20px; height: 20px; margin: auto; background: currentColor;
     -webkit-mask: var(--icono-vivo) center / contain no-repeat; mask: var(--icono-vivo) center / contain no-repeat;
@@ -1686,16 +1717,13 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   body.en-vivo .estado-corto { color: #8cc4ff; }
 
   /* Abajo, en una sola fila: adjuntar foto, escribir y una X roja chica para cortar.
-     El dictado y Manos libres no funcionan en vivo: no se muestran. */
+     El dictado no funciona en vivo: no se muestra. Con texto escrito, enviar al lado de la X. */
   body.en-vivo .entrada { padding: 4px; gap: 6px; }
-  body.en-vivo #btn-microfono, body.en-vivo .interruptor { display: none; }
-  body.en-vivo #btn-imagen {
-    order: 0; flex: none; width: 40px; height: 40px; border-radius: 50%;
-    border: 0; background: transparent; color: var(--tenue);
-  }
+  body.en-vivo #btn-microfono { display: none; }
   body.en-vivo #campo { order: 1; flex: 1 1 auto; padding: 10px 2px; }
+  body.en-vivo .boton-enviar { order: 2; }
   body.en-vivo #btn-vivo {
-    order: 2; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%;
+    order: 3; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%;
     border: 0; background: #e5484d; color: #fff; font-size: 0;
     --icono-vivo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
   }
@@ -1711,7 +1739,7 @@ input, textarea, [contenteditable] { caret-color: var(--acento); }
   .mensaje.pendiente span, .mensaje.jarvis:empty::after, .cara::before, #btn-vivo.activo { animation: none !important; }
 }
 
-/* Telefonos angostos: el bombillo (solo super admins) ya no cabe junto a «Voz en vivo». */
+/* Telefonos angostos: sin el bombillo (solo super admins), arriba van la cara, el nombre y el estado. */
 @media (max-width: 424px) {
   .barra .bombillo { display: none; }
 }

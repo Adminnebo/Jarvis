@@ -399,8 +399,7 @@ def _resumen_invitados(usuario, usuario_id: str, invitados: list[dict]) -> str:
     return _resumir(usuario, "\n\n".join(partes))
 
 
-def _avisar(usuario, usuario_id: str, proveedor: str, e: dict, ahora: datetime, zona: ZoneInfo,
-            regla: dict) -> None:
+def _avisar(usuario, usuario_id: str, proveedor: str, e: dict, ahora: datetime, zona: ZoneInfo) -> None:
     if e.get("allDay") or e.get("status") == "cancelled":
         return
     yo = next((p for p in e.get("participants") or [] if p.get("self")), None)
@@ -435,7 +434,7 @@ def _avisar(usuario, usuario_id: str, proveedor: str, e: dict, ahora: datetime, 
         else:
             resumen += f"\nGrabar: {reuniones.enlace(usuario_id, hilo, 'grabar')}"
     avisos.crear(usuario_id, ref, hilo, titulo, (e.get("conferencing") or {}).get("url") or "", resumen,
-                 con_whatsapp=bool(regla["whatsapp"]) and bool(regla["activo"]), tipo="reunion", app=app)
+                 tipo="reunion", app=app)
 
 
 def revisar(usuario_id: str) -> None:
@@ -447,7 +446,6 @@ def revisar(usuario_id: str) -> None:
         return
     zona = _zona(usuario_id)
     ahora = datetime.now(zona)
-    regla = integraciones.reglas(usuario_id)
     for proveedor in proveedores:
         try:
             eventos = _eventos(usuario_id, proveedor, ahora,
@@ -455,7 +453,7 @@ def revisar(usuario_id: str) -> None:
         except ErrorCalendario:
             continue   # desconectado o caido: ya quedo marcado; el otro calendario sigue
         for e in eventos:
-            _avisar(usuario, usuario_id, proveedor, e, ahora, zona, regla)
+            _avisar(usuario, usuario_id, proveedor, e, ahora, zona)
 
 
 def una_vuelta() -> None:
@@ -467,10 +465,6 @@ def una_vuelta() -> None:
             revisar(usuario_id)
         except Exception as error:  # noqa: BLE001 - una agenda rota no frena a las demas
             print(f"  AVISO: fallo el aviso de reuniones de {usuario_id}: {error}")
-    try:
-        avisos.mandar_pendientes()
-    except Exception as error:  # noqa: BLE001
-        print(f"  AVISO: fallo el envio de avisos de reuniones: {error}")
 
 
 def arrancar() -> None:

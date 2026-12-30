@@ -60,11 +60,11 @@ def test_callback_con_error_de_google_lo_explica(admin):
     assert r.status_code == 400 and "no se conecto" in r.text.lower()
 
 
-def test_reglas_ida_y_vuelta_y_numero_malo(admin):
-    r = admin.put("/api/integraciones/gmail/reglas", json={"reglas": "pagos", "whatsapp": "8095551234", "activo": True})
-    assert r.json()["whatsapp"] == "18095551234"
+def test_reglas_ida_y_vuelta(admin):
+    r = admin.put("/api/integraciones/gmail/reglas", json={"reglas": "pagos", "activo": True, "al_tocar": "abrir"})
+    assert r.json()["al_tocar"] == "abrir" and "whatsapp" not in r.json()
     assert admin.get("/api/integraciones/gmail/reglas").json()["reglas"] == "pagos"
-    assert admin.put("/api/integraciones/gmail/reglas", json={"reglas": "", "whatsapp": "12", "activo": True}).status_code == 400
+    assert admin.put("/api/integraciones/gmail/reglas", json={"reglas": "", "al_tocar": "x", "activo": True}).status_code == 400
 
 
 def test_desconectar_revoca(admin, monkeypatch):
@@ -76,8 +76,8 @@ def test_desconectar_revoca(admin, monkeypatch):
 
 
 def test_avisos_solo_los_propios(admin):
-    avisos.crear("admin", "m1", "h1", "Carlos", "A", "pide precio", con_whatsapp=False)
-    avisos.crear("otro", "m2", "h2", "X", "B", "secreto", con_whatsapp=False)
+    avisos.crear("admin", "m1", "h1", "Carlos", "A", "pide precio")
+    avisos.crear("otro", "m2", "h2", "X", "B", "secreto")
     assert admin.get("/api/avisos/contador").json() == {"no_vistos": 1}
     (aviso,) = admin.get("/api/avisos?solo_no_vistos=1").json()["avisos"]
     assert aviso["resumen"] == "pide precio"
@@ -179,6 +179,16 @@ def test_webhook_que_falla_se_puede_reintentar(con_zernio, monkeypatch):
     datos, cabeceras = _firmado({"id": "ev-2", "event": "message.received"})
     assert TestClient(app).post("/integraciones/whatsapp/webhook", content=datos, headers=cabeceras).status_code == 500
     assert not whatsapp_chats.ya_procesado("ev-2")   # la marca se borro
+
+
+def test_ruta_al_tocar_un_aviso(admin):
+    from backend import avisos
+
+    avisos.crear("admin", "m1", "h1", "Ana <ana@x.com>", "Precio", "Pide precio")
+    avisos.crear("u2", "m2", "h2", "Leo <leo@x.com>", "Pago", "Ya pagó")
+    (mio,), (ajeno,) = avisos.listar("admin"), avisos.listar("u2")
+    assert admin.get(f"/api/avisos/{mio['id']}/al-tocar").json()["hacer"] == "voz"
+    assert admin.get(f"/api/avisos/{ajeno['id']}/al-tocar").status_code == 404
 
 
 def test_reglas_por_la_ruta_nueva(admin):

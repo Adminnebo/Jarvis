@@ -114,8 +114,14 @@ async function subirMuestras(id, token, muestras) {
 /** muestras: [{nombre, blob}] de la calibración (vacío = sin calibrar).
  *  sala: cada participante entra con su teléfono (salas.py); este también manda niveles.
  *  En el APK una sala graba desde la página: el servicio nativo no deja medir a la vez. */
-export async function empezar(titulo = "", { muestras = [], sala = false } = {}) {
-  if (g) return estado();
+let empezando = null;   // mientras se pide el micrófono todavía no hay `g`: un segundo toque espera a este
+export function empezar(titulo = "", opciones = {}) {
+  if (g) return Promise.resolve(estado());
+  empezando ??= arrancar(titulo, opciones).finally(() => { empezando = null; });
+  return empezando;
+}
+
+async function arrancar(titulo, { muestras = [], sala = false }) {
   const plugin = sala ? null : nativo();
   let stream = null;
   if (!plugin) stream = await abrirMicrofono({ sala });   // el micrófono primero: si lo niegan, no se crea la reunión

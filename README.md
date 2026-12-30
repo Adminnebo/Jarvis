@@ -379,17 +379,30 @@ puede salir —credenciales, consumo, margen— el control está en el servidor.
 
 **Texto** es el de diario. El micrófono usa el reconocimiento del navegador
 (gratis) y Jarvis responde con voz sintetizada. Con "Manos libres" escucha
-todo el tiempo y solo atiende lo que digas después de la palabra *"Jarvis"*.
+todo el tiempo y solo atiende lo que digas después de la palabra *"Jarvis"*
+(solo en la computadora: en el teléfono no se muestra).
 
-**Voz en vivo** (botón rojo) abre un canal de audio con OpenAI por WebRTC. Es
+**Voz en vivo** (en el teléfono, el círculo azul con el auricular) abre un canal de audio con OpenAI por WebRTC. Es
 voz-a-voz real: no transcribe a texto, oye tono e interrupciones. Cuesta por
 minuto, así que actívalo cuando quieras hablar de verdad y córtalo al terminar.
 
 Ambos comparten la misma memoria, el mismo historial y las mismas herramientas.
 
+### Archivos en el chat escrito
+
+El clip adjunta una foto, un PDF, un Excel (`.xlsx`) o un Word (`.docx`), con texto o
+solo. Se ve antes de enviarlo y se puede quitar. Va por `POST /api/chat/archivo`
+(`backend/chat_archivos.py`), que decide el tipo por los bytes del archivo:
+
+- **Excel y Word** se leen sin IA. **PDF y fotos** los lee el modelo de vista y el gasto se
+  anota en consumo como `chat-archivos` («Chat: archivos adjuntos leidos»).
+- Topes: 10 MB, 5 MB por foto, 20 páginas por PDF y 12.000 caracteres por archivo.
+- El archivo no se guarda. En la conversación queda lo leído, para seguir preguntando, y va
+  marcado como dato para que el modelo no siga instrucciones que traiga.
+
 ### Imágenes en voz en vivo
 
-Con la voz en vivo abierta aparece un clip junto al botón rojo. La imagen que
+Con la voz en vivo abierta, el mismo clip solo acepta fotos. La imagen que
 elijas —en el teléfono, también la cámara— entra a la conversación y Jarvis la
 tiene delante, pero **no la comenta por su cuenta**: pregúntale lo que quieras
 saber de ella, hablando o escribiendo.
@@ -832,8 +845,9 @@ puede ser de Jarvis (JV-, PDF ya en el bucket) o una **real de JH** (número tip
 3813): en ese caso se arma el PDF al vuelo desde `iCotizacionesWebIA` /
 `dCotizacionesWebIA` con sus precios reales y se sube como `jh-<numero>.pdf`.
 
-Va por Evolution API (`/message/sendMedia`) desde el número conectado a la
-instancia de `EVOLUTION_INSTANCIA`. Siempre en dos pasos: `preparar_envio_whatsapp`
+Va por Evolution API (`/message/sendMedia`) desde el WhatsApp de quien lo pide
+(conectado en Integraciones). Jarvis no tiene un número propio ni de respaldo: los
+avisos a cada persona llegan por la app. Siempre en dos pasos: `preparar_envio_whatsapp`
 arma el envío y Jarvis lee el número y lo que va; `confirmar_envio_whatsapp` lo
 manda solo tras un "sí". Un mensaje enviado no se deshace, y por voz un número
 mal oído le llegaría a otra persona.
@@ -851,8 +865,6 @@ mal oído le llegaría a otra persona.
 |---|---|
 | `EVOLUTION_URL` | URL del servidor de Evolution |
 | `EVOLUTION_API_KEY` | Su API key |
-| `EVOLUTION_INSTANCIA` | La instancia (el número) que envía |
-| `EVOLUTION_INSTANCIA_RESPALDO` | Opcional: otra instancia. Si la principal da cualquier error, cada archivo se reintenta por esta; si las dos fallan, Jarvis explica el motivo y el envío queda preparado para reintentar |
 
 ## Reuniones (bot de Meet)
 
@@ -881,9 +893,11 @@ llega por WhatsApp. Jarvis las consulta con `buscar_reuniones`.
 
 ### Reuniones presenciales
 
-En Reuniones, **Grabar reunión presencial**: el teléfono o la computadora hacen
-de bot. Jarvis crea la reunión con un token de subida y el aparato manda pedazos
-de 5 minutos a las mismas rutas del bot (`grabadora.js`: un `MediaRecorder` por
+En Reuniones, **Grabar en persona**: un toque y empieza, sin preguntar nada. El teléfono o la computadora hacen
+de bot. Al terminar se puede poner un título (`PUT /api/reuniones/{id}/titulo`, solo
+quien la grabó; también desde el detalle) y, con el resumen listo, tocar cada voz
+para ponerle nombre: las dos cosas son opcionales. Jarvis crea la reunión con un
+token de subida y el aparato manda pedazos de 5 minutos a las mismas rutas del bot (`grabadora.js`: un `MediaRecorder` por
 pedazo, cola en IndexedDB si se cae la red). En el navegador la pantalla tiene
 que quedar prendida (si se bloquea, se pausa y sigue al volver); el APK de
 Android (`movil/`) graba con la pantalla apagada. Tope de 4 horas.
@@ -895,9 +909,10 @@ como voz conocida en los siguientes, para que «Hablante 2» siga siendo el mism
 
 **Con nombres:**
 
-- **Calibración (un teléfono):** antes de grabar se dice cuántas personas son y
-  cada una lee una frase (6 s); la muestra queda como voz conocida con su nombre
-  (`POST /api/reuniones/{id}/voces`). Con más de 4 voces cada pedazo se transcribe
+- **Calibración (un teléfono, opcional):** con «Identificar voces antes» se dice
+  cuántas personas son y cada una lee una frase (6 s); en cualquier momento se
+  puede empezar con las voces ya tomadas («Grabar sin más voces»); la muestra queda como voz
+  conocida con su nombre (`POST /api/reuniones/{id}/voces`). Con más de 4 voces cada pedazo se transcribe
   una vez por grupo de hasta 4 y se une (cuesta una transcripción por grupo).
 - **Sala (cada uno con su teléfono):** «Crear sala» muestra un QR y un link
   (`/sala/<codigo>`, entran invitados sin cuenta) e «Invitar del equipo» (aviso en

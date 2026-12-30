@@ -13,7 +13,7 @@ esa persona:
 Un modelo barato (el de los avisos) escribe «Buenos dias, Ed. Tres prioridades para hoy:
 …» y senala los correos que piden respuesta, sobre todo con fecha («antes del viernes»).
 La lista de detalle la arma el codigo, no el modelo. Se entrega por entrega.py (campanita,
-telefono y, si la persona quiere, WhatsApp a su propio numero).
+telefono).
 
 Todo lo que se lee es de lectura (GET): nada se crea, se manda ni se cambia en sus cuentas.
 Cada llamada al modelo se anota en consumo con la persona (y asi su organizacion y margen).
@@ -597,7 +597,6 @@ def una_vuelta(ahora: datetime | None = None) -> int:
                     hechos += 1
             except Exception as error:  # noqa: BLE001 - una persona rota no frena a las demas
                 print(f"  AVISO: fallo el resumen Al día de {usuario_id}: {_corto(error)}")
-        entrega.mandar_pendientes()
     finally:
         _candado.release()
     return hechos

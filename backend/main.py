@@ -31,6 +31,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     erp,
     al_dia,
     claves_propias,
+    chat_archivos,
     avisos,
     avisos_telefono,
     telefono_programados,
@@ -43,10 +44,12 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     calendario,
     cerebro,
     ventanas,
+    visor,
     voz_lentes,
     conectores,
     consumo,
     continuidad,
+    compras_jh,
     costos,
     cotizaciones,
     creditos,
@@ -638,6 +641,8 @@ class PeticionDeChat(BaseModel):
     # Desde jarvis-widget.js (presentacion): todo lo que se ve en la pantalla, en texto, con los datos de
     # los graficos. Va como dato del turno, no al historial.
     pantalla: str = ""
+    # Desde la app: como esta el visor de fotos en esa pantalla (visor.ESTADOS). Sin el, no hay visor que manejar.
+    visor: str = ""
 
 
 class PeticionDeHerramienta(BaseModel):
@@ -652,7 +657,7 @@ class MensajeSuelto(BaseModel):
 
 
 # Donde se le habla a Jarvis: cada una dice desde donde (un panel o no) y con eso se sabe si esta en el ERP.
-_CONVERSACION = frozenset({"/api/chat", "/api/voz/sdp", "/api/herramienta"})
+_CONVERSACION = frozenset({"/api/chat", "/api/chat/archivo", "/api/voz/sdp", "/api/herramienta"})
 
 
 @app.get("/api/estado")
@@ -676,7 +681,7 @@ def estado(peticion: Request):
         "modelo_voz": os.getenv("OPENAI_MODELO_VOZ", "gpt-realtime-2.1-mini"),
         "clave_configurada": bool(clave) and not clave.startswith("sk-pon-tu-clave"),
         "hechos_recordados": len(memoria.todos_los_hechos(usuario.id)),
-        "historial": memoria.cargar_conversacion(usuario.id),
+        "historial": chat_archivos.para_la_pantalla(memoria.cargar_conversacion(usuario.id)),
         "conectores": conectores.resumen(),
         "esquema": esquema.info(),
         "version": version.info(),
@@ -874,12 +879,60 @@ def chat(peticion_http: Request, peticion: PeticionDeChat):
         # distingue -ningun navegador lo pide-. Cuando mande su token, la
         # cookie ya dira de quien es y esto no se usa.
         dispositivo = consumo.RELOJ_SIN_VINCULAR
+    estado_visor = peticion.visor if peticion.visor in visor.ESTADOS and not token_panel else ""
+    if estado_visor:
+        extra = (extra + "\n\n" if extra else "") + visor.INSTRUCCION
 
     def flujo():
-        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo, **({"guardar": False} if externo else {})):
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo, **({"guardar": False} if externo else {}),
+                                           **({"estado_visor": estado_visor} if estado_visor else {})):
             yield cerebro.evento_sse(evento)
         if externo:
             presentacion.guardar_charla_cliente(usuario.id, mensajes)
+
+    return StreamingResponse(
+        flujo(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/chat/archivo")
+def chat_con_archivo(peticion_http: Request, archivo: UploadFile = File(...),
+                     mensaje: str = Form(""), contexto: str = Form(""),
+                     estado_visor: str = Form("", alias="visor")):
+    """El chat escrito con un archivo (foto, PDF, Excel o Word). Contesta con el mismo flujo que /api/chat.
+
+    Es solo de la app: desde un panel (token de Supabase) no, porque alli la conversacion puede ser la
+    de una reunion con un cliente (presentacion.PANEL_CLIENTE), que nunca se mezcla con la de la persona.
+    """
+    if getattr(peticion_http.state, "token_panel", None):
+        return JSONResponse(status_code=403, content={"error": "Los archivos se adjuntan desde la app de Jarvis."})
+    usuario = peticion_http.state.usuario
+    contenido = archivo.file.read(chat_archivos.MAX_DOCUMENTO + 1)
+    try:
+        datos = chat_archivos.revisar(archivo.filename, contenido)
+    except chat_archivos.ErrorArchivo as error:
+        return JSONResponse(status_code=error.status, content={"error": str(error)})
+    extra = _texto_de_contexto(usuario, contexto)
+    estado_visor = estado_visor if estado_visor in visor.ESTADOS else ""
+    if estado_visor:
+        extra = (extra + "\n\n" if extra else "") + visor.INSTRUCCION
+    dispositivo = peticion_http.state.dispositivo
+
+    def flujo():
+        yield cerebro.evento_sse({"tipo": "leyendo", "dato": datos["nombre"]})
+        try:
+            lectura = chat_archivos.leer(datos, contenido, mensaje, usuario)
+        except chat_archivos.ErrorArchivo as error:
+            yield cerebro.evento_sse({"tipo": "error", "dato": str(error)})
+            return
+        # Se carga despues de leer (tarda unos segundos): lo que haya entrado mientras tanto no se pierde.
+        mensajes = memoria.cargar_conversacion(usuario.id)
+        mensajes.append(chat_archivos.turno(mensaje, datos, lectura))
+        for evento in cerebro.responder(mensajes, usuario, extra, dispositivo,
+                                           **({"estado_visor": estado_visor} if estado_visor else {})):
+            yield cerebro.evento_sse(evento)
 
     return StreamingResponse(
         flujo(),
@@ -1186,10 +1239,14 @@ async def negociar_voz(peticion: Request):
         abierto = _texto_de_contexto(peticion.state.usuario, peticion.query_params.get("contexto", ""))
         if abierto:
             extra += "\n\n" + abierto
+    con_visor = peticion.query_params.get("visor") == "1" and not getattr(peticion.state, "token_panel", None)
+    if con_visor:   # la app: su pantalla tiene el visor de fotos
+        extra = visor.INSTRUCCION
 
     try:
         respuesta = cerebro.negociar_webrtc(oferta, peticion.state.usuario, extra,
-                                            apagable=peticion.query_params.get("apagar") == "1")
+                                            apagable=peticion.query_params.get("apagar") == "1",
+                                            **({"con_visor": True} if con_visor else {}))
     except Exception as error:  # noqa: BLE001
         return JSONResponse(status_code=502, content={"error": str(error)})
     voz_registro.al_log(peticion.state.dispositivo, "sesion de voz", "abierta")
@@ -1649,6 +1706,20 @@ async def factura_para_cotizaciones(peticion: Request):
         return JSONResponse(status_code=502, content={"error": "No se pudo leer Nueva Data JH."})
 
 
+@app.get("/api/compras-jh/descubrir")
+async def descubrir_compras_jh():
+    """Columnas, filas, fechas y una muestra de las tablas de compras de JH (compras_jh.py).
+
+    Para armar el Agente de compras de JH: se abre una vez, con la sesion de quien
+    administra Jarvis (acceso.exige_admin). Solo corre consultas fijas de solo lectura.
+    """
+    try:
+        return await run_in_threadpool(compras_jh.descubrir)
+    except Exception as error:  # noqa: BLE001 - el detalle va al log
+        print(f"  Compras JH: no pude leer el esquema: {type(error).__name__}: {error}")
+        return JSONResponse(status_code=502, content={"error": fuentes.explicar(error)})
+
+
 def _clave_de_camila(peticion: Request) -> JSONResponse | None:
     """404 si el puente de Camila no esta configurado, 401 si la clave no es la suya."""
     if not puente_camila.configurado():
@@ -2049,8 +2120,8 @@ def archivo_del_avatar(organizacion_id: str, archivo: str, peticion: Request):
 
 class ReglasDeAviso(BaseModel):
     reglas: str = ""
-    whatsapp: str = ""
     activo: bool = True
+    al_tocar: str | None = None
 
 
 def _pagina_simple(titulo: str, mensaje: str, status: int) -> HTMLResponse:
@@ -2118,8 +2189,8 @@ def ver_reglas(peticion: Request):
 @app.put("/api/integraciones/gmail/reglas")
 def guardar_reglas(peticion: Request, datos: ReglasDeAviso):
     try:
-        return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas,
-                                            datos.whatsapp, datos.activo)
+        return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas, datos.activo,
+                                            datos.al_tocar)
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
 
@@ -2403,6 +2474,13 @@ def probar_aviso_del_telefono(peticion: Request):
     id_entrega, nueva = entrega.prueba_telefono(peticion.state.usuario.id)
     return {"ok": True, "id": id_entrega, "nueva": nueva,
             "contacto": avisos_telefono.diagnostico(peticion.state.usuario.id)}
+
+
+@app.get("/api/avisos/{id_aviso}/al-tocar")
+def al_tocar_un_aviso(id_aviso: str, peticion: Request):
+    """Que hace la app al tocar esa notificacion: Jarvis escuchando o abrir la vista (avisos.al_tocar)."""
+    datos = avisos.al_tocar(peticion.state.usuario.id, id_aviso)
+    return datos or JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
 
 
 @app.post("/api/avisos/{id_aviso}/visto")

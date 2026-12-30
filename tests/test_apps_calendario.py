@@ -38,8 +38,8 @@ def test_calendarios(api):
          "accessRole": "reader"}]})
     principal, feriados = apps_calendario.calendarios("t")
     assert principal == {"id": "yo@gmail.com", "nombre": "yo@gmail.com", "color": "#9fe1e7", "texto": "#000000",
-                         "principal": True, "puede_editar": True}
-    assert feriados["nombre"] == "Feriados" and not feriados["puede_editar"] and not feriados["principal"]
+                         "principal": True, "puede_editar": True, "feriados": False}
+    assert feriados["feriados"] and feriados["nombre"] == "Feriados" and not feriados["puede_editar"] and not feriados["principal"]
 
 
 def evento(**extra):
@@ -83,8 +83,11 @@ def test_eventos_de_varios_calendarios_en_paralelo(monkeypatch):
         return [{"id": cal + "-1", "inicio": "2026-11-24T09:00:00-04:00"}]
 
     monkeypatch.setattr(apps_calendario, "eventos", eventos)
-    lista = apps_calendario.eventos_de("t", [("a", True), ("malo", True), ("b", False)], "d", "h")
-    assert sorted(e["id"] for e in lista) == ["a-1", "b-1"]
+    fallidos = []
+    lista = apps_calendario.eventos_de("t", [("a", True), ("malo", True), ("b", False)], "d", "h", fallidos)
+    assert sorted(e["id"] for e in lista) == ["a-1", "b-1"] and fallidos == ["malo"]
+    with pytest.raises(google_calendario.ErrorGoogleCalendario):   # sin ninguno bueno, no es "agenda vacia"
+        apps_calendario.eventos_de("t", [("malo", True)], "d", "h")
 
 
 def test_crear_con_meet_invitados_y_aviso(api):

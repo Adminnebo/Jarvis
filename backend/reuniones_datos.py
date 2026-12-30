@@ -73,6 +73,14 @@ def puede_ver(reunion_id: str, usuario_id: str) -> bool:
     return usuario_id in interesados(reunion_id)
 
 
+def dueno(reunion_id: str) -> str | None:
+    """Quien la creó: el primero que quedó anotado (en una presencial, quien graba)."""
+    with basedatos.conexion() as con:
+        f = con.execute("SELECT usuario_id FROM reunion_interesados WHERE reunion_id = ? ORDER BY rowid LIMIT 1",
+                        (reunion_id,)).fetchone()
+    return f[0] if f else None
+
+
 def listar_de(usuario_id: str, limite: int = 100) -> list[dict]:
     with basedatos.conexion() as con:
         filas = con.execute(

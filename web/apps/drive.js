@@ -13,7 +13,7 @@ const estado = {
   elegido: null, turno: 0, volverA: null,
 };
 
-const estructura = enEstructura("drive", { refrescar: () => cargar(), abrir: (id) => abrirArchivo(id) });
+const estructura = enEstructura("drive", { refrescar: () => cargar(), abrir: (id) => abrirArchivo(id), atras: () => cerrarPrevia() || cerrarDetalle() });
 
 // ---------------------------------------------------------------- iconos
 

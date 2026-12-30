@@ -189,8 +189,8 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, app)
     );
 
-    -- Que correos le importan a cada persona (texto libre para la IA) y a que
-    -- WhatsApp avisarle. Ver avisos.py.
+    -- Que correos le importan a cada persona (texto libre para la IA). Ver avisos.py.
+    -- whatsapp: ya no se usa (los avisos llegan solo por la app desde 2026-12-30).
     CREATE TABLE IF NOT EXISTS reglas_aviso (
         usuario_id TEXT PRIMARY KEY,
         reglas TEXT NOT NULL DEFAULT '',
@@ -307,6 +307,15 @@ _ESQUEMA = """
         probado REAL NOT NULL,
         telefono TEXT,
         PRIMARY KEY (instancia, jid)
+    );
+
+    -- Entregado / leido de lo que cada persona mando, para la lista de chats (whatsapp_lista.py).
+    CREATE TABLE IF NOT EXISTS whatsapp_marcas (
+        usuario_id TEXT NOT NULL,
+        mensaje_id TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        cuando REAL NOT NULL,
+        PRIMARY KEY (usuario_id, mensaje_id)
     );
 
     -- La agenda del telefono de cada persona (la manda la app de Android): el nombre con
@@ -494,8 +503,8 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_entregas_usuario ON entregas (usuario_id, visto, creado);
 
-    -- Por donde le llega a cada persona lo de entrega.py. Sin fila: campanita y telefono si,
-    -- WhatsApp no (es opt-in y solo a su propio numero, el de Avisos).
+    -- Por donde le llega a cada persona lo de entrega.py. Sin fila: campanita y telefono si.
+    -- whatsapp: ya no se usa (2026-12-30).
     CREATE TABLE IF NOT EXISTS entrega_canales (
         usuario_id TEXT PRIMARY KEY,
         app INTEGER NOT NULL DEFAULT 1,
@@ -709,6 +718,8 @@ _COLUMNAS_NUEVAS = (
     ("dispositivos", "version_code", "INTEGER"),   # version de la app del reloj (v2.3+ la dice; reloj_version.py)
     ("dispositivos", "version_nombre", "TEXT"),    # «2.3»
     ("dispositivos", "version_visto", "TEXT"),     # cuando la dijo por ultima vez distinta
+    ("avisos", "telefono", "INTEGER"),         # 1 = va a la barra del telefono (NULL = de antes de 2026-12-30)
+    ("reglas_aviso", "al_tocar", "TEXT"),      # voz / abrir (NULL = voz)
 )
 
 

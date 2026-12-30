@@ -75,8 +75,7 @@ def test_reuniones_de_meet_y_teams_con_la_clave_del_aviso(monkeypatch):
     telefono_programados.programados("u1")
     assert pedidos == ["outlook", "google"]   # la segunda vez, del cache: no se le pide otra vez al calendario
     # el aviso que crea calendario.py despues trae la misma clave
-    avisos.crear("u1", f"reunion:e1@{inicio.isoformat()}", None, "Revision", "", "10:00 · Revision",
-                 con_whatsapp=False, tipo="reunion", app="outlook")
+    avisos.crear("u1", f"reunion:e1@{inicio.isoformat()}", None, "Revision", "", "10:00 · Revision", tipo="reunion", app="outlook")
     (r,) = avisos_telefono.reuniones_para_el_telefono("u1")
     assert r["clave"] == p["clave"]
 

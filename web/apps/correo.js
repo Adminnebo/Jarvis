@@ -6,9 +6,12 @@
    Ver docs/superpowers/specs/2026-11-23-apps-correo-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { pintarSelector } from "./selector-cuenta.js";
+import { cerrarCapa, soltarHistorial } from "/atras.js";
 import { pedir as pedirTexto } from "/dialogo.js";
 
 const estructura = enEstructura("correo", {
+  atras,
   refrescar: () => { cargarEtiquetas(); if (!estado.abierto) cargarLista(false, true); },
   abrir: (id) => abrirDesdeFuera(String(id || "")),
 });
@@ -186,24 +189,10 @@ function pintarMenu() {
   pintarBuzones();
 }
 
-/** Gmail / Outlook: solo si la persona tiene los dos conectados. */
+/** Gmail / Outlook, arriba y a la vista: solo si la persona tiene los dos conectados. */
 function pintarBuzones() {
-  const caja = $("buzones");
-  caja.hidden = estado.buzones.length < 2;
-  caja.innerHTML = "";
-  for (const b of estado.buzones) {
-    const boton = document.createElement("button");
-    boton.type = "button";
-    boton.setAttribute("role", "tab");
-    boton.setAttribute("aria-selected", String(b.id === estado.buzon));
-    boton.className = b.id === estado.buzon ? "activa" : "";
-    boton.title = b.cuenta || b.nombre;
-    const n = estado.noLeidos[b.id];
-    boton.innerHTML = `${esc(b.nombre)}<span class="n">${n ? (n > 99 ? "99+" : n) : ""}</span>`;
-    if (n) boton.setAttribute("aria-label", `${b.nombre}, ${n} sin leer`);
-    boton.addEventListener("click", () => { document.body.classList.remove("menu-abierto"); cambiarBuzon(b.id); });
-    caja.appendChild(boton);
-  }
+  pintarSelector($("buzones"), estado.buzones.map((b) => ({ id: b.id, nombre: b.nombre, titulo: b.cuenta || b.nombre,
+    numero: estado.noLeidos[b.id] })), estado.buzon, (id) => { document.body.classList.remove("menu-abierto"); cambiarBuzon(id); });
 }
 function itemMenu(id, nombre, icono, cuenta) {
   const li = document.createElement("li");
@@ -590,6 +579,15 @@ function cerrarHilo(volverAtras = true) {
   document.body.classList.remove("leyendo");
   pintarLista();
   if (volverAtras && history.state?.hilo) history.back();
+}
+/** El boton atras del telefono. El redactor se cierra con su boton: guarda el borrador. */
+function atras() {
+  if (cerrarCapa([["capa-etiquetas", cerrarMover], ["redactor", () => $("redactor-cerrar").click()]])) return true;
+  if (document.body.classList.contains("menu-abierto")) { document.body.classList.remove("menu-abierto"); return true; }
+  if (!estado.abierto) return false;
+  soltarHistorial();
+  cerrarHilo(false);
+  return true;
 }
 $("btn-volver").addEventListener("click", () => cerrarHilo());
 window.addEventListener("popstate", () => { if (estado.abierto) cerrarHilo(false); });

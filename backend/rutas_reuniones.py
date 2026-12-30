@@ -166,6 +166,7 @@ def detalle(reunion_id: str, peticion: Request):
     if r is None or not rd.puede_ver(reunion_id, peticion.state.usuario.id):
         return JSONResponse(status_code=404, content={"error": "No existe."})
     salida = _publica(r, completa=True)
+    salida["puede_titular"] = reuniones.puede_titular(r, peticion.state.usuario.id)
     salida["tareas_google"] = sorted(google_tareas.mandadas(reunion_id, peticion.state.usuario.id))
     return salida
 
@@ -191,6 +192,22 @@ def tareas_a_google(reunion_id: str, peticion: Request):
     else:
         mensaje = f"Listo: mandé {hecho['creadas']} {'tarea' if hecho['creadas'] == 1 else 'tareas'} a tu Google Tasks."
     return {"mensaje": mensaje, **hecho}
+
+
+class Titulo(BaseModel):
+    titulo: str
+
+
+FALLOS_TITULO = {"no_existe": (404, "No existe."), "vacio": (400, "Escribe un título."),
+                 "permiso": (403, "Solo quien grabó la reunión puede cambiar el título.")}
+
+
+@router.put("/api/reuniones/{reunion_id}/titulo")
+def titulo(reunion_id: str, peticion: Request, datos: Titulo):
+    if fallo := reuniones.titular(peticion.state.usuario.id, reunion_id, datos.titulo):
+        codigo, texto = FALLOS_TITULO[fallo]
+        return JSONResponse(status_code=codigo, content={"error": texto})
+    return {"titulo": rd.obtener(reunion_id)["titulo"]}
 
 
 class Renombre(BaseModel):

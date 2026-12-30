@@ -11,6 +11,7 @@ import { iniciar as iniciarUbicacion } from "/ubicacion.js";
 import { reportarVersion } from "/app-movil.js";
 import * as cajon from "/cajon.js";
 import { iniciar as iniciarTeclado } from "/teclado.js";
+import { cerrarDialogo } from "/atras.js";
 
 const $ = (id) => document.getElementById(id);
 const esCelular = () => matchMedia("(max-width: 900px)").matches;
@@ -167,13 +168,46 @@ async function abrirEntregaPorId(id) {
   }
 }
 
-/** Una notificacion del telefono sin chat: la de una reunion que empieza abre el Calendario. */
-async function abrirAvisoSinChat(id) {
+/** Manda un mensaje a la vista: si su marco recien se crea, espera a que cargue (si no, se pierde). */
+function mandarALaVista(id, mensaje) {
+  const marco = estado.marcos.get(id);
+  const mandar = () => marco.contentWindow?.postMessage(mensaje, location.origin);
+  if (marco.contentDocument?.readyState === "complete" && marco.contentWindow?.location.href !== "about:blank") setTimeout(mandar, 50);
+  else marco.addEventListener("load", () => setTimeout(mandar, 400), { once: true });
+}
+
+/** Una notificacion tocada (APK o Web Push) que no es de las de Jarvis («jv…»). El servidor dice que
+    hacer (avisos.al_tocar): Jarvis escuchando y sabiendo de que aviso se habla, o abrir la vista.
+    `siFalla`: lo que se abre si no se pudo preguntar. */
+async function tocarAviso(id, siFalla) {
+  let a;
   try {
-    const { avisos } = await (await fetch("/api/avisos")).json();
-    if ((avisos || []).find((a) => a.id === id)?.tipo === "reunion") { ir("calendario"); return; }
-  } catch { /* sin lista: como antes */ }
-  abrirChatDeWhatsApp("");
+    const r = await fetch(`/api/avisos/${encodeURIComponent(id)}/al-tocar`);
+    if (!r.ok) throw new Error(`aviso ${r.status}`);
+    a = await r.json();
+  } catch { siFalla(); return; }
+  if (a.hacer === "voz") { hablarDelAviso(a); return; }
+  if (a.tipo === "reunion") ir("calendario");
+  else if (a.tipo === "sistema" && a.app !== "reuniones") abrirPanel("integraciones");   // «Reconecta tu…»
+  else if (a.tipo === "sala" && a.asunto.startsWith(`${location.origin}/`)) location.assign(a.asunto);
+  else if (a.app === "reuniones") {
+    try { sessionStorage.setItem("jarvis-reunion-abrir", a.hilo); } catch { /* sin storage */ }
+    ir("reuniones");
+    mandarALaVista("reuniones", { tipo: "abrir", id: a.hilo });
+  } else if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
+  else { ir("correo"); if (a.hilo) mandarALaVista("correo", { tipo: "abrir", id: a.hilo }); }
+}
+
+/** Jarvis a la vista, con la etiqueta «Sobre: chat con Ana» y ya escuchando. El aviso queda como lo
+    ultimo que la persona tenia abierto: al entrar a otra app se reemplaza solo. */
+function hablarDelAviso({ contexto: texto, corto }) {
+  estado.contextos.set("aviso", { texto, corto });
+  estado.ultimaApp = "aviso";
+  estado.contextoQuitado = false;
+  ir("jarvis");
+  pintarChip();
+  const ctx = estado.contextos.get("aviso");
+  mandarALaVista("jarvis", { tipo: "hablar", texto: ctx.texto, corto: ctx.corto });
 }
 
 /** Abre un chat de WhatsApp (o solo la vista, sin jid). Si el marco aun no existe, el chat
@@ -438,9 +472,34 @@ $("btn-ajustes").addEventListener("click", (e) => cajon.abrir({ pagina: "ajustes
 $("btn-avisos").addEventListener("click", (e) => abrirAvisos(e.currentTarget));
 $("btn-mas").addEventListener("click", (e) => cajon.abrir({ boton: e.currentTarget }));
 
+/** Lo que la vista de ahora tenga abierto (un chat, un correo, un panel): lo cierra ella. */
+function atrasEnLaVista() {
+  try { return !!estado.marcos.get(estado.vista)?.contentWindow?.jarvisAtras?.(); } catch { return false; }
+}
+
+/** En la pantalla principal de Jarvis, el primer atras avisa y el segundo sale. */
+const PARA_SALIR = 2500;
+let avisoDeSalir = null;
+function salirConDos() {
+  if (avisoDeSalir) {
+    clearTimeout(avisoDeSalir);
+    avisoDeSalir = null;
+    $("aviso-salir").hidden = true;
+    return false;   // MainActivity sale
+  }
+  $("aviso-salir").hidden = false;
+  avisoDeSalir = setTimeout(() => { avisoDeSalir = null; $("aviso-salir").hidden = true; }, PARA_SALIR);
+  return true;
+}
+
 /** El boton atras de Android (MainActivity del APK lo pregunta antes de salir de la app):
-    cierra lo que este encima. Devuelve si hizo algo. */
-window.jarvisAtras = () => cajon.atras() || cerrarMenus();
+    cierra lo que este encima; si no hay nada, vuelve a la pantalla principal de Jarvis; y
+    ahi pide otro atras para salir. Devuelve si hizo algo. */
+window.jarvisAtras = () => {
+  if (cerrarDialogo() || cajon.atras() || cerrarMenus() || atrasEnLaVista()) return true;
+  if (estado.vista !== "jarvis") { ir("jarvis"); return true; }
+  return salirConDos();
+};
 
 // ---------------------------------------------------------------- Jarvis rapido
 
@@ -583,7 +642,7 @@ function dentroDeOtraEstructura() {
   }
 }
 
-/** Una direccion de Jarvis («/#recordatorios», «/?chat=<jid>#whatsapp»): la de una notificacion
+/** Una direccion de Jarvis («/#recordatorios», «/?aviso=<id>#whatsapp»): la de una notificacion
     Web Push tocada (sw.js). Abre esa vista; Al día se refresca y el chat se abre. */
 function abrirDireccion(direccion) {
   let destino;
@@ -591,7 +650,9 @@ function abrirDireccion(direccion) {
   if (destino.origin !== location.origin) return;
   const vista = destino.hash.replace("#", "");
   const chat = destino.searchParams.get("chat");
-  if (vista === "whatsapp") abrirChatDeWhatsApp(chat);
+  const aviso = destino.searchParams.get("aviso");
+  if (aviso) tocarAviso(aviso, () => ir(vista || "jarvis"));
+  else if (vista === "whatsapp") abrirChatDeWhatsApp(chat);
   else if (vista === "aldia") abrirDeJarvis();
   else if (vista === "integraciones") abrirPanel("integraciones");
   else if (VISTAS.some((v) => v.id === vista)) ir(vista);
@@ -599,10 +660,10 @@ function abrirDireccion(direccion) {
   cargarAvisos();
 }
 
-// Abierta desde una notificacion con la app cerrada (sw.js abre «/?chat=…#whatsapp»): el chat
+// Abierta desde una notificacion con la app cerrada (sw.js abre «/?aviso=…#whatsapp»): el aviso
 // se saca de la direccion antes de crear los marcos (/asistente recibe location.search).
 let pedidoDeInicio = null;
-if (new URLSearchParams(location.search).has("chat")) {
+if (["chat", "aviso"].some((c) => new URLSearchParams(location.search).has(c))) {
   pedidoDeInicio = location.pathname + location.search + location.hash;
   history.replaceState(null, "", "/" + location.hash);
 }
@@ -618,13 +679,13 @@ async function arrancar() {
   else ir(vistaDeLaDireccion(), { empujar: false });
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   reportarVersion();   // en el APK: Jarvis sabe que version tiene y avisa si hay una nueva (app-movil.js)
-  // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, el chat.
+  // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, tocarAviso.
   alTocarUnAviso((jid, aviso, tipo) => {
     if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso);
     else if (!aviso && tipo === "reunion") ir("calendario");      // salió por una alarma del teléfono (v15)
     else if (!aviso && tipo) abrirDeJarvis();                      // recordatorio o «Al día» por alarma
-    else if (!jid) abrirAvisoSinChat(aviso);
-    else abrirChatDeWhatsApp(jid);
+    else if (aviso) tocarAviso(aviso, () => abrirChatDeWhatsApp(jid || ""));
+    else abrirChatDeWhatsApp(jid || "");
     cargarAvisos();
   });
   // Web Push (fuera del APK): el service worker, abrir lo tocado y ofrecerlas en la app de inicio.

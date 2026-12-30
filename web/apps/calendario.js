@@ -1,10 +1,14 @@
 /* Calendario dentro de Jarvis (/apps/calendario). Todo pasa por /api/apps/calendario
-   (Jarvis habla con Google con el token de la persona). Al dia: cada 60 s se pide el rango.
+   (Jarvis habla con Google y con Outlook por la persona). Con las dos cuentas se ven juntas y
+   arriba se elige: Todos, Google u Outlook. Al dia: cada 60 s se pide el rango.
    Ver docs/superpowers/specs/2026-11-23-apps-calendario-design.md. */
 
 import { enEstructura } from "./comun.js";
+import { cerrarCapa } from "/atras.js";
+import { sinFeriadosRepetidos } from "./feriados.js";
+import { pintarSelector } from "./selector-cuenta.js";
 
-const estructura = enEstructura("calendario", { refrescar: () => cargarEventos(true) });
+const estructura = enEstructura("calendario", { refrescar: () => cargarEventos(true), atras });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/apps/calendario";
@@ -17,8 +21,12 @@ const estado = {
   vista: esCelular() ? "agenda" : "semana",
   fecha: hoy(),
   calendarios: [], ocultos: new Set(leerOcultos()),
-  eventos: [], cuenta: "", cargando: 0, ocupado: false,
+  eventos: [], cargando: 0, ocupado: false,
+  cuentas: [], elegida: leerElegida(),           // las conectadas, y la que se ve ("todos" o su id)
+  porReconectar: [], fallasLista: [], fallasEventos: [], cerradas: new Set(),
 };
+const NOMBRE = { google: "Google", outlook: "Outlook" };
+const MARCA = { google: "G", outlook: "O" };
 
 // ---------------------------------------------------------------- fechas
 
@@ -74,6 +82,17 @@ const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const enlazar = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 function leerOcultos() { try { return JSON.parse(localStorage.getItem("calendario-ocultos") || "[]"); } catch { return []; } }
 function guardarOcultos() { try { localStorage.setItem("calendario-ocultos", JSON.stringify([...estado.ocultos])); } catch { /* sin almacenamiento */ } }
+function leerElegida() { try { return localStorage.getItem("calendario-cuenta") || "todos"; } catch { return "todos"; } }
+const cuentaDe = (id) => (String(id).startsWith("o:") ? "outlook" : "google");   // por el id de su calendario
+const variasCuentas = () => estado.cuentas.length > 1;
+const cuentaVisible = () => (variasCuentas() && estado.cuentas.some((c) => c.id === estado.elegida) ? estado.elegida : "todos");
+const seVe = (calendario) => cuentaVisible() === "todos" || cuentaDe(calendario) === cuentaVisible();
+/** La letra de su cuenta, solo cuando se ven las dos mezcladas. */
+function marcaDe(e) {
+  if (!variasCuentas() || cuentaVisible() !== "todos") return "";
+  const c = cuentaDe(e.calendario);
+  return `<i class="marca-cuenta" role="img" aria-label="${NOMBRE[c]}" title="${NOMBRE[c]}">${MARCA[c]}</i> `;
+}
 const calendarioDe = (id) => estado.calendarios.find((c) => c.id === id);
 const colorDe = (e) => e.color || calendarioDe(e.calendario)?.color || "#039be5";
 function textoSobre(color) {
@@ -95,28 +114,85 @@ async function pedir(ruta, opciones = {}) {
   const r = await fetch(API + ruta, opciones);
   let datos = {};
   try { datos = await r.json(); } catch { /* sin cuerpo */ }
-  if (r.status === 409 && datos.conectar) { mostrarConectar(datos.reconectar); throw new Error(datos.error); }
+  if (r.status === 409 && datos.conectar) { if (!variasCuentas()) mostrarConectar(datos); throw new Error(datos.error); }
   if (!r.ok) throw new Error(datos.error || `Error ${r.status}`);
   return datos;
 }
 const json = (metodo, cuerpo) => ({ method: metodo, headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
 
-function mostrarConectar(reconectar) {
+function mostrarConectar({ reconectar, cuenta, outlook_disponible: conOutlook }) {
   $("conectar").hidden = false;
-  if (reconectar) $("conectar-texto").textContent = "Vuelve a conectar tu Google y marca la casilla del calendario para ver tu agenda en Jarvis.";
+  $("conectar-google").hidden = cuenta === "outlook";
+  $("conectar-outlook").hidden = cuenta !== "outlook" && !conOutlook;
+  if (cuenta === "outlook") $("conectar-texto").textContent = "Vuelve a conectar tu Outlook para ver tu agenda en Jarvis.";
+  else if (reconectar) $("conectar-texto").textContent = "Vuelve a conectar tu Google y marca la casilla del calendario para ver tu agenda en Jarvis.";
+  else if (conOutlook) $("conectar-texto").textContent = "Conecta tu Outlook, o tu Google marcando la casilla del calendario, para ver y organizar tu agenda sin salir de Jarvis.";
+}
+
+// ---------------------------------------------------------------- cuentas
+
+function pintarCuentas() {
+  const fallando = new Set(fallas().map((f) => f.cuenta));
+  pintarSelector($("cuentas"), variasCuentas() ? [{ id: "todos", nombre: "Todos" },
+    ...estado.cuentas.map((c) => ({ id: c.id, nombre: c.nombre, titulo: c.cuenta, marca: MARCA[c.id], falla: fallando.has(c.id) }))] : [],
+  cuentaVisible(), elegirCuenta);
+}
+function elegirCuenta(id) {
+  estado.elegida = id;
+  try { localStorage.setItem("calendario-cuenta", id); } catch { /* sin almacenamiento: se elige cada vez */ }
+  pintarCuentas();
+  pintarCalendarios();
+  pintar();
+}
+
+/** Lo que fallo, una linea por cuenta. */
+function fallas() {
+  const vistas = new Set();
+  return [...estado.porReconectar, ...estado.fallasLista, ...estado.fallasEventos]
+    .filter((f) => !vistas.has(f.cuenta) && vistas.add(f.cuenta));
+}
+/** Dice cual cuenta fallo; la otra se sigue viendo. */
+function pintarFallas() {
+  const caja = $("fallas");
+  const visibles = fallas().filter((f) => !estado.cerradas.has(f.cuenta + f.mensaje));
+  const firma = JSON.stringify(visibles);
+  if (caja.dataset.firma === firma) return;   // sin cambios: el lector de pantalla no lo repite cada minuto
+  caja.dataset.firma = firma;
+  caja.hidden = !visibles.length;
+  caja.innerHTML = "";
+  for (const f of visibles) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${f.mensaje.includes(f.nombre) ? "" : `<b>${esc(f.nombre)}:</b> `}${esc(f.mensaje)}</span>${f.enlace
+      ? `<a href="${esc(f.enlace)}" target="_top">Reconectar</a>` : '<button type="button" data-f="otra">Reintentar</button>'}
+      <button type="button" class="icono" data-f="cerrar" aria-label="Cerrar aviso">${svg("cerrar")}</button>`;
+    li.querySelector('[data-f="otra"]')?.addEventListener("click", () => cargarEventos());
+    li.querySelector('[data-f="cerrar"]').addEventListener("click", () => { estado.cerradas.add(f.cuenta + f.mensaje); pintarFallas(); });
+    caja.appendChild(li);
+  }
 }
 
 // ---------------------------------------------------------------- datos
 
+async function cargarCalendarios() {
+  const r = await pedir("/calendarios");
+  estado.calendarios = r.calendarios;
+  estado.fallasLista = r.fallas || [];
+  pintarCalendarios();
+}
+
 async function cargarEventos(silencioso = false) {
   const { inicio, fin } = rango();
-  const visibles = estado.calendarios.filter((c) => !estado.ocultos.has(c.id)).map((c) => c.id);
   const turno = ++estado.cargando;
-  if (!visibles.length) { estado.eventos = []; pintar(); return; }
   try {
-    const { eventos } = await pedir(`/eventos?desde=${encodeURIComponent(inicio.toISOString())}&hasta=${encodeURIComponent(fin.toISOString())}&calendarios=${encodeURIComponent(visibles.join(","))}`);
+    if (estado.fallasLista.length) await cargarCalendarios();   // la cuenta que no dio su lista, otra vez
+    const visibles = estado.calendarios.filter((c) => !estado.ocultos.has(c.id)).map((c) => c.id);
+    const { eventos, fallas: nuevas } = visibles.length ? await pedir(`/eventos?desde=${encodeURIComponent(inicio.toISOString())}&hasta=${encodeURIComponent(fin.toISOString())}&calendarios=${encodeURIComponent(visibles.join(","))}`)
+      : { eventos: [] };
     if (turno !== estado.cargando || estado.ocupado) return;   // llego una respuesta vieja, o se esta arrastrando
     estado.eventos = eventos;
+    estado.fallasEventos = nuevas || [];
+    pintarCuentas();
+    pintarFallas();
     pintar();
   } catch (error) {
     if (!silencioso) avisar(error.message);
@@ -124,7 +200,8 @@ async function cargarEventos(silencioso = false) {
 }
 
 function eventosVisibles() {
-  return estado.eventos.filter((e) => !estado.ocultos.has(e.calendario));
+  return sinFeriadosRepetidos(estado.eventos.filter((e) => !estado.ocultos.has(e.calendario) && seVe(e.calendario)),
+    (id) => Boolean(calendarioDe(id)?.feriados));
 }
 
 // ---------------------------------------------------------------- menu lateral
@@ -159,7 +236,15 @@ function pintarMini() {
 function pintarCalendarios() {
   const lista = $("lista-cal");
   lista.innerHTML = "";
-  for (const c of estado.calendarios) {
+  let grupo = "";
+  for (const c of estado.calendarios.filter((x) => seVe(x.id))) {
+    if (variasCuentas() && cuentaDe(c.id) !== grupo) {
+      grupo = cuentaDe(c.id);
+      const cabeza = document.createElement("li");
+      cabeza.className = "lista-cuenta";
+      cabeza.innerHTML = `<b>${NOMBRE[grupo]}</b> <span>${esc(estado.cuentas.find((x) => x.id === grupo)?.cuenta || "")}</span>`;
+      lista.appendChild(cabeza);
+    }
     const li = document.createElement("li");
     li.innerHTML = `<label><input type="checkbox"${estado.ocultos.has(c.id) ? "" : " checked"} style="accent-color:${esc(c.color)}"><span>${esc(c.nombre)}</span></label>`;
     li.querySelector("input").addEventListener("change", (e) => {
@@ -241,7 +326,7 @@ function pintarSemana(centro) {
         chip.className = "chip" + claseRespuesta(e);
         chip.style.background = colorDe(e);
         chip.style.color = textoSobre(colorDe(e));
-        chip.textContent = e.titulo;
+        chip.innerHTML = marcaDe(e) + esc(e.titulo);
         chip.addEventListener("click", (ev) => abrirTarjeta(e, ev.currentTarget));
         centro.querySelector(`.sem-todo .celda[data-dia="${ymd(d)}"]`).appendChild(chip);
       }
@@ -278,7 +363,7 @@ function bloqueEvento({ e, ini, fin, col, cols }) {
   div.style.width = `calc(${(1 / cols) * 100}% - ${col === cols - 1 ? 6 : 2}px)`;
   div.style.background = colorDe(e);
   div.style.color = textoSobre(colorDe(e));
-  div.innerHTML = `<div class="t">${esc(e.titulo)}</div><div class="h">${esc(etiquetaEvento(e))}</div>${e.puede_editar ? '<div class="estirar"></div>' : ""}`;
+  div.innerHTML = `<div class="t">${marcaDe(e)}${esc(e.titulo)}</div><div class="h">${esc(etiquetaEvento(e))}</div>${e.puede_editar ? '<div class="estirar"></div>' : ""}`;
   div.dataset.id = e.id;
   prepararMover(div, e);
   return div;
@@ -302,8 +387,8 @@ function pintarMes(centro) {
       const largo = e.todo_el_dia || finDe(e) - inicioDe(e) >= DIA_MS;
       chip.className = "chip" + (largo ? "" : " punto") + claseRespuesta(e);
       chip.style.setProperty("--c", colorDe(e));
-      if (largo) { chip.style.background = colorDe(e); chip.style.color = textoSobre(colorDe(e)); chip.textContent = e.titulo; }
-      else chip.innerHTML = `<span class="h">${esc(horaTexto(inicioDe(e)))}</span><span>${esc(e.titulo)}</span>`;
+      if (largo) { chip.style.background = colorDe(e); chip.style.color = textoSobre(colorDe(e)); chip.innerHTML = marcaDe(e) + esc(e.titulo); }
+      else chip.innerHTML = `<span class="h">${esc(horaTexto(inicioDe(e)))}</span><span>${esc(e.titulo)}</span>${marcaDe(e)}`;
       chip.addEventListener("click", (ev) => { ev.stopPropagation(); abrirTarjeta(e, ev.currentTarget); });
       celda.appendChild(chip);
     });
@@ -343,7 +428,7 @@ function pintarAgenda(centro) {
       const item = document.createElement("div");
       item.className = "ag-evento" + claseRespuesta(e);
       if (esCelular()) { item.style.background = colorDe(e); item.style.color = textoSobre(colorDe(e)); }
-      item.innerHTML = `<span class="p" style="background:${esc(colorDe(e))}"></span><span class="h">${esc(etiquetaEvento(e))}</span><span>${esc(e.titulo)}</span>`;
+      item.innerHTML = `<span class="p" style="background:${esc(colorDe(e))}"></span><span class="h">${esc(etiquetaEvento(e))}</span><span>${marcaDe(e)}${esc(e.titulo)}</span>`;
       item.addEventListener("click", (ev) => abrirTarjeta(e, ev.currentTarget));
       fila.querySelector(".ag-lista").appendChild(item);
     }
@@ -391,7 +476,12 @@ function prepararCrear(col, dia) {
   });
 }
 
-const calendarioPrincipal = () => estado.calendarios.find((c) => c.principal && c.puede_editar) || estado.calendarios.find((c) => c.puede_editar);
+/** Donde cae un evento nuevo: el calendario principal de la cuenta que se esta viendo. */
+function calendarioPrincipal() {
+  const donde = estado.calendarios.filter((c) => c.puede_editar && seVe(c.id));
+  return donde.find((c) => c.principal) || donde[0];
+}
+const nombreCalendario = (c) => (variasCuentas() ? `${NOMBRE[cuentaDe(c.id)]} · ${c.nombre}` : c.nombre);
 
 // ---------------------------------------------------------------- mover y estirar
 
@@ -518,7 +608,8 @@ function cuandoTexto(e) {
 
 function abrirTarjeta(e, cerca) {
   cerrarTarjeta();
-  estructura.contexto(`Calendario (Google): evento id ${e.id} en el calendario ${e.calendario}, «${e.titulo}», ${cuandoTexto(e)}`
+  const cuenta = cuentaDe(e.calendario);
+  estructura.contexto(`Calendario (${NOMBRE[cuenta]}): evento id ${e.id} en el calendario ${e.calendario}, «${e.titulo}», ${cuandoTexto(e)}`
     + (e.recurrente ? " (se repite)" : ""), `evento «${String(e.titulo).slice(0, 50)}»`);
   const t = $("tarjeta");
   const marca = { si: "✓", no: "✕", quizas: "?", pendiente: "·" };
@@ -528,13 +619,13 @@ function abrirTarjeta(e, cerca) {
       ${e.puede_editar ? `<button class="icono" data-t="editar" aria-label="Editar">${svg("editar")}</button><button class="icono" data-t="borrar" aria-label="Borrar">${svg("borrar")}</button>` : ""}
       <button class="icono" data-t="cerrar" aria-label="Cerrar">${svg("cerrar")}</button></div>
     <div class="t-fila"><span class="t-cuadro" style="background:${esc(colorDe(e))}"></span><div><div class="t-titulo">${esc(e.titulo)}</div><div class="t-sub">${esc(cuandoTexto(e))}</div></div></div>
-    ${e.meet ? `<div class="t-fila">${svg("video")}<div><a class="boton-meet" href="${esc(e.meet)}" target="_blank" rel="noopener">Unirse con Google Meet</a><div class="t-sub">${esc(e.meet.replace(/^https?:\/\//, ""))}</div></div></div>` : ""}
+    ${e.meet ? `<div class="t-fila">${svg("video")}<div><a class="boton-meet" href="${esc(e.meet)}" target="_blank" rel="noopener">${e.video || cuenta === "google" ? `Unirse con ${esc(e.video || "Google Meet")}` : "Unirse a la videollamada"}</a><div class="t-sub">${esc(e.meet.replace(/^https?:\/\//, ""))}</div></div></div>` : ""}
     ${e.ubicacion ? `<div class="t-fila">${svg("lugar")}<div>${enlazar(e.ubicacion)}</div></div>` : ""}
     ${e.invitados.length ? `<div class="t-fila">${svg("personas")}<div><div>${e.invitados.length} invitado${e.invitados.length === 1 ? "" : "s"}</div>
       ${e.invitados.map((i) => `<div class="t-invitado"><span class="marca">${marca[i.estado] || ""}</span>${esc(i.nombre || i.correo)}${i.organizador ? ' <span class="t-sub">· Organizador</span>' : ""}</div>`).join("")}</div></div>` : ""}
     ${e.descripcion ? `<div class="t-fila">${svg("texto")}<div class="t-desc">${e.descripcion.includes("<") ? limpiarHtml(e.descripcion) : enlazar(e.descripcion)}</div></div>` : ""}
     ${e.aviso_min != null ? `<div class="t-fila">${svg("aviso")}<div>${esc(textoAviso(e.aviso_min))}</div></div>` : ""}
-    <div class="t-fila">${svg("calendario")}<div>${esc(cal?.nombre || e.calendario)}</div></div>
+    <div class="t-fila">${svg("calendario")}<div>${esc(cal ? nombreCalendario(cal) : NOMBRE[cuenta])}</div></div>
     ${e.mi_respuesta && !e.soy_organizador ? `<div class="t-respuesta"><span>¿Asistirás?</span>${["si", "no", "quizas"].map((r) =>
       `<button type="button" data-r="${r}" class="${e.mi_respuesta === r ? "elegida" : ""}">${{ si: "Sí", no: "No", quizas: "Quizás" }[r]}</button>`).join("")}</div>` : ""}`;
   t.hidden = false;
@@ -545,7 +636,7 @@ function abrirTarjeta(e, cerca) {
   t.querySelectorAll("[data-r]").forEach((b) => b.addEventListener("click", () => responder(e, b.dataset.r)));
 }
 
-function limpiarHtml(html) {   // las descripciones de Google traen HTML simple: solo texto y enlaces
+function limpiarHtml(html) {   // las descripciones traen HTML: solo texto y enlaces
   const doc = new DOMParser().parseFromString(html, "text/html");
   const salida = [];
   const recorrer = (n) => {
@@ -553,7 +644,7 @@ function limpiarHtml(html) {   // las descripciones de Google traen HTML simple:
       if (h.nodeType === 3) salida.push(esc(h.textContent));
       else if (h.nodeName === "BR") salida.push("<br>");
       else if (h.nodeName === "A" && /^https?:/i.test(h.getAttribute("href") || "")) salida.push(`<a href="${esc(h.getAttribute("href"))}" target="_blank" rel="noopener noreferrer">${esc(h.textContent)}</a>`);
-      else { recorrer(h); if (["P", "DIV", "LI"].includes(h.nodeName)) salida.push("<br>"); }
+      else if (!["STYLE", "SCRIPT"].includes(h.nodeName)) { recorrer(h); if (["P", "DIV", "LI"].includes(h.nodeName)) salida.push("<br>"); }
     }
   };
   recorrer(doc.body);
@@ -613,7 +704,7 @@ function abrirRapida(borrador, cerca, alCerrar = null) {
     fin: borrador.todo_el_dia ? ymd(borrador.fin) : borrador.fin.toISOString(), invitados: [] };
   t.innerHTML = `<div class="tarjeta-arriba"><button class="icono" data-t="cerrar" aria-label="Cerrar">${svg("cerrar")}</button></div>
     <form class="rapida"><input name="titulo" placeholder="Añade un título" autocomplete="off">
-      <div class="t-sub">${esc(cuandoTexto(e))}</div><div class="t-sub">${esc(cal.nombre)}</div>
+      <div class="t-sub">${esc(cuandoTexto(e))}</div><div class="t-sub">${esc(nombreCalendario(cal))}</div>
       <div class="rapida-botones"><button type="button" data-t="mas">Más opciones</button><button type="submit" class="boton-azul">Guardar</button></div></form>`;
   t.hidden = false;
   alCerrarTarjeta = alCerrar;
@@ -626,6 +717,7 @@ function abrirRapida(borrador, cerca, alCerrar = null) {
 }
 
 async function crearEvento(datos) {
+  if (!seVe(datos.calendario)) elegirCuenta("todos");   // que lo recien creado no quede escondido
   const temporal = { ...datos, id: `tmp-${Date.now()}`, puede_editar: false, invitados: [], mi_respuesta: null, meet: null, ubicacion: datos.ubicacion || "",
     descripcion: datos.descripcion || "", titulo: datos.titulo || "(Sin título)" };
   estado.eventos.push(temporal);
@@ -634,7 +726,8 @@ async function crearEvento(datos) {
     const nuevo = await pedir("/eventos", json("POST", datos));
     Object.assign(temporal, nuevo);
     pintar();
-    avisar("Evento guardado.");
+    avisar(datos.meet && !nuevo.meet && cuentaDe(datos.calendario) === "outlook"
+      ? "Evento guardado, pero tu Outlook no le puso videollamada." : "Evento guardado.");
   } catch (error) {
     estado.eventos = estado.eventos.filter((x) => x !== temporal);
     pintar();
@@ -656,7 +749,7 @@ function abrirEditor(e, nuevo = false) {
   f.hora_inicio.value = e.todo_el_dia ? "09:00" : hhmm(ini);
   f.hora_fin.value = e.todo_el_dia ? "10:00" : hhmm(fin);
   f.calendario.innerHTML = estado.calendarios.filter((c) => c.puede_editar).map((c) =>
-    `<option value="${esc(c.id)}"${c.id === e.calendario ? " selected" : ""}>${esc(c.nombre)}</option>`).join("");
+    `<option value="${esc(c.id)}"${c.id === e.calendario ? " selected" : ""}>${esc(nombreCalendario(c))}</option>`).join("");
   f.calendario.disabled = !nuevo;
   f.invitados.value = (e.invitados || []).filter((i) => !i.yo).map((i) => i.correo).join(", ");
   f.meet.checked = false;
@@ -664,8 +757,13 @@ function abrirEditor(e, nuevo = false) {
   f.ubicacion.value = e.ubicacion || "";
   f.descripcion.value = e.descripcion && e.descripcion.includes("<") ? new DOMParser().parseFromString(e.descripcion, "text/html").body.innerText : e.descripcion || "";
   f.aviso_min.value = e.aviso_min != null ? String(e.aviso_min) : nuevo ? "10" : "";
+  // El enlace de Teams vive en la descripcion: cambiarla desde aqui lo borraria.
+  f.descripcion.closest("label").hidden = Boolean(e.descripcion_fija);
+  $("descripcion-nota").hidden = !e.descripcion_fija;
   $("editor-error").textContent = "";
   ajustarHoras();
+  textoVideo();
+  editando.antes = leerEditor();
   $("capa-editor").hidden = false;
   f.titulo.focus();
 }
@@ -674,10 +772,12 @@ function ajustarHoras() {
   f.hora_inicio.hidden = f.hora_fin.hidden = f.todo_el_dia.checked;
 }
 $("editor").todo_el_dia.addEventListener("change", ajustarHoras);
+function textoVideo() {
+  $("meet-texto").textContent = `Agregar videollamada de ${cuentaDe($("editor").calendario.value) === "outlook" ? "Teams" : "Meet"}`;
+}
+$("editor").calendario.addEventListener("change", textoVideo);
 $("editor-cerrar").addEventListener("click", () => { $("capa-editor").hidden = true; editando = null; });
-$("editor").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  if (!editando) return;
+function leerEditor() {
   const f = $("editor");
   const todo = f.todo_el_dia.checked;
   let inicio, fin;
@@ -688,10 +788,6 @@ $("editor").addEventListener("submit", async (ev) => {
     inicio = new Date(`${f.fecha_inicio.value}T${f.hora_inicio.value || "09:00"}`).toISOString();
     fin = new Date(`${f.fecha_fin.value || f.fecha_inicio.value}T${f.hora_fin.value || "10:00"}`).toISOString();
   }
-  if (new Date(todo ? deYmd(fin) : fin) <= new Date(todo ? deYmd(inicio) : inicio)) {
-    $("editor-error").textContent = "El final tiene que ser después del comienzo.";
-    return;
-  }
   const datos = {
     titulo: f.titulo.value.trim(), inicio, fin, todo_el_dia: todo,
     invitados: f.invitados.value.split(/[,;\s]+/).map((x) => x.trim()).filter((x) => x.includes("@")),
@@ -699,17 +795,34 @@ $("editor").addEventListener("submit", async (ev) => {
   };
   if (f.meet.checked) datos.meet = true;
   if (f.aviso_min.value !== "") datos.aviso_min = Number(f.aviso_min.value);
-  const { e, nuevo } = editando;
+  return datos;
+}
+/** Solo lo que la persona toco: lo demas (salas, formato de la descripcion) se queda como estaba. */
+function soloCambios(antes, datos) {
+  const igual = (k) => JSON.stringify(antes[k]) === JSON.stringify(datos[k]);
+  const cambios = Object.fromEntries(Object.entries(datos).filter(([k]) => !igual(k)));
+  if (!["inicio", "fin", "todo_el_dia"].every(igual)) Object.assign(cambios, { inicio: datos.inicio, fin: datos.fin, todo_el_dia: datos.todo_el_dia });
+  return cambios;
+}
+$("editor").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  if (!editando) return;
+  const f = $("editor");
+  const datos = leerEditor();
+  const momento = (x) => (datos.todo_el_dia ? deYmd(x) : new Date(x));
+  if (momento(datos.fin) <= momento(datos.inicio)) {
+    $("editor-error").textContent = "El final tiene que ser después del comienzo.";
+    return;
+  }
+  const { e, nuevo, antes } = editando;
   $("capa-editor").hidden = true;
   editando = null;
-  if (nuevo) crearEvento({ ...datos, calendario: f.calendario.value });
-  else {
-    // conservar a los invitados que no se tocaron, incluida la propia persona
-    const yo = (e.invitados || []).filter((i) => i.yo).map((i) => i.correo);
-    if (datos.invitados.length || (e.invitados || []).length) datos.invitados = [...new Set([...yo, ...datos.invitados])];
-    else delete datos.invitados;
-    guardarCambio(e, datos);
-  }
+  if (nuevo) { crearEvento({ ...datos, calendario: f.calendario.value }); return; }
+  const cambios = soloCambios(antes, datos);
+  if (!Object.keys(cambios).length) return;
+  // conservar a la propia persona, que no sale en el campo de invitados
+  if (cambios.invitados) cambios.invitados = [...new Set([...(e.invitados || []).filter((i) => i.yo).map((i) => i.correo), ...cambios.invitados])];
+  guardarCambio(e, cambios);
 });
 
 // ---------------------------------------------------------------- navegacion
@@ -729,6 +842,14 @@ $("vistas").addEventListener("click", (e) => {
   estado.vista = v;
   render();
 });
+/** El boton atras del telefono. */
+function atras() {
+  if (cerrarCapa([["capa-serie", () => $("serie-cancelar").click()], ["capa-editor", () => $("editor-cerrar").click()],
+    ["tarjeta", () => cerrarTarjeta()]])) return true;
+  if (!document.body.classList.contains("lado-abierto")) return false;
+  cerrarLado();
+  return true;
+}
 function cerrarLado() { document.body.classList.remove("lado-abierto"); }
 $("btn-menu").addEventListener("click", () => {
   if (esCelular()) document.body.classList.toggle("lado-abierto");
@@ -766,12 +887,14 @@ window.addEventListener("resize", () => { if (esCelular() && estado.vista === "s
 async function arrancar() {
   try {
     const datos = await pedir("/estado");
-    if (!datos.conectado) { mostrarConectar(datos.reconectar); return; }
-    $("cuenta").textContent = datos.cuenta;
+    if (!datos.conectado) { mostrarConectar(datos); return; }
+    estado.cuentas = datos.cuentas;
+    estado.porReconectar = datos.fallas;
+    $("cuenta").textContent = datos.cuentas.map((c) => c.cuenta).join(" · ");
     if (!datos.lista) { $("franja").hidden = false; document.body.classList.add("con-franja"); }
-    const { calendarios } = await pedir("/calendarios");
-    estado.calendarios = calendarios;
-    pintarCalendarios();
+    pintarCuentas();
+    await cargarCalendarios();
+    pintarFallas();
     render();
     setInterval(() => { if (!estado.ocupado && $("capa-editor").hidden && $("tarjeta").hidden && document.visibilityState === "visible") cargarEventos(true); }, 60000);
     setInterval(() => { const linea = document.querySelector(".ahora"); if (linea) linea.style.top = `${minutosDelDia(new Date()) / 60 * H}px`; }, 60000);
@@ -782,11 +905,12 @@ async function arrancar() {
 /** Al volver a la vista (en la app, despues de conectar en el navegador) se revisa si ya hay
     conexion o permiso nuevo; si cambio, se recarga entera. */
 async function revisarConexionAlVolver() {
-  if (document.visibilityState !== "visible" || ($("conectar").hidden && $("franja").hidden)) return;
+  const falta = estado.porReconectar.length > 0;
+  if (document.visibilityState !== "visible" || ($("conectar").hidden && $("franja").hidden && !falta)) return;
   try {
     const r = await fetch(API + "/estado");
     const datos = await r.json();
-    if (datos.conectado && datos.lista !== false) location.reload();
+    if (datos.conectado && datos.lista !== false && (!falta || datos.cuentas.length > estado.cuentas.length)) location.reload();
   } catch { /* sin red: se revisa la proxima vez */ }
 }
 document.addEventListener("visibilitychange", revisarConexionAlVolver);

@@ -12,7 +12,6 @@ ENVIAR_REAL = whatsapp._enviar_media
 def configurado(entorno_limpio, monkeypatch):
     for variable, valor in {
         "EVOLUTION_URL": "https://evo.test/", "EVOLUTION_API_KEY": "llave",
-        "EVOLUTION_INSTANCIA": "nebo-wa", "EVOLUTION_INSTANCIA_RESPALDO": "nebo-wa (Respaldo)",
         "SUPABASE_SERVICE_ROLE_KEY": "llave", "SUPABASE_PROJECT_REF": "abcdefghijklmnopqrst",
         "JARVIS_BUCKET_IMAGENES": "Lucas_imagenes", "JARVIS_BUCKET_FICHAS": "Lucas_fichas_tecnicas",
         "JARVIS_FUENTE_CATALOGO": "656ef47a", "JARVIS_BUCKET_COTIZACIONES": "jarvis_cotizaciones",
@@ -258,69 +257,6 @@ def test_si_sigue_pendiente_al_tope_se_da_por_enviado(configurado, monkeypatch):
     assert ENVIAR_REAL({"number": "1"}, "nebo-wa") == "id-1"
 
 
-def test_enviar_texto_usa_el_respaldo_si_la_principal_falla(configurado, monkeypatch):
-    llamadas = []
-
-    class Respuesta:
-        def __init__(self, status, datos):
-            self.status_code, self._datos, self.text = status, datos, json.dumps(datos)
-
-        def json(self):
-            return self._datos
-
-    def post(url, **kwargs):
-        llamadas.append(url)
-        if "nebo-wa%20%28Respaldo%29" in url:
-            return Respuesta(201, {"key": {"id": ""}})
-        return Respuesta(500, {"error": "caida"})
-
-    monkeypatch.setattr(whatsapp.httpx, "post", post)
-    whatsapp.enviar_texto("809 555 1234", "hola")
-    assert len(llamadas) == 2 and "/message/sendText/" in llamadas[0]
-
-
-def test_enviar_texto_sin_ninguna_instancia_que_sirva_lanza(configurado, monkeypatch):
-    class Respuesta:
-        status_code, text = 500, "x"
-
-        def json(self):
-            return {}
-
-    monkeypatch.setattr(whatsapp.httpx, "post", lambda url, **k: Respuesta())
-    with pytest.raises(whatsapp.ErrorEnvio):
-        whatsapp.enviar_texto("8095551234", "hola")
-
-
-def test_numeros_propios_de_las_instancias(monkeypatch):
-    import httpx as _httpx
-
-    from backend import whatsapp as wa
-
-    monkeypatch.setenv("EVOLUTION_URL", "https://evo")
-    monkeypatch.setenv("EVOLUTION_API_KEY", "k")
-    monkeypatch.setenv("EVOLUTION_INSTANCIA", "jarvis")
-    monkeypatch.setenv("EVOLUTION_INSTANCIA_RESPALDO", "jarvis2")
-    monkeypatch.setenv("JARVIS_WHATSAPP_PROPIOS", "+1 809 000 0000")
-    monkeypatch.setattr(wa, "_propios", (0.0, set()))
-    respuesta = [
-        {"name": "jarvis", "ownerJid": "18091112222@s.whatsapp.net"},          # Evolution v2
-        {"instance": {"instanceName": "jarvis2", "owner": "18093334444@s.whatsapp.net"}},  # v1
-        {"name": "de-otro", "ownerJid": "15550000000@s.whatsapp.net"},
-    ]
-    monkeypatch.setattr(wa.httpx, "get", lambda *a, **k: _httpx.Response(200, json=respuesta))
-    assert wa.numeros_propios() == {"18091112222", "18093334444", "18090000000"}
-
-
-def test_numeros_propios_sin_evolution_usa_la_variable(monkeypatch):
-    from backend import whatsapp as wa
-
-    for nombre in ("EVOLUTION_URL", "EVOLUTION_API_KEY", "EVOLUTION_INSTANCIA"):
-        monkeypatch.delenv(nombre, raising=False)
-    monkeypatch.setenv("JARVIS_WHATSAPP_PROPIOS", "18095550000")
-    monkeypatch.setattr(wa, "_propios", (0.0, set()))
-    assert wa.numeros_propios() == {"18095550000"}
-
-
 # --- a un contacto por su nombre ("mandasela a Jonas") ---
 
 @pytest.fixture
@@ -362,3 +298,16 @@ def test_por_nombre_sin_nadie_pide_el_numero(configurado, contactos):
     texto = _preparar(numero="Pedro", cotizacion="JV-00002")
     assert "No encontre a «Pedro»" in texto and "numero" in texto
     assert "No hay un envio pendiente" in _confirmar()
+
+
+def test_no_hay_numero_central_ni_de_respaldo(entorno_limpio, monkeypatch):
+    """Decision de Ed (2026-12-30): lo que sale por WhatsApp sale del de cada persona o del de Camila.
+    La instancia central y su respaldo no existen para Jarvis, aunque sigan en el entorno."""
+    from pathlib import Path
+
+    monkeypatch.setenv("EVOLUTION_URL", "https://evo.test")
+    monkeypatch.setenv("EVOLUTION_API_KEY", "k")
+    assert whatsapp.configurado()   # con la URL y la clave basta
+    assert not hasattr(whatsapp, "enviar_texto") and not hasattr(whatsapp, "instancias")
+    codigo = Path(whatsapp.__file__).parent
+    assert not [f.name for f in codigo.glob("*.py") if "EVOLUTION_INSTANCIA" in f.read_text(encoding="utf-8")]

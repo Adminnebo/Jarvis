@@ -124,16 +124,19 @@ def test_sin_canal_telefono_no_hay_push(con_claves, falso):
     assert falso.enviados == []
 
 
-def test_aviso_de_whatsapp_manda_el_push_y_el_de_correo_no(con_claves, falso):
+def test_aviso_de_whatsapp_y_de_correo_mandan_el_push(con_claves, falso):
     push_web.suscribir("u1", _sub())
     assert avisos.crear("u1", "m1", "18095551234@s.whatsapp.net", "Ana (+18095551234)", "WhatsApp de Ana",
-                        "Pide la cotización", con_whatsapp=False, app="whatsapp")
-    assert not avisos.crear("u1", "m1", "18095551234@s.whatsapp.net", "Ana (+18095551234)", "x", "x",
-                            con_whatsapp=False, app="whatsapp")   # repetido: nada
-    avisos.crear("u1", "c1", "hilo", "Banco", "Pago", "Llegó un pago", con_whatsapp=False)   # correo
-    ((_, carga, _),) = falso.enviados
+                        "Pide la cotización", app="whatsapp")
+    assert not avisos.crear("u1", "m1", "18095551234@s.whatsapp.net", "Ana (+18095551234)", "x", "x", app="whatsapp")   # repetido: nada
+    avisos.crear("u1", "c1", "hilo", "Banco", "Pago", "Llegó un pago")   # correo
+    (_, carga, _), (_, correo, _) = falso.enviados
+    assert correo["titulo"] == "📧 Banco" and correo["url"] == f"/?aviso={correo['id']}#correo"
+    entrega.guardar_canales("u1", telefono=False)
+    avisos.crear("u1", "c2", "hilo", "Banco", "Pago", "Llegó otro pago")
+    assert len(falso.enviados) == 2   # el correo respeta el canal del telefono
     assert carga["titulo"] == "Ana" and carga["texto"] == "Pide la cotización"
-    assert carga["url"] == "/?chat=18095551234%40s.whatsapp.net#whatsapp"
+    assert carga["url"] == f"/?aviso={carga['id']}#whatsapp"
     assert carga["id"] == next(a["id"] for a in avisos.listar("u1") if a["app"] == "whatsapp")
 
 
