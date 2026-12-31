@@ -18,7 +18,7 @@ CORREO = {"id": "m1", "de": "Lucia Vera <lucia@ejemplo.com>", "para": "Ana <ana@
                    "Tel 809-555-0142, cuenta 789456123, RD$312,450.00"}
 DICE = {"aviso": "Ana, atención urgente con Almacén: Lucia Vera reportó otro error con Hotel Mar. La factura 4471203986 "
                  "era por 600 lámparas blancas.\n\nConviene acordar hoy el cambio con el cliente.",
-        "borrador": "Recibido, Lucia. Lo reviso con Almacén.", "acciones": ["preparar", "recordar"],
+        "borrador": "Recibido, Lucia. Lo reviso con Almacén.",
         "espera_respuesta": True, "engano": False}
 SIN_NADA = {"hilo": None, "recientes": None, "tema": None, "chat": None}
 
@@ -153,20 +153,33 @@ def test_otro_caso_igual_solo_con_algo_que_lo_muestre():
 
 def test_a_un_engano_o_un_correo_automatico_no_se_le_contesta():
     for ayuda in (limpiar(engano=True), limpiar(correo={**CORREO, "de": "Avisos <no-reply@ejemplo.com>"})):
-        assert ayuda["borrador"] == "" and ayuda["espera"] is False and ayuda["acciones"] == ["recordar", "detalle"]
+        assert ayuda["borrador"] == "" and ayuda["espera"] is False
+        assert [a["clave"] for a in avisos.acciones(ayuda)] == ["recordar"]
 
 
-def test_las_acciones_salen_de_la_lista_cerrada():
-    ayuda = limpiar(acciones=["Paga la factura", "detalle", {"x": 1}])
-    assert ayuda["acciones"] == ["detalle", "preparar"]
-    assert avisos.acciones({"acciones": ["otra"]}) == [] and avisos.acciones(None) == []
+def test_los_botones_son_siempre_los_mismos_y_no_los_elige_el_modelo():
+    claves = lambda ayuda: [a["clave"] for a in avisos.acciones(ayuda)]   # noqa: E731
+    assert claves(limpiar(acciones=["Paga la factura", "detalle"])) == ["preparar", "recordar"]
+    assert claves({"texto": "x", "borrador": "", "acciones": ["detalle", "preparar"]}) == ["recordar"]   # uno guardado antes
+    assert claves({"texto": "x", "borrador": "Va.", "acciones": ["detalle", "recordar"]}) == ["preparar", "recordar"]
+    assert avisos.acciones(None) == [] and "acciones" not in avisos_texto.INSTRUCCIONES
+
+
+@pytest.mark.parametrize("app", ["gmail", "whatsapp"])
+def test_un_aviso_guardado_con_detalle_muestra_recordar_en_su_lugar(app):
+    a = crear(app=app, acciones=["preparar", "detalle"])
+    esperado = ["Prepara la respuesta", "Recuérdamelo luego"]
+    (telefono,) = avisos_telefono.pendientes("u1")
+    assert [x["texto"] for x in telefono["acciones"]] == [x["texto"] for x in a["acciones"]] == esperado
+    al_tocar = avisos.al_tocar("u1", a["id"])   # tocar «detalle» en una notificacion vieja: abre Jarvis con el aviso
+    assert al_tocar["contexto"] and [x["texto"] for x in al_tocar["acciones"]] == esperado
 
 
 # ---------------------------------------------------------------- donde se ve
 
 def crear(ref="m1", app="gmail", hilo="h1", **ayuda):
     avisos.crear("u1", ref, hilo, CORREO["de"], CORREO["asunto"], DICE["aviso"], app=app,
-                 ayuda={"texto": DICE["aviso"], "borrador": DICE["borrador"], "acciones": DICE["acciones"], "espera": True, **ayuda})
+                 ayuda={"texto": DICE["aviso"], "borrador": DICE["borrador"], "espera": True, **ayuda})
     return next(a for a in avisos.listar("u1") if a["ref"] == ref)
 
 
@@ -250,7 +263,7 @@ def test_las_rutas_de_la_campanita_y_los_ajustes(monkeypatch):
     avisos.crear("admin", "m1", "h1", CORREO["de"], "x", DICE["aviso"], ayuda={"texto": DICE["aviso"], "acciones": ["detalle"]})
     datos = c.get("/api/avisos").json()
     propio = datos["avisos"][0]
-    assert datos["valorar"] is True and propio["acciones"][0]["clave"] == "detalle" and propio["voto"] == 0
+    assert datos["valorar"] is True and [x["clave"] for x in propio["acciones"]] == ["recordar"] and "original" not in propio and propio["voto"] == 0
     assert c.post(f"/api/avisos/{propio['id']}/voto", json={"voto": 1}).json() == {"ok": True, "voto": 1}
     assert c.post(f"/api/avisos/{ajeno}/voto", json={"voto": 1}).status_code == 404
     assert c.post(f"/api/avisos/{propio['id']}/voto", json={"voto": 7}).status_code == 400

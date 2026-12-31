@@ -218,7 +218,7 @@ def conversacion(token: str, conversacion_id: str) -> list[dict]:
 def nuevos(token: str, desde: str, cuantos: int) -> list[dict]:
     """Lo que entro a la bandeja desde `desde` (ISO, UTC), del mas viejo al mas nuevo."""
     params = {"$filter": f"receivedDateTime ge {desde}", "$orderby": "receivedDateTime asc",
-              "$top": cuantos, "$select": CAMPOS + ",uniqueBody"}
+              "$top": cuantos, "$select": CAMPOS + ",uniqueBody,isRead"}
     return _api("GET", "/me/mailFolders/inbox/messages", token, params=params).get("value") or []
 
 

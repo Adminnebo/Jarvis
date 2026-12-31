@@ -41,7 +41,7 @@ def test_clasificar_usa_las_reglas_y_delimita_el_correo(monkeypatch):
     cliente = _Cliente(json.dumps({"importante": True, "resumen": "Carlos pide cotizacion"}))
     monkeypatch.setattr(cerebro, "cliente", lambda: cliente)
     r = avisos.clasificar("clientes que piden cotizacion", CORREO, None)
-    assert r == {"importante": True, "resumen": "Carlos pide cotizacion"}
+    assert r == {"importante": True, "urgente": True, "resumen": "Carlos pide cotizacion"}
     pedido = cliente.pedidos[0]
     assert pedido["model"] == "gpt-5.6-luna"
     assert "clientes que piden cotizacion" in pedido["input"]

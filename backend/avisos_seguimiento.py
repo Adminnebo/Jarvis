@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import avisos, avisos_texto, basedatos
+from . import avisos, avisos_texto, basedatos, push_firebase
 
 HORAS_DEFECTO = 4
 OPCIONES = (0, 2, 4, 8, 24)
@@ -62,6 +62,12 @@ def programar(usuario_id: str, app: str, correo: dict, hilo: str | None, ref: st
             "revisar_en = excluded.revisar_en, estado = 'pendiente', intentos = 0",
             (usuario_id, app, hilo, ref, recibido.isoformat(timespec="seconds"), toca.isoformat(timespec="seconds")))
     return True
+
+
+def anotado(usuario_id: str, app: str, hilo: str | None, ref: str) -> bool:
+    with basedatos.conexion() as con:
+        return con.execute("SELECT 1 FROM avisos_seguimiento WHERE usuario_id = ? AND app = ? AND hilo = ? AND ref = ?",
+                           (usuario_id, app, hilo, ref)).fetchone() is not None
 
 
 def _cerrar(f: dict, estado: str) -> None:
@@ -117,7 +123,10 @@ def revisar(f: dict) -> str:
                          avisos_texto.nombre_de_pila(dispositivos.usuario_para(usuario_id)))
     if avisos.crear(usuario_id, f"seg:{f['ref']}", f["hilo"], fila["remitente"], fila["asunto"],
                     ayuda["texto"], app=f["app"], ayuda=ayuda):
-        avisos.marcar_visto(usuario_id, fila["id"])   # uno solo sin ver: el recordatorio
+        with basedatos.conexion() as con:   # uno solo sin ver: el recordatorio
+            con.execute("UPDATE avisos SET visto = 1 WHERE usuario_id = ? AND app = ? AND hilo = ? AND tipo = 'correo' "
+                        "AND ref != ? AND sale IS NULL", (usuario_id, f["app"], f["hilo"], f"seg:{f['ref']}"))
+        push_firebase.senal(usuario_id, nuevo=False)
     return "avisado"
 
 
@@ -128,14 +137,13 @@ def recordatorio(fila: dict, desde: datetime, zona: str, nombre: str) -> dict:
     local, hoy = desde.astimezone(ZoneInfo(zona)), _ahora().astimezone(ZoneInfo(zona)).date()
     dia = {0: "hoy", 1: "ayer"}.get((hoy - local.date()).days, f"el {local:%d/%m}")
     quien = avisos.remitente_corto(fila["remitente"]) or "quien escribe"
-    hechos = (original.get("texto") or fila["asunto"] or "").split("\n\n")[0]
+    hechos = (original.get("texto") or fila["resumen"] or fila["asunto"] or "").split("\n\n")[0]
     if nombre and hechos.startswith(f"{nombre}, "):
         hechos = hechos[len(nombre) + 2:]
         hechos = hechos[:1].upper() + hechos[1:]
     apertura = f"esto sigue sin respuesta: {quien} escribió {dia} a las {local:%H:%M} y todavía no le ha contestado nadie."
     apertura = f"{nombre}, {apertura}" if nombre else apertura[:1].upper() + apertura[1:]
-    return {"texto": f"{apertura}\n\n{hechos}".strip(), "borrador": original.get("borrador") or "",
-            "acciones": original.get("acciones") or [], "espera": False}
+    return {"texto": f"{apertura}\n\n{hechos}".strip(), "borrador": original.get("borrador") or "", "espera": False}
 
 
 def una_vuelta() -> None:

@@ -66,7 +66,8 @@ def pendientes(usuario_id: str) -> list[dict]:
     with basedatos.conexion() as con:
         filas = [dict(f) for f in con.execute(
             "SELECT id, hilo, remitente, resumen, creado, ayuda FROM avisos WHERE usuario_id = ? AND app = 'whatsapp' "
-            "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO))]
+            "AND visto = 0 AND sale IS NULL AND resumen_id IS NULL AND creado >= ? ORDER BY creado DESC LIMIT ?",
+            (usuario_id, desde, MAXIMO))]
     agenda = whatsapp_agenda.nombres(usuario_id) if filas else {}
     salida = []
     jarvis = _nombre_si_habla(usuario_id, filas)
@@ -86,6 +87,7 @@ def pendientes(usuario_id: str) -> list[dict]:
     salida += entrega.para_el_telefono(usuario_id, dias=DIAS, maximo=MAXIMO)
     salida += reuniones_para_el_telefono(usuario_id)
     salida += los_demas_para_el_telefono(usuario_id, desde)
+    salida += resumenes_para_el_telefono(usuario_id, desde)
     salida.sort(key=lambda a: a["creado"], reverse=True)
     return salida[:MAXIMO]
 
@@ -121,11 +123,24 @@ def los_demas_para_el_telefono(usuario_id: str, desde: str) -> list[dict]:
         filas = con.execute(
             "SELECT id, app, ref, hilo, remitente, resumen, creado, tipo, ayuda FROM avisos WHERE usuario_id = ? "
             "AND app NOT IN ('whatsapp', 'jarvis') AND tipo != 'reunion' AND telefono = 1 AND visto = 0 "
-            "AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
+            "AND sale IS NULL AND resumen_id IS NULL AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
     jarvis = _nombre_si_habla(usuario_id, filas)
     return [{"id": f["id"], "jid": "", "nombre": avisos.titulo_corto(f["app"], f["tipo"], f["remitente"]),
              "texto": sin_enlaces(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
              "tipo": f["tipo"], "clave": f"{f['app']}:{f['ref']}", **_ayuda_para_el_telefono(f, jarvis)} for f in filas]
+
+
+def resumenes_para_el_telefono(usuario_id: str, desde: str) -> list[dict]:
+    """Una sola notificacion por varios avisos que llegaron juntos (avisos_juntos): se quita sola cuando ya no queda
+    ninguno sin ver. Al tocarla se abre la campanita (avisos.al_tocar)."""
+    with basedatos.conexion() as con:
+        filas = con.execute(
+            "SELECT id, texto, creado FROM avisos_resumenes r WHERE usuario_id = ? AND visto = 0 AND creado >= ? "
+            "AND EXISTS (SELECT 1 FROM avisos WHERE resumen_id = r.id AND visto = 0) ORDER BY creado DESC LIMIT ?",
+            (usuario_id, desde, MAXIMO)).fetchall()
+    jarvis = avisos.nombre_del_asistente(usuario_id) if filas else ""
+    return [{"id": f["id"], "jid": "", "nombre": jarvis, "texto": f["texto"], "creado": f["creado"], "canal": "jarvis",
+             "tipo": "resumen", "clave": f"resumen:{f['id']}", "detalle": f["texto"].replace("\n\n", "\n")} for f in filas]
 
 
 def _nombre_si_habla(usuario_id: str, filas) -> str:
@@ -141,6 +156,22 @@ def _ayuda_para_el_telefono(f, jarvis: str) -> dict:
         return {}
     return {"nombre": jarvis, "detalle": ayuda["texto"].replace("\n\n", "\n"),   # la linea vacia le quita sitio al texto
             "acciones": [{"clave": a["clave"], "texto": a["texto"]} for a in avisos.acciones(ayuda)]}
+
+
+def vistos_del_hilo(usuario_id: str, app: str, identificador: str) -> int:
+    """Se abrio ese correo en Jarvis (por el id de su hilo o el suyo): sus avisos quedan vistos, tambien los que
+    esperaban para salir. Solo con los avisos que cuenta Jarvis; a los demas les siguen como siempre."""
+    if not identificador or not avisos.avisos_texto.encendida(usuario_id):
+        return 0
+    corto = identificador.removeprefix("o:")
+    with basedatos.conexion() as con:
+        cuantos = con.execute(
+            "UPDATE avisos SET visto = 1 WHERE usuario_id = ? AND app = ? AND tipo = 'correo' AND visto = 0 AND "
+            "(hilo IN (?, ?) OR hilo IN (SELECT hilo FROM avisos WHERE usuario_id = ? AND app = ? AND ref = ?))",
+            (usuario_id, app, corto, f"o:{corto}", usuario_id, app, corto)).rowcount
+    if cuantos:
+        push_firebase.senal(usuario_id, nuevo=False)
+    return cuantos
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:

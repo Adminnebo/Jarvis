@@ -131,6 +131,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .aviso.nuevo strong::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--acento); margin-right: 6px; vertical-align: middle; }
 /* Lo que trae un correo importante: por qué, sugerencia y respuestas rápidas (estructura.js). */
 .aviso .aviso-contado { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+.aviso .aviso-escribiendo::after { content: " Escribiendo el detalle…"; opacity: .65; font-style: italic; }
 .aviso-respuestas { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 12px 12px; }
 .menu .aviso-respuestas button { width: auto; max-width: 100%; min-height: 36px; padding: 6px 14px; border-radius: 18px;
   border: 1px solid var(--borde); background: transparent; color: var(--texto); font-size: 13px; text-align: left; }
