@@ -167,6 +167,13 @@ def contador(usuario_id: str) -> int:
                            (usuario_id,)).fetchone()[0]
 
 
+def ultimo(usuario_id: str) -> str:
+    """Cuando salio el ultimo aviso. Si cambia, la app abierta trae los nuevos a la conversacion."""
+    with basedatos.conexion() as con:
+        return con.execute("SELECT MAX(COALESCE(salio, creado)) FROM avisos WHERE usuario_id = ? AND sale IS NULL",
+                           (usuario_id,)).fetchone()[0] or ""
+
+
 def marcar_visto(usuario_id: str, id_aviso: str) -> bool:
     from . import push_firebase
 

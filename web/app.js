@@ -533,6 +533,7 @@ async function enviar(mensaje, archivo = null) {
       if (queremosEscuchar) abrirMicrofono();
     }
     cargarEstado();
+    if (avisosPorTraer) traerAvisos();
   }
 }
 
@@ -1243,23 +1244,35 @@ async function cargarEstado() {
 }
 
 /* Los avisos importantes quedan en la conversación (memoria.agregar_aviso). Uno que llegó con el chat ya
-   abierto se pone al tocarlo o al volver a la app. */
+   abierto se pone al tocarlo, cuando estructura.js ve que hay uno nuevo y al volver a la app. */
 const avisosPuestos = new Set();
 function ponerAviso(aviso) {
   if (!aviso?.id || !aviso.texto || avisosPuestos.has(aviso.id)) return;
   avisosPuestos.add(aviso.id);
   burbuja("jarvis aviso", aviso.texto);
 }
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || ocupado) return;
+let avisosPorTraer = false;
+async function traerAvisos() {
+  await conversacionPuesta;
+  avisosPorTraer = ocupado;   // con una respuesta a medias, al terminarla
+  if (ocupado) return;
   try {
     const { historial } = await (await fetch("/api/estado")).json();
+    avisosPorTraer = ocupado;
     if (ocupado) return;
     for (const m of historial || []) if (m.aviso) ponerAviso({ id: m.aviso.id, texto: m.content });
-  } catch { /* sin red: al recargar */ }
-});
+    aLoUltimo();
+  } catch { /* sin red: la próxima vez */ }
+}
+/** El aviso que se acaba de tocar, a la vista. Espera a la conversación: antes quedaría encima de todo. */
+async function mostrarAvisoTocado(aviso) {
+  await conversacionPuesta;
+  ponerAviso(aviso);
+  aLoUltimo(true);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) traerAvisos(); });
 
-(async function iniciar() {
+const conversacionPuesta = (async function iniciar() {
   vigilarVersion();
   vigilarDatos();
   const estado = await cargarEstado();
@@ -1292,7 +1305,7 @@ document.addEventListener("visibilitychange", async () => {
   requestAnimationFrame(() => aLoUltimo());   // despues de que cargue la letra, que cambia los altos
 
   enReposo();
-})();
+})().catch((error) => console.error(error));
 
 // La barra superior es sticky y su alto cambia con el ancho (los botones bajan
 // de linea en pantallas angostas). Publicamos ese alto en --alto-barra para que
@@ -1357,19 +1370,22 @@ if (EMBEBIDO) {
       contextoApps.texto = String(e.data.texto || "");
       contextoApps.corto = String(e.data.corto || "");
       pintarChipApps();
+      mostrarAvisoTocado(e.data.aviso);
       if (sesionViva) contarleElContexto();
       else abrirVozEnVivo({ sola: true });
+    } else if (e.data.tipo === "avisos-nuevos") {
+      traerAvisos();
     } else if (e.data.tipo === "seguir-aviso") {
       // Un botón de un aviso: el chat con ese aviso a la vista y, si trae una orden, mandada; si no
       // («Responder»), la caja lista para escribirle a Jarvis.
       contextoApps.texto = String(e.data.texto || "");
       contextoApps.corto = String(e.data.corto || "");
       pintarChipApps();
-      ponerAviso(e.data.aviso);
-      aLoUltimo(true);
-      if (e.data.orden && !ocupado) enviar(String(e.data.orden));
-      else if (e.data.orden) campo.value = String(e.data.orden);   // está contestando otra cosa: queda escrita
-      else campo.focus();
+      mostrarAvisoTocado(e.data.aviso).then(() => {
+        if (e.data.orden && !ocupado) enviar(String(e.data.orden));
+        else if (e.data.orden) campo.value = String(e.data.orden);   // está contestando otra cosa: queda escrita
+        else campo.focus();
+      });
     }
   });
   document.addEventListener("keydown", (e) => {
