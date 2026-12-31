@@ -435,7 +435,7 @@ def revisar(usuario_id: str) -> None:
     if usuario is None:
         return   # ya no tiene acceso a Jarvis: no se lee su correo
     regla = integraciones.reglas(usuario_id)
-    if not regla["activo"] or not regla["reglas"].strip():
+    if not avisos.vigila(usuario_id, regla):
         integraciones.mover_cursor(usuario_id, _ahora(), app="outlook")
         return
     desde = conexion["cursor"] or _ahora()

@@ -187,7 +187,7 @@ def _entrante(usuario_id: str, conversacion: str, mensaje_id: str, nombre: str |
     from . import dispositivos
 
     regla = integraciones.reglas(usuario_id)
-    if not regla["activo"] or not regla["reglas"].strip():
+    if not avisos.vigila(usuario_id, regla):
         return "sin reglas"
     if dispositivos.usuario_para(usuario_id) is None:
         return "sin acceso"
@@ -228,7 +228,7 @@ def clasificar_chat(usuario_id: str, conversacion: str) -> None:
     ultimo = filas[-1]
     regla = integraciones.reglas(usuario_id)
     usuario = dispositivos.usuario_para(usuario_id)
-    if usuario is None or not regla["activo"] or not regla["reglas"].strip():
+    if usuario is None or not avisos.vigila(usuario_id, regla):
         _descartar_chat(usuario_id, conversacion, ultimo["rowid"])
         return
 
@@ -305,7 +305,7 @@ def barrer(usuario_id: str) -> None:
         return
     cuenta = integraciones.cuenta_zernio(usuario_id)
     regla = integraciones.reglas(usuario_id)
-    if not cuenta or not cuenta["cuenta_id"] or not regla["activo"] or not regla["reglas"].strip():
+    if not cuenta or not cuenta["cuenta_id"] or not avisos.vigila(usuario_id, regla):
         return
     chats, fallo = zernio.conversaciones(cuenta["cuenta_id"], limite=50)
     if fallo:

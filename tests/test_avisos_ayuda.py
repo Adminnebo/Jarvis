@@ -393,3 +393,29 @@ def test_que_nadie_contesto_solo_se_dice_si_ya_paso_un_rato(horas, lo_dice):
              "para": "", "cc": ""}]
     entrada = avisos_texto._entrada("Marta", "", "gmail", correo, {"hilo": hilo})
     assert ("nadie ha contestado" in entrada) is lo_dice
+
+
+def test_quien_no_escribio_reglas_recibe_lo_serio(monkeypatch):
+    sin, con, apagado = ({"reglas": r, "activo": a} for r, a in ((" ", True), ("clientes", True), ("clientes", False)))
+    monkeypatch.setenv("JARVIS_AVISOS_AYUDA_USUARIOS", "")
+    assert avisos.vigila("u1", sin) and avisos.vigila("u1", con) and not avisos.vigila("u1", apagado)
+    assert not avisos.vigila("u1", {**sin, "activo": False})
+    monkeypatch.setenv("JARVIS_AVISOS_AYUDA_USUARIOS", "otro")   # sin los avisos nuevos, como siempre
+    assert not avisos.vigila("u1", sin) and avisos.vigila("u1", con)
+
+
+def test_sin_reglas_el_modelo_sabe_que_decide_por_lo_serio(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend import cerebro
+
+    visto = {}
+
+    def crear(**k):
+        visto.update(k)
+        return SimpleNamespace(output_text='{"importante": true, "urgente": false, "resumen": "Algo"}', usage=None)
+
+    monkeypatch.setenv("JARVIS_AVISOS_AYUDA_USUARIOS", "")
+    monkeypatch.setattr(cerebro, "cliente", lambda: SimpleNamespace(responses=SimpleNamespace(create=crear)))
+    avisos.clasificar("  ", {"de": "Ana <a@x.example>", "asunto": "Pedido", "texto": "Detenido"}, SimpleNamespace(id="u1", nombre="Luz"))
+    assert avisos.SIN_REGLAS in visto["input"] and visto["instructions"] == avisos.INSTRUCCIONES_ASISTENTE
