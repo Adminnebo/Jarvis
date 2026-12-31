@@ -78,7 +78,7 @@ def test_desconectar_revoca(admin, monkeypatch):
 def test_avisos_solo_los_propios(admin):
     avisos.crear("admin", "m1", "h1", "Carlos", "A", "pide precio")
     avisos.crear("otro", "m2", "h2", "X", "B", "secreto")
-    assert admin.get("/api/avisos/contador").json() == {"no_vistos": 1}
+    assert admin.get("/api/avisos/contador").json()["no_vistos"] == 1
     (aviso,) = admin.get("/api/avisos?solo_no_vistos=1").json()["avisos"]
     assert aviso["resumen"] == "pide precio"
     otro = avisos.listar("otro")[0]["id"]

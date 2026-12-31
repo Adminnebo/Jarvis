@@ -249,3 +249,19 @@ def test_existe():
     avisos.crear("u1", "reunion:e1@x", None, "Revision", "https://teams/x", "15:00 · Revision. Pedro pidio precio", tipo="reunion", app="outlook")
     assert avisos.existe("u1", "outlook", "reunion:e1@x")
 
+
+def test_ultimo_cambia_solo_cuando_sale_un_aviso():
+    """La app abierta lo mira para traer el aviso nuevo a la conversacion."""
+    from backend import basedatos
+
+    assert avisos.ultimo("u9") == ""
+    avisos.crear("u9", "z1", "h", "Ana", "Asunto", "Uno")
+    primero = avisos.ultimo("u9")
+    assert primero
+    avisos.crear("u9", "z2", "h2", "Ana", "Asunto", "Dos")
+    with basedatos.conexion() as con:   # espera por si llega algo mas: todavia no hay nada que mostrar
+        con.execute("UPDATE avisos SET sale = '2099-01-01', creado = '2099-01-01' WHERE usuario_id = 'u9' AND ref = 'z2'")
+    assert avisos.ultimo("u9") == primero
+    with basedatos.conexion() as con:
+        con.execute("UPDATE avisos SET sale = NULL, salio = '2099-01-02' WHERE usuario_id = 'u9' AND ref = 'z2'")
+    assert avisos.ultimo("u9") == "2099-01-02"
