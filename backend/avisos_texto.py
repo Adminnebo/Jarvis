@@ -279,7 +279,10 @@ ni emojis.
   falta. Las fechas como se dicen: "hoy", "el martes", "el 18 de diciembre".
   Segundo parrafo: el consejo ("Conviene ..."): la decision o gestion concreta que le toca a ELLA ahora y con quien,
   segun lo que pide el mensaje y su lugar en el (si solo esta en copia o ya lo lleva otro, lo suyo es vigilar o
-  decidir, no contestar). Cierra con el estado cuando aporte: quien ya respondio, quien falta por responder (con su
+  decidir, no contestar). Si sabes a que se dedica o que le importa, el consejo es para ese trabajo: a quien vende, que
+  hacer con el cliente; a quien lleva almacen, que revisar del despacho; a quien dirige, que decidir y a quien
+  pedirselo. Si lo que toca es de otra area, dile a quien pasarselo y que vigilar ella. Usa lo que pidio recordar solo si
+  viene al caso, sin decir que lo sabes ni nombrar su cargo ("como gerente, ..."). Cierra con el estado cuando aporte: quien ya respondio, quien falta por responder (con su
   nombre o area, no "nadie"), desde cuando insisten, o si es otro caso igual a uno anterior (di cual). Si el mensaje
   acaba de llegar y no habia nada antes, termina en el consejo.
   Asi suena (el caso es otro, no copies sus datos): "Ana, atencion urgente con Compras y Recepcion: Luis Vega reporto
@@ -322,12 +325,40 @@ def _lugar(correo: dict, propia: str) -> str:
     return "esta en copia (CC)" if propia in (correo.get("cc") or "").lower() else "no aparece en Para ni en CC: le llego por una lista o un grupo"
 
 
+MAX_RECUERDOS = 40
+
+
+def perfil(usuario_id: str) -> str:
+    """Lo que ella le ha dicho a Jarvis: a que se dedica, que le importa y lo que le pidio recordar. "" si nada."""
+    from . import integraciones, memoria
+
+    try:
+        regla, hechos = integraciones.reglas(usuario_id), memoria.todos_los_hechos(usuario_id)
+    except Exception as error:  # noqa: BLE001 - sin esto el consejo es mas general, pero sale
+        print(f"  AVISO: aviso sin el perfil de la persona: {type(error).__name__}")
+        return ""
+    partes = [f"A que se dedica: {_dato(regla['dedica'], 300)}"] if regla["dedica"] else []
+    if regla["reglas"].strip():
+        partes.append(f"De que quiere que le avisen: {_dato(regla['reglas'], 600)}")
+    recuerdos = [f"- {_dato(h.get('contenido'), 200)}" for h in hechos[-MAX_RECUERDOS:] if h.get("contenido")]
+    if recuerdos:
+        partes.append("Lo que te ha pedido recordar:\n" + "\n".join(recuerdos))
+    return "\n".join(partes)
+
+
+def _sobre_ella(quien_es: str) -> str:
+    return ("LO QUE SABES DE ELLA (para decidir que le toca y como aconsejarla; no se lo repitas ni lo pongas en el "
+            f"borrador):\n<<<\n{quien_es}\n>>>") if quien_es else ""
+
+
 def nombre_de_pila(usuario) -> str:
     return (str(getattr(usuario, "nombre", "") or "").split() or [""])[0]
 
 
 def _entrada(nombre: str, propia: str, app: str, correo: dict, contexto: dict) -> str:
     partes = [f"PERSONA A LA QUE AVISAS: {nombre or 'sin nombre'}. Hoy es {_dia(datetime.now(timezone.utc).isoformat())}."]
+    if contexto.get("perfil"):
+        partes.append(_sobre_ella(contexto["perfil"]))
     if contexto.get("previos"):
         partes.append("AVISOS TUYOS DE ESTE MISMO ASUNTO QUE ELLA AUN NO HA VISTO. El que escribes ahora los reemplaza: "
                       "cuenta primero lo nuevo y luego, en la misma prosa, lo que ya habia y sigue contando. Que se "
@@ -382,7 +413,7 @@ def redactar(usuario, usuario_id: str, app: str, correo: dict, hilo: str | None,
     if not encendida(usuario_id):
         return None
     try:
-        contexto = {**contexto_de(usuario_id, app, correo, hilo or ""), "previos": previos or []}
+        contexto = {**contexto_de(usuario_id, app, correo, hilo or ""), "previos": previos or [], "perfil": perfil(usuario_id)}
         if app == "outlook" and contexto["hilo"]:   # Para y CC salen del hilo
             suyos = [m for m in contexto["hilo"] if m["correo"] == direccion(correo.get("de"))]
             if suyos:
@@ -572,7 +603,8 @@ parrafos. Sin titulos, etiquetas, listas, numeracion ni emojis.
   que esta detenido o crece mientras nadie actua y lo que vence antes; que un mensaje diga «urgente» no lo pone primero.
   Un aviso marcado URGENTE va antes que los que no, salvo que los hechos digan claramente lo contrario.
   Segundo parrafo, separado por una linea en blanco: una sola frase corta: por donde empezar y que hacer despues ("Conviene
-  empezar por ... y luego ...").
+  empezar por ... y luego ..."). Si sabes a que se dedica, empieza por lo que le toca a ella y di a quien pasarle lo
+  que es de otra area, sin nombrar su cargo.
   Asi suena (el caso es otro, no copies sus datos): "Lo primero: Hotel Mar recibio 80 cerraduras equivocadas y espera tu
   decision hoy. Tambien Aguas del Este corta el servicio el lunes si no se paga, Ines necesita que apruebes el andamio
   antes del jueves y Raul confirma la visita de manana.\n\nConviene empezar por el cliente y luego hablar con Pagos."
@@ -596,7 +628,7 @@ def _fuente_de_uno(a: dict) -> str:
     return "\n".join(str(x or "") for x in (a.get("de"), a.get("asunto"), a.get("texto"), a.get("resumen"), *(a.get("previos") or [])))
 
 
-def redactar_juntos(usuario, cosas: list[dict]) -> dict | None:
+def redactar_juntos(usuario, cosas: list[dict], quien_es: str = "") -> dict | None:
     """{texto, esperan: [posiciones]} de una notificacion que cuenta varias cosas, o None si no salio bien: entonces
     sirve sencillo_juntos. cosas: [{app, de, asunto, texto, resumen, cuando, urgente, previos}], lo mas urgente primero."""
     leidas = cosas[:MAX_LEIDAS]
@@ -611,6 +643,8 @@ def redactar_juntos(usuario, cosas: list[dict]) -> dict | None:
                                                     minimo=260 - fijo, maximo=390 - fijo)   # se suele pasar un poco: 300 a 420
         partes = [f"PERSONA A LA QUE AVISAS: {nombre_de_pila(usuario) or 'sin nombre'}. "
                   f"Hoy es {_dia(datetime.now(timezone.utc).isoformat())}. Son {len(leidas)} cosas."]
+        if quien_es:
+            partes.append(_sobre_ella(quien_es))
         for n, a in enumerate(leidas, 1):
             por = "chat de WhatsApp" if a["app"] == "whatsapp" else "correo"
             antes = "".join(f"\nAntes, en lo mismo: {_dato(p, MAX_ANTERIOR)}" for p in a.get("previos") or [])

@@ -758,6 +758,7 @@ _COLUMNAS_NUEVAS = (
     ("dispositivos", "version_visto", "TEXT"),     # cuando la dijo por ultima vez distinta
     ("avisos", "telefono", "INTEGER"),         # 1 = va a la barra del telefono (NULL = de antes de 2026-12-30)
     ("reglas_aviso", "al_tocar", "TEXT"),      # voz / abrir (NULL = voz)
+    ("reglas_aviso", "dedica", "TEXT"),        # a que se dedica, con sus palabras: para que el consejo le sirva
     ("reglas_aviso", "seguimiento_horas", "INTEGER"),   # NULL = 4; 0 = apagado (avisos_seguimiento.py)
     ("avisos", "ayuda", "TEXT"),               # JSON con titular, texto, sugerencia y respuestas (avisos_texto.py)
     ("avisos", "voto", "INTEGER NOT NULL DEFAULT 0"),   # 1 = 👍, -1 = 👎 (avisos.votar)

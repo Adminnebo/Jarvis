@@ -2129,6 +2129,7 @@ class ReglasDeAviso(BaseModel):
     activo: bool = True
     al_tocar: str | None = None
     seguimiento_horas: int | None = None
+    dedica: str | None = None
 
 
 class VotoDeAviso(BaseModel):
@@ -2201,7 +2202,7 @@ def ver_reglas(peticion: Request):
 def guardar_reglas(peticion: Request, datos: ReglasDeAviso):
     try:
         return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas, datos.activo,
-                                            datos.al_tocar, datos.seguimiento_horas)
+                                            datos.al_tocar, datos.seguimiento_horas, datos.dedica)
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
 

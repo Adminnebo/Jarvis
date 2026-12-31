@@ -660,6 +660,10 @@ async function formularioDeReglas() {
     <label><span>¿De qué quieres que te avise?</span>
       <textarea name="reglas" rows="4" maxlength="2000"
         placeholder="Ej.: clientes que piden cotización o reclaman, pagos y transferencias, cualquier cosa de JH o de bancos. Nada de publicidad, newsletters ni saludos."></textarea></label>
+    <label data-dedica hidden><span>¿A qué te dedicas?</span>
+      <textarea name="dedica" rows="2" maxlength="300"
+        placeholder="Ej.: gerente de ventas; llevo los clientes grandes y apruebo los descuentos."></textarea>
+      <small class="integracion-casilla-ayuda">Para que Jarvis te aconseje según tu trabajo. También usa lo que le has pedido recordar.</small></label>
     <label class="casilla"><input type="checkbox" name="activo"> Avisarme</label>
     <label><span>Al tocar un aviso de un chat o un correo</span>
       <select name="al_tocar"><option value="voz">Abrir Jarvis escuchando</option>
@@ -674,10 +678,11 @@ async function formularioDeReglas() {
     <div class="fuente-acciones"><button class="boton-mini" type="submit">Guardar</button>
       <span class="integracion-mensaje" role="status"></span></div>`;
   form.reglas.value = reglas.reglas || "";
+  form.dedica.value = reglas.dedica || "";
   form.al_tocar.value = reglas.al_tocar;
   form.activo.checked = reglas.activo;
   form.seguimiento_horas.value = String(reglas.seguimiento_horas);
-  form.querySelector("[data-completos]").hidden = !reglas.completos;
+  form.querySelector("[data-completos]").hidden = form.querySelector("[data-dedica]").hidden = !reglas.completos;
   // "Grabar siempre" se guarda solo, al marcarlo (no espera al botón Guardar).
   const preferencias = await fetch("/api/reuniones/preferencias");
   const pref = preferencias.ok ? await preferencias.json() : null;
@@ -695,7 +700,7 @@ async function formularioDeReglas() {
     const r = await fetch("/api/avisos/reglas", {
       method: "PUT", headers: { "content-type": "application/json" },
       body: JSON.stringify({ reglas: form.reglas.value, activo: form.activo.checked, al_tocar: form.al_tocar.value,
-        ...(reglas.completos ? { seguimiento_horas: Number(form.seguimiento_horas.value) } : {}) }),
+        ...(reglas.completos ? { seguimiento_horas: Number(form.seguimiento_horas.value), dedica: form.dedica.value } : {}) }),
     });
     const datos = await r.json();
     mensaje.textContent = r.ok ? "Guardado." : datos.error;
