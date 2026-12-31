@@ -193,7 +193,7 @@ def _sacar_juntos(filas: list[dict], usuario) -> None:
     dicho = None
     if usuario is not None and max(f["intentos"] for f in filas) < MAX_INTENTOS:
         _sumar_intento([f["id"] for f in filas])
-        dicho = avisos_texto.redactar_juntos(usuario, cosas)
+        dicho = avisos_texto.redactar_juntos(usuario, cosas, avisos_texto.perfil(usuario_id))
     id_resumen, ahora = PREFIJO + uuid.uuid4().hex[:10], _iso(_ahora())
     with basedatos.conexion() as con:
         quedan = [i for i, f in enumerate(filas) if con.execute(

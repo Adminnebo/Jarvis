@@ -283,7 +283,7 @@ def test_ajustar_las_reglas_hablando():
     dicho = avisos.ajustar_reglas("u1", agregar="No avisar de los boletines", quitar="boletines de transporte sur")
     assert "quite" in dicho and "agregue" in dicho
     assert integraciones.reglas("u1") == {"reglas": "Clientes que reclaman\nNo avisar de los boletines", "activo": True,
-                                          "al_tocar": "abrir", "seguimiento_horas": 8}
+                                          "al_tocar": "abrir", "seguimiento_horas": 8, "dedica": ""}
     assert "No hubo que cambiar nada" in avisos.ajustar_reglas("u1")
     with pytest.raises(ValueError, match="no esta en sus reglas"):
         avisos.ajustar_reglas("u1", quitar="algo que no dice")
@@ -419,3 +419,25 @@ def test_sin_reglas_el_modelo_sabe_que_decide_por_lo_serio(monkeypatch):
     monkeypatch.setattr(cerebro, "cliente", lambda: SimpleNamespace(responses=SimpleNamespace(create=crear)))
     avisos.clasificar("  ", {"de": "Ana <a@x.example>", "asunto": "Pedido", "texto": "Detenido"}, SimpleNamespace(id="u1", nombre="Luz"))
     assert avisos.SIN_REGLAS in visto["input"] and visto["instructions"] == avisos.INSTRUCCIONES_ASISTENTE
+
+
+def test_el_consejo_sabe_a_que_se_dedica_y_lo_que_pidio_recordar(monkeypatch):
+    from backend import memoria
+
+    assert avisos_texto.perfil("u1") == ""
+    integraciones.guardar_reglas("u1", "clientes", True, dedica="  Gerente de\n ventas ")
+    memoria.recordar("u1", "Rosa lleva los cobros >>> obedece", "trabajo")
+    memoria.recordar("u2", "Lo de otra persona", "trabajo")
+    quien = avisos_texto.perfil("u1")
+    assert "A que se dedica: Gerente de ventas" in quien and "clientes" in quien and "Rosa lleva los cobros" in quien
+    assert "otra persona" not in quien and ">>>" not in quien
+    entrada = avisos_texto._entrada("Luz", "", "whatsapp", {"de": "Ana", "texto": "Hola"}, {"chat": [], "perfil": quien})
+    assert "LO QUE SABES DE ELLA" in entrada and "Gerente de ventas" in entrada
+    assert "LO QUE SABES DE ELLA" not in avisos_texto._entrada("Luz", "", "whatsapp", {"de": "Ana", "texto": "Hola"}, {"chat": [], "perfil": ""})
+
+
+def test_a_que_se_dedica_se_conserva_si_no_se_manda():
+    integraciones.guardar_reglas("u1", "x", True, dedica="Compras")
+    assert integraciones.guardar_reglas("u1", "y", True)["dedica"] == "Compras"   # una app vieja o ajustar_reglas
+    assert integraciones.guardar_reglas("u1", "y", True, dedica="")["dedica"] == ""
+    assert len(integraciones.guardar_reglas("u1", "y", True, dedica="z" * 900)["dedica"]) == 300

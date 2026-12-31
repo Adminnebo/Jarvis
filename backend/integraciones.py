@@ -140,16 +140,17 @@ def reglas(usuario_id: str) -> dict:
     with basedatos.conexion() as con:
         fila = con.execute("SELECT * FROM reglas_aviso WHERE usuario_id = ?", (usuario_id,)).fetchone()
     if fila is None:
-        return {"reglas": "", "activo": True, "al_tocar": "voz", "seguimiento_horas": HORAS_DEFECTO}
+        return {"reglas": "", "activo": True, "al_tocar": "voz", "seguimiento_horas": HORAS_DEFECTO, "dedica": ""}
     horas = fila["seguimiento_horas"]
     return {"reglas": fila["reglas"], "activo": bool(fila["activo"]), "al_tocar": fila["al_tocar"] or "voz",
-            "seguimiento_horas": HORAS_DEFECTO if horas is None else horas}
+            "seguimiento_horas": HORAS_DEFECTO if horas is None else horas, "dedica": fila["dedica"] or ""}
 
 
 def guardar_reglas(usuario_id: str, texto: str, activo: bool, al_tocar: str | None = None,
-                   seguimiento_horas: int | None = None) -> dict:
+                   seguimiento_horas: int | None = None, dedica: str | None = None) -> dict:
     """al_tocar: que hace la app al tocar un aviso, "voz" (Jarvis escuchando) o "abrir" (el chat o
-    correo). seguimiento_horas: cuando recordar lo que nadie contesto (0 = nunca). None = como estaba.
+    correo). seguimiento_horas: cuando recordar lo que nadie contesto (0 = nunca). dedica: su trabajo, con sus palabras.
+    None = como estaba.
     Lanza ValueError si no es una de las opciones."""
     from .avisos_seguimiento import OPCIONES
 
@@ -159,11 +160,13 @@ def guardar_reglas(usuario_id: str, texto: str, activo: bool, al_tocar: str | No
         raise ValueError(f"El recordatorio va en horas: {', '.join(map(str, OPCIONES))}.")
     with basedatos.conexion() as con:
         con.execute(
-            "INSERT INTO reglas_aviso (usuario_id, reglas, activo, al_tocar, seguimiento_horas) VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO reglas_aviso (usuario_id, reglas, activo, al_tocar, seguimiento_horas, dedica) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (usuario_id) DO UPDATE SET reglas = excluded.reglas, whatsapp = NULL, "
             "activo = excluded.activo, al_tocar = COALESCE(excluded.al_tocar, al_tocar), "
-            "seguimiento_horas = COALESCE(excluded.seguimiento_horas, seguimiento_horas)",
-            (usuario_id, (texto or "").strip()[:2000], int(bool(activo)), al_tocar, seguimiento_horas))
+            "seguimiento_horas = COALESCE(excluded.seguimiento_horas, seguimiento_horas), "
+            "dedica = COALESCE(excluded.dedica, dedica)",
+            (usuario_id, (texto or "").strip()[:2000], int(bool(activo)), al_tocar, seguimiento_horas,
+             None if dedica is None else " ".join(dedica.split())[:300]))
     return reglas(usuario_id)
 
 

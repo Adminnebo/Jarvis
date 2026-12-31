@@ -278,7 +278,7 @@ def test_lo_ajeno_no_cierra_los_delimitadores_del_resumen(reloj, modelo):
     llega("marta")
     llega("pedro")
     reloj.pasa(minutes=3)
-    assert modelo["entrada"].count("<<<") == modelo["entrada"].count(">>>") == 3
+    assert modelo["entrada"].count("<<<") == modelo["entrada"].count(">>>") == 4   # las tres cosas y lo que se sabe de ella
 
 
 def test_si_no_caben_todas_cuenta_las_que_mas_importan_y_dice_cuantas_faltan():
