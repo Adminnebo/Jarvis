@@ -1724,6 +1724,16 @@ async def descubrir_compras_jh():
         return JSONResponse(status_code=502, content={"error": fuentes.explicar(error)})
 
 
+@app.get("/api/compras-jh/perfil")
+async def perfil_compras_jh():
+    """Lo que el agente de compras necesita saber de la data real de JH (compras_jh.perfil).
+
+    Sucursales, estados de las ordenes, tiempo real de cada suplidor, traslados y pedidos.
+    Solo quien administra Jarvis. Solo consultas fijas de solo lectura que agrupan.
+    """
+    return await run_in_threadpool(compras_jh.perfil)
+
+
 def _clave_de_camila(peticion: Request) -> JSONResponse | None:
     """404 si el puente de Camila no esta configurado, 401 si la clave no es la suya."""
     if not puente_camila.configurado():

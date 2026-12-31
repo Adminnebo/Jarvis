@@ -157,3 +157,40 @@ def test_si_la_base_falla_es_502(servidor, monkeypatch):
     admin = TestClient(servidor)
     admin.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
     assert admin.get(RUTA).status_code == 502
+
+
+# --------------------------------------------------------------------------
+# El perfil
+# --------------------------------------------------------------------------
+
+def test_el_perfil_corre_todas_sus_consultas_de_solo_lectura(consultas):
+    datos = compras_jh.perfil()
+    assert set(compras_jh.PERFIL) <= set(datos)
+    assert datos["dias"] == compras_jh.DIAS
+    assert all(datos[n]["error"] is None for n in compras_jh.PERFIL)
+    assert len(consultas) == len(compras_jh.PERFIL)
+    assert all(c["parametros"] is None for c in consultas)
+
+
+def test_una_consulta_del_perfil_que_falla_no_tapa_a_las_demas(consultas, monkeypatch):
+    real = fuentes.consultar
+
+    def falla_suplidores(id_fuente, sql, limite=200, parametros=None, esperas=None):
+        if "LEFT JOIN c" in sql:
+            raise RuntimeError("Query timeout expired")
+        return real(id_fuente, sql, limite, parametros, esperas)
+
+    monkeypatch.setattr(fuentes, "consultar", falla_suplidores)
+    datos = compras_jh.perfil()
+    assert datos["suplidores"]["error"] and datos["suplidores"]["filas"] == []
+    assert datos["inventario"]["error"] is None
+
+
+def test_el_perfil_es_solo_para_admin(servidor, consultas):
+    assert acceso.exige_admin("/api/compras-jh/perfil", "GET") is True
+    assert TestClient(servidor).get("/api/compras-jh/perfil").status_code == 401
+    assert consultas == []
+    admin = TestClient(servidor)
+    admin.post("/acceso", data={"clave": "la-del-admin"}, follow_redirects=False)
+    respuesta = admin.get("/api/compras-jh/perfil")
+    assert respuesta.status_code == 200 and "suplidores" in respuesta.json()
