@@ -463,7 +463,7 @@ function bloqueDeCodigo(tipo, alCerrar) {
 async function tarjetaAvisos() {
   const tarjeta = tarjetaBase({
     nombre: "Avisos",
-    descripcion: "Jarvis revisa tus correos y chats nuevos y te avisa solo de lo que cumpla estas reglas.",
+    descripcion: "Jarvis revisa tus correos y chats nuevos y te avisa de lo que escribas aquí y de lo serio de tu trabajo: clientes detenidos, problemas, plazos y posibles engaños. Si no escribes nada, solo de lo serio.",
   });
   tarjeta.appendChild(await formularioDeReglas());
   tarjeta.appendChild(enLaApp() ? bloqueDeNotificaciones() : bloqueDelTelefonoDesdeAfuera());
@@ -601,7 +601,7 @@ function bloqueDeNotificaciones() {
     contactoDelTelefono().then((c) => { pintarContacto(c, contacto); contacto.hidden = false; })
       .catch(() => { contacto.hidden = true; });
     if (!e?.activo) {
-      texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats y correos que cumplan tus reglas te llegan como notificación.";
+      texto.textContent = "Notificaciones en este teléfono: apagadas. Al encenderlas, los chats y correos importantes te llegan como notificación.";
       boton("Activar notificaciones", async () => {
         try {
           await activar();
