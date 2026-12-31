@@ -193,7 +193,7 @@ async function tocarAviso(id, siFalla, accion = null) {
     abrirAvisos($(esCelular() ? "btn-mas" : "btn-avisos"), a.avisos);
     return;
   }
-  if (a.hacer === "voz") { hablarDelAviso(a); return; }
+  if (a.hacer === "voz") { hablarDelAviso(id, a); return; }
   if (a.tipo === "reunion") ir("calendario");
   else if (a.tipo === "sistema" && a.app !== "reuniones") abrirPanel("integraciones");   // «Reconecta tu…»
   else if (a.tipo === "sala" && a.asunto.startsWith(`${location.origin}/`)) location.assign(a.asunto);
@@ -228,14 +228,14 @@ function atenderAviso(id, a, accion) {
 
 /** Jarvis a la vista, con la etiqueta «Sobre: chat con Ana» y ya escuchando. El aviso queda como lo
     ultimo que la persona tenia abierto: al entrar a otra app se reemplaza solo. */
-function hablarDelAviso({ contexto: texto, corto }) {
+function hablarDelAviso(id, { contexto: texto, corto, texto: dicho }) {
   estado.contextos.set("aviso", { texto, corto });
   estado.ultimaApp = "aviso";
   estado.contextoQuitado = false;
   ir("jarvis");
   pintarChip();
   const ctx = estado.contextos.get("aviso");
-  mandarALaVista("jarvis", { tipo: "hablar", texto: ctx.texto, corto: ctx.corto });
+  mandarALaVista("jarvis", { tipo: "hablar", texto: ctx.texto, corto: ctx.corto, aviso: { id, texto: dicho } });
 }
 
 /** Abre un chat de WhatsApp (o solo la vista, sin jid). Si el marco aun no existe, el chat
@@ -333,7 +333,11 @@ function globo(vista, n) {
 
 async function cargarAvisos() {
   try {
-    const { no_vistos } = await (await fetch("/api/avisos/contador")).json();
+    const { no_vistos, ultimo } = await (await fetch("/api/avisos/contador")).json();
+    if (ultimo !== estado.ultimoAviso && estado.marcos.has("jarvis")) {   // que aparezca en el chat aunque ya esté abierto
+      estado.ultimoAviso = ultimo;
+      mandarALaVista("jarvis", { tipo: "avisos-nuevos" });
+    }
     $("globo-avisos").hidden = !no_vistos;   // la campanita de la computadora
     $("globo-avisos").textContent = no_vistos > 9 ? "9+" : String(no_vistos);
     cajon.contador("avisos", no_vistos);
@@ -809,7 +813,8 @@ async function arrancar() {
   cargarReunionesEnCurso();
   iniciarUbicacion();   // solo si la persona encendio «Compartir ubicacion» (Recordatorios › Ajustes)
   setInterval(cargarResumen, 60000);
-  setInterval(cargarAvisos, 60000);
+  setInterval(() => { if (!document.hidden) cargarAvisos(); }, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) cargarAvisos(); });
   setInterval(cargarReunionesEnCurso, 30000);
   // Las demas apps se precargan en silencio despues de un rato: el primer cambio ya es instantaneo.
   setTimeout(() => {

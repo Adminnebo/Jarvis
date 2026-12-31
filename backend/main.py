@@ -2432,7 +2432,8 @@ def ver_avisos(peticion: Request, solo_no_vistos: int = 0):
 
 @app.get("/api/avisos/contador")
 def contar_avisos(peticion: Request):
-    return {"no_vistos": avisos.contador(peticion.state.usuario.id)}
+    usuario_id = peticion.state.usuario.id
+    return {"no_vistos": avisos.contador(usuario_id), "ultimo": avisos.ultimo(usuario_id)}
 
 
 @app.get("/api/avisos/telefono")
