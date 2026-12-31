@@ -156,12 +156,13 @@ export function medidorDeLentes(a) {
 }
 
 /** Al tocar una notificación: el aviso queda visto y se abre lo suyo. Solo en el marco de arriba.
-    tipo (v15): lo que salió por una alarma del teléfono (recordatorio, reunion, al_dia) llega sin id. */
+    tipo (v15): lo que salió por una alarma del teléfono (recordatorio, reunion, al_dia) llega sin id.
+    accion (v17): el botón tocado en un aviso contado por Jarvis (avisos_texto.ACCIONES) o "responder". */
 export function alTocarUnAviso(abrirChat) {
   const avisos = avisosNativos();
   if (!avisos || window.top !== window) return;
-  avisos.addListener("abrir", ({ aviso, jid, tipo }) => {
+  avisos.addListener("abrir", ({ aviso, jid, tipo, accion }) => {
     if (aviso) fetch(`/api/avisos/${encodeURIComponent(aviso)}/visto`, { method: "POST" }).catch(() => {});
-    abrirChat(jid || null, aviso || null, tipo || null);   // aviso «jv…»: lo de Jarvis (entrega.py), no un chat
+    abrirChat(jid || null, aviso || null, tipo || null, accion || null);   // aviso «jv…»: lo de Jarvis (entrega.py), no un chat
   });
 }

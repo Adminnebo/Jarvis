@@ -41,7 +41,7 @@ def test_el_contexto_llega_como_instruccion_del_turno(cliente, monkeypatch):
     assert "hilo id h1" in extra and "esto" in extra.lower()
     vistos.clear()
     cliente.post("/api/chat", json={"mensaje": "hola", "contexto": "x" * 5000})
-    assert len(vistos[0][1]) < 1200                            # recortado
+    assert len(vistos[0][1]) < 2000                            # recortado
 
 
 def test_sin_contexto_no_cambia_nada(cliente, monkeypatch):

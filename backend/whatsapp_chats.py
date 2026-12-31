@@ -248,8 +248,8 @@ def clasificar_chat(usuario_id: str, conversacion: str) -> None:
             return
         veredicto = {"importante": True, "resumen": ultimo["texto"][:140]}
     if veredicto["importante"]:
-        avisos.crear(usuario_id, ultimo["mensaje_id"], conversacion, item["de"], item["asunto"],
-                     veredicto["resumen"] or ultimo["texto"][:140], app="whatsapp")
+        avisos.avisar(usuario, usuario_id, "whatsapp", item, conversacion, ultimo["mensaje_id"],
+                      veredicto["resumen"] or ultimo["texto"][:140])
     # Solo hasta el ultimo clasificado: lo que llego mientras tanto queda para la proxima.
     _descartar_chat(usuario_id, conversacion, ultimo["rowid"])
 

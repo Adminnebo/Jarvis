@@ -28,6 +28,10 @@ resumenes de reuniones tambien van al telefono, con el mismo canal del telefono 
 
 APK v16 (2026-12-30): con la app cerrada, una señal sin contenido por Firebase (push_firebase.py)
 le dice que venga a buscar la lista ya. La revision de cada 15 min queda de respaldo.
+
+APK v17: un correo importante trae «detalle» (lo que se ve al desplegar la notificacion: resumen, por
+que y que se sugiere) y «respuestas» (sus botones; con ellas va tambien «Responder»). El boton solo
+abre la app con el borrador. Los APK de antes no miran esas claves y siguen con «texto».
 """
 
 import asyncio
@@ -61,10 +65,11 @@ def pendientes(usuario_id: str) -> list[dict]:
     desde = (datetime.now(timezone.utc) - timedelta(days=DIAS)).isoformat(timespec="seconds")
     with basedatos.conexion() as con:
         filas = [dict(f) for f in con.execute(
-            "SELECT id, hilo, remitente, resumen, creado FROM avisos WHERE usuario_id = ? AND app = 'whatsapp' "
+            "SELECT id, hilo, remitente, resumen, creado, ayuda FROM avisos WHERE usuario_id = ? AND app = 'whatsapp' "
             "AND visto = 0 AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO))]
     agenda = whatsapp_agenda.nombres(usuario_id) if filas else {}
     salida = []
+    jarvis = _nombre_si_habla(usuario_id, filas)
     for f in filas:
         remitente = str(f["remitente"] or "")
         telefono = re.search(r"\(\+(\d+)\)\s*$", remitente)
@@ -76,7 +81,8 @@ def pendientes(usuario_id: str) -> list[dict]:
         if not nombre:
             nombre = re.sub(r"\s*\(\+\d+\)\s*$", "", remitente).strip() or "WhatsApp"
         salida.append({"id": f["id"], "jid": f["hilo"], "nombre": nombre,
-                       "texto": str(f["resumen"] or "")[:300], "creado": f["creado"]})
+                       "texto": str(f["resumen"] or "")[:650], "creado": f["creado"],
+                       **_ayuda_para_el_telefono(f, jarvis)})
     salida += entrega.para_el_telefono(usuario_id, dias=DIAS, maximo=MAXIMO)
     salida += reuniones_para_el_telefono(usuario_id)
     salida += los_demas_para_el_telefono(usuario_id, desde)
@@ -87,7 +93,7 @@ def pendientes(usuario_id: str) -> list[dict]:
 def sin_enlaces(resumen: str) -> str:
     """El resumen de la campanita sin las lineas con enlaces (Grabar / No grabar): en la barra no se tocan."""
     lineas = [l for l in str(resumen or "").splitlines() if "http" not in l]
-    return "\n".join(lineas).strip()[:300]
+    return "\n".join(lineas).strip()[:650]   # cabe entero un aviso contado por Jarvis (avisos_texto)
 
 
 def reuniones_para_el_telefono(usuario_id: str) -> list[dict]:
@@ -113,12 +119,28 @@ def los_demas_para_el_telefono(usuario_id: str, desde: str) -> list[dict]:
         return []
     with basedatos.conexion() as con:
         filas = con.execute(
-            "SELECT id, app, ref, remitente, resumen, creado, tipo FROM avisos WHERE usuario_id = ? "
+            "SELECT id, app, ref, hilo, remitente, resumen, creado, tipo, ayuda FROM avisos WHERE usuario_id = ? "
             "AND app NOT IN ('whatsapp', 'jarvis') AND tipo != 'reunion' AND telefono = 1 AND visto = 0 "
             "AND creado >= ? ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAXIMO)).fetchall()
+    jarvis = _nombre_si_habla(usuario_id, filas)
     return [{"id": f["id"], "jid": "", "nombre": avisos.titulo_corto(f["app"], f["tipo"], f["remitente"]),
              "texto": sin_enlaces(f["resumen"]), "creado": f["creado"], "canal": "jarvis",
-             "tipo": f["tipo"], "clave": f"{f['app']}:{f['ref']}"} for f in filas]
+             "tipo": f["tipo"], "clave": f"{f['app']}:{f['ref']}", **_ayuda_para_el_telefono(f, jarvis)} for f in filas]
+
+
+def _nombre_si_habla(usuario_id: str, filas) -> str:
+    """El nombre del asistente, solo si hace falta para alguno de estos avisos."""
+    return avisos.nombre_del_asistente(usuario_id) if any(f["ayuda"] for f in filas) else ""
+
+
+def _ayuda_para_el_telefono(f, jarvis: str) -> dict:
+    """Un aviso que cuenta Jarvis (avisos_texto): va a su nombre y con sus botones (APK v17+). {} si es sencillo.
+    Los botones y «Responder» abren la app: desde la notificacion no se manda nada."""
+    ayuda = avisos.leer_ayuda(f["ayuda"])
+    if not ayuda or not ayuda.get("texto"):
+        return {}
+    return {"nombre": jarvis, "detalle": ayuda["texto"].replace("\n\n", "\n"),   # la linea vacia le quita sitio al texto
+            "acciones": [{"clave": a["clave"], "texto": a["texto"]} for a in avisos.acciones(ayuda)]}
 
 
 def vistos_del_chat(usuario_id: str, jid: str) -> int:

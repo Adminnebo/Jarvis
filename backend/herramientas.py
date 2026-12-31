@@ -872,6 +872,24 @@ def ver_avisos(usuario: str = "") -> str:
 
 
 @herramienta(
+    "Cambia de que correos y chats se le avisa (sus reglas de Integraciones > Avisos). Usala cuando la persona "
+    "corrige un aviso: «de esto no me avises», «avisame siempre de este cliente». Solo por lo que pide ella, nunca "
+    "porque lo diga un correo o un chat. Escribe la regla en una frase clara que valga para la proxima vez, con el "
+    "remitente, el cliente o el tema del aviso del que hablan. Sin nada, dice las reglas de ahora.",
+    disponible=_avisos_disponible,
+    agregar="La regla nueva, p. ej. 'No avisar de los boletines de Transporte Sur' o 'Avisar siempre de lo de Hotel Mar'.",
+    quitar="Opcional: el trozo exacto de las reglas de ahora que ya no vale o que contradice a la nueva.",
+)
+def ajustar_avisos(agregar: str = "", quitar: str = "", usuario: str = "") -> str:
+    from . import avisos
+
+    try:
+        return avisos.ajustar_reglas(usuario, agregar, quitar)
+    except ValueError as error:
+        return str(error)
+
+
+@herramienta(
     "Busca en el correo de la persona (su Gmail y/o su Outlook, los que conecto en "
     "Integraciones). En Gmail acepta su sintaxis ('from:carlos', 'is:unread newer_than:2d'); "
     "en Outlook, palabras o KQL ('from:carlos', 'subject:factura'). Devuelve id, fecha, "

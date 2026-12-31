@@ -14,6 +14,9 @@ import pytest
 @pytest.fixture(autouse=True)
 def entorno_limpio(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    # Los avisos contados por Jarvis los prenden sus pruebas (test_avisos_ayuda): asi las demas no llaman al modelo
+    # que los escribe y prueban de paso lo que ve quien aun no los tiene.
+    monkeypatch.setenv("JARVIS_AVISOS_AYUDA_USUARIOS", "nadie")
     for nombre in list(os.environ):
         # JARVIS_CREDITOS sobre todo: con la configuracion real a mano, una
         # prueba podria descontar saldo de verdad en agentia.

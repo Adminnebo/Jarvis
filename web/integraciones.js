@@ -664,6 +664,11 @@ async function formularioDeReglas() {
     <label><span>Al tocar un aviso de un chat o un correo</span>
       <select name="al_tocar"><option value="voz">Abrir Jarvis escuchando</option>
         <option value="abrir">Abrir el chat o el correo</option></select></label>
+    <label data-completos hidden><span>Si nadie contesta un correo importante, recordármelo</span>
+      <select name="seguimiento_horas"><option value="0">No recordar</option><option value="2">A las 2 horas</option>
+        <option value="4">A las 4 horas</option><option value="8">A las 8 horas</option>
+        <option value="24">Al día siguiente</option></select>
+      <small class="integracion-casilla-ayuda">Una sola vez por correo y dentro de tu horario laboral.</small></label>
     <label class="casilla" data-grabar hidden><input type="checkbox" name="grabar"> Grabar siempre mis reuniones de Meet</label>
     <small class="integracion-casilla-ayuda" data-grabar hidden>El bot de Jarvis entra solo a las reuniones de tu calendario que tengan Meet. Apagado, el aviso de 15 minutos te pregunta si grabar.</small>
     <div class="fuente-acciones"><button class="boton-mini" type="submit">Guardar</button>
@@ -671,6 +676,8 @@ async function formularioDeReglas() {
   form.reglas.value = reglas.reglas || "";
   form.al_tocar.value = reglas.al_tocar;
   form.activo.checked = reglas.activo;
+  form.seguimiento_horas.value = String(reglas.seguimiento_horas);
+  form.querySelector("[data-completos]").hidden = !reglas.completos;
   // "Grabar siempre" se guarda solo, al marcarlo (no espera al botón Guardar).
   const preferencias = await fetch("/api/reuniones/preferencias");
   const pref = preferencias.ok ? await preferencias.json() : null;
@@ -687,7 +694,8 @@ async function formularioDeReglas() {
     const mensaje = form.querySelector(".integracion-mensaje");
     const r = await fetch("/api/avisos/reglas", {
       method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reglas: form.reglas.value, activo: form.activo.checked, al_tocar: form.al_tocar.value }),
+      body: JSON.stringify({ reglas: form.reglas.value, activo: form.activo.checked, al_tocar: form.al_tocar.value,
+        ...(reglas.completos ? { seguimiento_horas: Number(form.seguimiento_horas.value) } : {}) }),
     });
     const datos = await r.json();
     mensaje.textContent = r.ok ? "Guardado." : datos.error;

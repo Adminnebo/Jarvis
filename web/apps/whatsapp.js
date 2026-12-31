@@ -7,7 +7,7 @@ import { cerrarCapa, soltarHistorial } from "/atras.js";
 import { avisar } from "/dialogo.js";
 import { tocarSinCerrarElTeclado } from "/tocar.js";
 
-const estructura = enEstructura("whatsapp", { refrescar: () => recargar(), abrir: (jid) => abrirChat(jid), atras });
+const estructura = enEstructura("whatsapp", { refrescar: () => recargar(), abrir: (jid, { borrador } = {}) => abrirConBorrador(jid, borrador), atras });
 
 const $ = (id) => document.getElementById(id);
 const API = "/api/apps/whatsapp";
@@ -254,6 +254,19 @@ async function abrirChat(jidOTexto, { escribir = false } = {}) {
   pintarMensajes(true);
   marcarLeidos(jid);
   if (!tactil()) $("texto").focus();
+}
+
+/** Un aviso («Prepara la respuesta»): el chat con la respuesta escrita en la caja. NO se envía: lo hace la
+    persona. Lo que ella tuviera a medias en ese chat no se pierde: va primero. */
+async function abrirConBorrador(jid, borrador) {
+  await abrirChat(jid);
+  if (!borrador || estado.abierto !== jidDe(jid)) return;
+  const caja = $("texto");
+  if (!caja.value.includes(borrador)) caja.value = [caja.value.trim(), borrador].filter(Boolean).join("\n");
+  ajustarCaja();
+  // El dedo puede venir de tocar el aviso: que un segundo toque no caiga en Enviar.
+  $("btn-enviar").disabled = true;
+  setTimeout(() => { $("btn-enviar").disabled = false; }, 900);
 }
 
 /** Lo escrito sin enviar se queda en su chat: que no aparezca en el de otra persona. */

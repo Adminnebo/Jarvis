@@ -178,14 +178,16 @@ function mandarALaVista(id, mensaje) {
 
 /** Una notificacion tocada (APK o Web Push) que no es de las de Jarvis («jv…»). El servidor dice que
     hacer (avisos.al_tocar): Jarvis escuchando y sabiendo de que aviso se habla, o abrir la vista.
-    `siFalla`: lo que se abre si no se pudo preguntar. */
-async function tocarAviso(id, siFalla) {
+    `siFalla`: lo que se abre si no se pudo preguntar. `accion`: el botón de la notificación (APK v17):
+    la clave de una de sus acciones, o "responder". */
+async function tocarAviso(id, siFalla, accion = null) {
   let a;
   try {
     const r = await fetch(`/api/avisos/${encodeURIComponent(id)}/al-tocar`);
     if (!r.ok) throw new Error(`aviso ${r.status}`);
     a = await r.json();
   } catch { siFalla(); return; }
+  if (accion && a.contexto) { atenderAviso(id, a, accion); return; }
   if (a.hacer === "voz") { hablarDelAviso(a); return; }
   if (a.tipo === "reunion") ir("calendario");
   else if (a.tipo === "sistema" && a.app !== "reuniones") abrirPanel("integraciones");   // «Reconecta tu…»
@@ -196,6 +198,26 @@ async function tocarAviso(id, siFalla) {
     mandarALaVista("reuniones", { tipo: "abrir", id: a.hilo });
   } else if (a.app === "whatsapp") abrirChatDeWhatsApp(a.hilo);
   else { ir("correo"); if (a.hilo) mandarALaVista("correo", { tipo: "abrir", id: a.hilo }); }
+}
+
+/** Un botón de un aviso (en la notificación o en la campanita); `a` es lo que dice avisos.al_tocar.
+    «Responder» le habla a Jarvis: su chat, sabiendo de qué aviso, listo para escribirle. Una acción es una
+    orden para él, y «preparar» abre el correo o el chat con la respuesta escrita: la persona la revisa y
+    toca Enviar. Aquí no se le manda nada a nadie. */
+function atenderAviso(id, a, accion) {
+  if (accion === "preparar" && a.borrador && a.hilo) {
+    const vista = a.app === "whatsapp" ? "whatsapp" : "correo";
+    ir(vista);
+    mandarALaVista(vista, { tipo: "abrir", id: a.hilo, borrador: a.borrador });
+    return;
+  }
+  const orden = a.acciones?.find((x) => x.clave === accion)?.orden || "";
+  estado.contextos.set("aviso", { texto: a.contexto, corto: a.corto });
+  estado.ultimaApp = "aviso";
+  estado.contextoQuitado = false;
+  ir("jarvis");
+  pintarChip();
+  mandarALaVista("jarvis", { tipo: "seguir-aviso", texto: a.contexto, corto: a.corto, orden, aviso: { id, texto: a.texto } });
 }
 
 /** Jarvis a la vista, con la etiqueta «Sobre: chat con Ana» y ya escuchando. El aviso queda como lo
@@ -409,6 +431,54 @@ function abrirPanel(clave) {
   else marco.addEventListener("load", () => setTimeout(mandar, 400), { once: true });
 }
 
+/** Debajo de un correo o un chat avisado: lo que Jarvis puede hacer con él (backend/avisos_texto.py),
+    «Responder» (a Jarvis) y 👍/👎, que guía qué se avisa la próxima vez. */
+function ponerAcciones(lista, a, valorar) {
+  const fila = document.createElement("div");
+  fila.className = "aviso-respuestas";
+  fila.setAttribute("role", "group");
+  fila.setAttribute("aria-label", "Qué hacer con este aviso");
+  const botones = a.ayuda?.texto ? [...a.acciones, { clave: "responder", texto: "Responder" }] : [];
+  for (const { clave, texto } of botones) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = texto;
+    boton.addEventListener("click", () => {
+      cerrarMenus();
+      fetch(`/api/avisos/${a.id}/visto`, { method: "POST" }).then(cargarAvisos, () => {});
+      tocarAviso(a.id, () => (a.app === "whatsapp" ? abrirChatDeWhatsApp(a.hilo) : ir("correo")), clave);
+    });
+    fila.appendChild(boton);
+  }
+  if (valorar) fila.appendChild(pulgares(a));
+  lista.appendChild(fila);
+}
+
+function pulgares(a) {
+  const caja = document.createElement("span");
+  caja.className = "aviso-pulgares";
+  const pintar = () => caja.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.voto) === a.voto)));
+  for (const [voto, dibujo, nombre] of [[1, "👍", "Me sirvió: avísame de cosas así"], [-1, "👎", "No me importaba: menos avisos así"]]) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.dataset.voto = voto;
+    boton.textContent = dibujo;
+    boton.setAttribute("aria-label", nombre);
+    boton.title = nombre;
+    boton.addEventListener("click", async () => {
+      const antes = a.voto;
+      a.voto = antes === voto ? 0 : voto;   // tocarlo otra vez lo quita
+      pintar();
+      const r = await fetch(`/api/avisos/${a.id}/voto`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ voto: a.voto }) }).catch(() => null);
+      if (!r?.ok) { a.voto = antes; pintar(); }
+    });
+    caja.appendChild(boton);
+  }
+  pintar();
+  return caja;
+}
+
 async function abrirAvisos(boton) {
   const menu = $("menu-avisos");
   mostrarMenu(menu, boton);
@@ -416,7 +486,7 @@ async function abrirAvisos(boton) {
   const lista = $("lista-avisos");
   lista.innerHTML = '<div class="sin-avisos">Cargando…</div>';
   try {
-    const { avisos } = await (await fetch("/api/avisos")).json();
+    const { avisos, valorar } = await (await fetch("/api/avisos")).json();
     lista.innerHTML = avisos.length ? "" : '<div class="sin-avisos">No hay avisos.</div>';
     for (const a of avisos) {
       const b = document.createElement("button");
@@ -426,7 +496,8 @@ async function abrirAvisos(boton) {
       // Los avisos de reunión traen "Grabar: <enlace>" / "No grabar: <enlace>" en su
       // propia línea (para WhatsApp): aquí se quitan y se ofrece un botón.
       const lineas = (a.resumen || "").split("\n");
-      b.querySelector("span").textContent = lineas.filter((l) => !/^(No grabar|Grabar): /.test(l)).join(" ");
+      b.querySelector("span").textContent = a.ayuda?.texto || lineas.filter((l) => !/^(No grabar|Grabar): /.test(l)).join(" ");
+      b.querySelector("span").classList.toggle("aviso-contado", Boolean(a.ayuda?.texto));
       b.querySelector("time").textContent = new Date(a.creado).toLocaleString("es");
       b.addEventListener("click", async () => {
         cerrarMenus();
@@ -449,6 +520,7 @@ async function abrirAvisos(boton) {
         else preguntar(`Léeme el correo con id ${a.ref}`);
       });
       lista.appendChild(b);
+      if (a.tipo === "correo" && (a.ayuda?.texto || valorar)) ponerAcciones(lista, a, valorar);
       const grabar = lineas.some((l) => l.startsWith("Grabar: "));
       if (a.tipo === "reunion" && a.hilo && (grabar || lineas.some((l) => l.startsWith("No grabar: ")))) {
         const accion = document.createElement("button");
@@ -680,11 +752,11 @@ async function arrancar() {
   ofrecerAgregarAInicio();   // la ventanita, una vez: en el navegador del telefono, nunca en el APK
   reportarVersion();   // en el APK: Jarvis sabe que version tiene y avisa si hay una nueva (app-movil.js)
   // Notificaciones del APK: las de Jarvis (id «jv…», entrega.py) abren Al día; las demás, tocarAviso.
-  alTocarUnAviso((jid, aviso, tipo) => {
+  alTocarUnAviso((jid, aviso, tipo, accion) => {
     if (String(aviso || "").startsWith("jv")) abrirEntregaPorId(aviso);
     else if (!aviso && tipo === "reunion") ir("calendario");      // salió por una alarma del teléfono (v15)
     else if (!aviso && tipo) abrirDeJarvis();                      // recordatorio o «Al día» por alarma
-    else if (aviso) tocarAviso(aviso, () => abrirChatDeWhatsApp(jid || ""));
+    else if (aviso) tocarAviso(aviso, () => (accion && !jid ? ir("correo") : abrirChatDeWhatsApp(jid || "")), accion);
     else abrirChatDeWhatsApp(jid || "");
     cargarAvisos();
   });
