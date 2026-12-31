@@ -46,6 +46,10 @@ final class Avisos {
     // reuniones: "canal": "jarvis".
     static final String CANAL_JARVIS = "avisos-jarvis";
     static final int AVISO = 7002;   // cada aviso va con su id (o «p:» + clave) como etiqueta
+    /** El botón tocado en un aviso que cuenta Jarvis: la clave de una acción, o RESPONDER. */
+    static final String ACCION = "accion";
+    static final String RESPONDER = "responder";
+    private static final int MAX_ACCIONES = 2;   // Android enseña 3 botones: dos acciones y «Responder»
     private static final int MAX_CLAVES = 300;
     private static final Object CANDADO = new Object();
 
@@ -231,9 +235,36 @@ final class Avisos {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(alTocar)
                 .setAutoCancel(true);
-        if (!texto.isEmpty()) {
-            b.setContentText(texto).setStyle(new NotificationCompat.BigTextStyle().bigText(texto));
+        String detalle = a.optString("detalle", texto);   // v17: al desplegarla, entero
+        if (!texto.isEmpty() || !detalle.isEmpty()) {
+            b.setContentText(texto).setStyle(new NotificationCompat.BigTextStyle().bigText(detalle));
+        }
+        JSONArray acciones = a.optJSONArray("acciones");
+        if (acciones != null && !id.isEmpty()) {
+            for (int i = 0; i < Math.min(acciones.length(), MAX_ACCIONES); i++) {
+                JSONObject accion = acciones.optJSONObject(i);
+                if (accion != null) b.addAction(0, accion.optString("texto"), alPulsar(ctx, a, accion.optString("clave")));
+            }
+            b.addAction(0, "Responder", alPulsar(ctx, a, RESPONDER));
         }
         return b.build();
+    }
+
+    /** Un botón de un aviso. NO manda nada a nadie: abre la app en Jarvis con ese aviso o, para preparar la
+        respuesta, en el correo o el chat con el borrador escrito. Va la clave: el texto lo da el servidor. */
+    private static PendingIntent alPulsar(Context ctx, JSONObject a, String accion) {
+        String id = a.optString("id");
+        Intent abrir = new Intent(ctx, MainActivity.class).setAction(ABRIR)
+                .putExtra("aviso", id).putExtra("jid", a.optString("jid")).putExtra("tipo", a.optString("tipo"))
+                .putExtra(ACCION, accion)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // El código distinto separa cada botón (y el toque normal): Android no compara los extras.
+        return PendingIntent.getActivity(ctx, (id + "#" + accion).hashCode(), abrir,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Tocar un botón no quita la notificación (solo tocarla entera lo hace). */
+    static void quitar(Context ctx, String id) {
+        ctx.getSystemService(NotificationManager.class).cancel(id, AVISO);
     }
 }

@@ -40,7 +40,9 @@ a la oreja.
   la conexión en vivo (`ConexionEnVivo`); cerrada, por la señal de Firebase
   (`AvisoInstantaneo`, desde la v16) y, de respaldo, por una revisión cada 15 min
   (`AvisosTrabajo` y `AvisosAlarma`). Se quitan solas cuando se leen. Al tocar una, la página
-  recibe el evento `abrir`. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
+  recibe el evento `abrir`. La de un correo importante (v17) se despliega con el porqué y la
+  sugerencia, y trae dos respuestas rápidas y «Responder»: abren la app con el borrador escrito
+  (`respuesta` en el evento `abrir`), nunca lo envían. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
 - `AvisoInstantaneo.java` + `JarvisApp.java`: Firebase Cloud Messaging. La señal va **sin
   contenido** («hay algo nuevo») y la app pide su lista a Jarvis con su sesión. No hay
   `google-services.json` en el repositorio: el servidor de cada asistente da los datos con los

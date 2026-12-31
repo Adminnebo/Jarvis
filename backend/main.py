@@ -33,7 +33,9 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     claves_propias,
     chat_archivos,
     avisos,
+    avisos_seguimiento,
     avisos_telefono,
+    avisos_texto,
     telefono_programados,
     higgsfield,
     accesos,
@@ -145,6 +147,7 @@ def al_arrancar():
     creditos.arrancar()
     # Revisa los Gmail conectados y avisa de lo importante (no arranca sin la app de Google).
     avisos.arrancar()
+    avisos_seguimiento.arrancar()   # recuerda una vez el correo importante que nadie contesto
     whatsapp_chats.arrancar()
     outlook.arrancar()
     calendario.arrancar()
@@ -735,7 +738,7 @@ def refrescar_esquema():
 
 def _texto_de_contexto(usuario, contexto: str) -> str:
     """Lo que la persona tiene abierto, contado al modelo (chat y voz)."""
-    contexto = " ".join(str(contexto or "").split())[:600]
+    contexto = " ".join(str(contexto or "").split())[:1500]   # un aviso trae su texto entero (avisos.al_tocar)
     if not contexto:
         return ""
     return (f"Lo que {usuario.nombre} tiene abierto ahora en Jarvis: {contexto}. Si dice \"esto\", "
@@ -2123,6 +2126,11 @@ class ReglasDeAviso(BaseModel):
     reglas: str = ""
     activo: bool = True
     al_tocar: str | None = None
+    seguimiento_horas: int | None = None
+
+
+class VotoDeAviso(BaseModel):
+    voto: int
 
 
 def _pagina_simple(titulo: str, mensaje: str, status: int) -> HTMLResponse:
@@ -2191,14 +2199,16 @@ def ver_reglas(peticion: Request):
 def guardar_reglas(peticion: Request, datos: ReglasDeAviso):
     try:
         return integraciones.guardar_reglas(peticion.state.usuario.id, datos.reglas, datos.activo,
-                                            datos.al_tocar)
+                                            datos.al_tocar, datos.seguimiento_horas)
     except ValueError as error:
         return JSONResponse(status_code=400, content={"error": str(error)})
 
 
 @app.get("/api/avisos/reglas")
 def ver_reglas_de_aviso(peticion: Request):
-    return integraciones.reglas(peticion.state.usuario.id)
+    # completos: si tiene los avisos que cuenta Jarvis; el recordatorio solo se ofrece con ellos.
+    return {**integraciones.reglas(peticion.state.usuario.id),
+            "completos": avisos_texto.encendida(peticion.state.usuario)}
 
 
 @app.put("/api/avisos/reglas")
@@ -2415,7 +2425,10 @@ async def webhook_de_zernio(peticion: Request):
 
 @app.get("/api/avisos")
 def ver_avisos(peticion: Request, solo_no_vistos: int = 0):
-    return {"avisos": avisos.listar(peticion.state.usuario.id, bool(solo_no_vistos))}
+    lista = avisos.listar(peticion.state.usuario.id, bool(solo_no_vistos))
+    for a in lista:
+        a["acciones"] = avisos.acciones(a["ayuda"])
+    return {"avisos": lista, "valorar": avisos_texto.encendida(peticion.state.usuario)}
 
 
 @app.get("/api/avisos/contador")
@@ -2485,6 +2498,17 @@ def al_tocar_un_aviso(id_aviso: str, peticion: Request):
     """Que hace la app al tocar esa notificacion: Jarvis escuchando o abrir la vista (avisos.al_tocar)."""
     datos = avisos.al_tocar(peticion.state.usuario.id, id_aviso)
     return datos or JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
+
+
+@app.post("/api/avisos/{id_aviso}/voto")
+def votar_un_aviso(id_aviso: str, peticion: Request, datos: VotoDeAviso):
+    """👍 (1), 👎 (-1) o quitarlo (0): guia que se le avisa a esta persona (avisos.clasificar)."""
+    if datos.voto not in (1, -1, 0):
+        return JSONResponse(status_code=400, content={"error": "El voto es 1, -1 o 0."})
+    usuario = peticion.state.usuario
+    if not avisos_texto.encendida(usuario) or not avisos.votar(usuario.id, id_aviso, datos.voto):
+        return JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
+    return {"ok": True, "voto": datos.voto}
 
 
 @app.post("/api/avisos/{id_aviso}/visto")

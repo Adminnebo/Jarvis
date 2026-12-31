@@ -16,6 +16,7 @@ import re
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
@@ -353,7 +354,8 @@ def resumen_de(m: dict) -> dict:
     cabeceras = {c["name"].lower(): c["value"] for c in (m.get("payload") or {}).get("headers", [])}
     return {
         "id": m.get("id", ""), "hilo": m.get("threadId", ""),
-        "de": cabeceras.get("from", ""), "para": cabeceras.get("to", ""),
+        "de": cabeceras.get("from", ""), "para": cabeceras.get("to", ""), "cc": cabeceras.get("cc", ""),
+        "cuando": datetime.fromtimestamp(int(m.get("internalDate") or 0) / 1000, timezone.utc).isoformat(),
         "asunto": cabeceras.get("subject", ""), "fecha": cabeceras.get("date", ""),
         "message_id": cabeceras.get("message-id", ""), "referencias": cabeceras.get("references", ""),
         "etiquetas": m.get("labelIds", []), "fragmento": vista_previa(m.get("snippet", "")),

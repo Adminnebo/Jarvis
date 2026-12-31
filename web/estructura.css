@@ -129,6 +129,17 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .menu .aviso-accion:hover:not(:disabled) { filter: brightness(1.2); }
 .menu .aviso-accion:disabled { cursor: default; color: var(--tenue); background: transparent; border-color: var(--borde); }
 .aviso.nuevo strong::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--acento); margin-right: 6px; vertical-align: middle; }
+/* Lo que trae un correo importante: por qué, sugerencia y respuestas rápidas (estructura.js). */
+.aviso .aviso-contado { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+.aviso-respuestas { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 12px 12px; }
+.menu .aviso-respuestas button { width: auto; max-width: 100%; min-height: 36px; padding: 6px 14px; border-radius: 18px;
+  border: 1px solid var(--borde); background: transparent; color: var(--texto); font-size: 13px; text-align: left; }
+.menu .aviso-respuestas button:hover { border-color: var(--acento); }
+.aviso-pulgares { display: inline-flex; gap: 6px; margin-left: auto; }
+.menu .aviso-pulgares button { padding: 6px 10px; font-size: 15px; text-align: center; }
+.menu .aviso-pulgares button[aria-pressed="true"] { background: var(--acento-suave, rgba(255,255,255,.1)); border-color: var(--acento); }
+@media (pointer: coarse) { .menu .aviso-respuestas button { min-height: 44px; border-radius: 22px; } }
+@media (pointer: coarse) { .menu .aviso-pulgares button { min-width: 44px; } }
 .sin-avisos { color: var(--tenue); padding: 12px; }
 .velo { position: fixed; inset: 0; z-index: 25; }
 /* Primer atras del telefono en la pantalla principal (estructura.js, salirConDos). */

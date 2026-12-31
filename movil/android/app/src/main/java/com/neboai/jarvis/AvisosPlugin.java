@@ -73,6 +73,10 @@ public class AvisosPlugin extends Plugin {
         o.put("aviso", intent.getStringExtra("aviso"));
         o.put("jid", intent.getStringExtra("jid"));
         o.put("tipo", intent.getStringExtra("tipo"));
+        if (intent.hasExtra(Avisos.ACCION)) {   // v17: un botón de un aviso que cuenta Jarvis
+            o.put("accion", intent.getStringExtra(Avisos.ACCION));
+            Avisos.quitar(getContext(), intent.getStringExtra("aviso"));
+        }
         notifyListeners("abrir", o, true);   // se guarda hasta que la página escuche
         intent.setAction(Intent.ACTION_MAIN);   // que girar la pantalla no lo repita
     }

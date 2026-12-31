@@ -135,24 +135,35 @@ def calendario_google(usuario_id: str) -> bool:
 
 
 def reglas(usuario_id: str) -> dict:
+    from .avisos_seguimiento import HORAS_DEFECTO
+
     with basedatos.conexion() as con:
         fila = con.execute("SELECT * FROM reglas_aviso WHERE usuario_id = ?", (usuario_id,)).fetchone()
     if fila is None:
-        return {"reglas": "", "activo": True, "al_tocar": "voz"}
-    return {"reglas": fila["reglas"], "activo": bool(fila["activo"]), "al_tocar": fila["al_tocar"] or "voz"}
+        return {"reglas": "", "activo": True, "al_tocar": "voz", "seguimiento_horas": HORAS_DEFECTO}
+    horas = fila["seguimiento_horas"]
+    return {"reglas": fila["reglas"], "activo": bool(fila["activo"]), "al_tocar": fila["al_tocar"] or "voz",
+            "seguimiento_horas": HORAS_DEFECTO if horas is None else horas}
 
 
-def guardar_reglas(usuario_id: str, texto: str, activo: bool, al_tocar: str | None = None) -> dict:
+def guardar_reglas(usuario_id: str, texto: str, activo: bool, al_tocar: str | None = None,
+                   seguimiento_horas: int | None = None) -> dict:
     """al_tocar: que hace la app al tocar un aviso, "voz" (Jarvis escuchando) o "abrir" (el chat o
-    correo); None = como estaba. Lanza ValueError si no es ninguno de los dos."""
+    correo). seguimiento_horas: cuando recordar lo que nadie contesto (0 = nunca). None = como estaba.
+    Lanza ValueError si no es una de las opciones."""
+    from .avisos_seguimiento import OPCIONES
+
     if al_tocar not in (None, "voz", "abrir"):
         raise ValueError("Al tocar un aviso: «voz» o «abrir».")
+    if seguimiento_horas is not None and seguimiento_horas not in OPCIONES:
+        raise ValueError(f"El recordatorio va en horas: {', '.join(map(str, OPCIONES))}.")
     with basedatos.conexion() as con:
         con.execute(
-            "INSERT INTO reglas_aviso (usuario_id, reglas, activo, al_tocar) VALUES (?, ?, ?, ?) "
+            "INSERT INTO reglas_aviso (usuario_id, reglas, activo, al_tocar, seguimiento_horas) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (usuario_id) DO UPDATE SET reglas = excluded.reglas, whatsapp = NULL, "
-            "activo = excluded.activo, al_tocar = COALESCE(excluded.al_tocar, al_tocar)",
-            (usuario_id, (texto or "").strip()[:2000], int(bool(activo)), al_tocar))
+            "activo = excluded.activo, al_tocar = COALESCE(excluded.al_tocar, al_tocar), "
+            "seguimiento_horas = COALESCE(excluded.seguimiento_horas, seguimiento_horas)",
+            (usuario_id, (texto or "").strip()[:2000], int(bool(activo)), al_tocar, seguimiento_horas))
     return reglas(usuario_id)
 
 

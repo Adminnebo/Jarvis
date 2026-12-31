@@ -43,6 +43,7 @@ MAX_RONDAS_DE_HERRAMIENTAS = 6
 
 # Cuantos mensajes previos ve el modelo. Se guardan mas para la pantalla.
 TURNOS_DE_CONTEXTO = 12
+AVISOS_DE_CONTEXTO = 3   # y, entre ellos, los ultimos avisos importantes que dio (memoria.agregar_aviso)
 
 _cliente: OpenAI | None = None
 
@@ -647,6 +648,11 @@ def catalogo_de_herramientas(con_conectores: bool = True, usuario: acceso.Usuari
     # Las tareas del equipo en el Monitor, solo para su lista (JARVIS_MONITOR_TAREAS_USUARIOS).
     catalogo = [h for h in catalogo if h.get("name") not in tareas_monitor.HERRAMIENTAS
                 or (usuario is not None and tareas_monitor.permitido(usuario.id))]
+    from . import avisos_texto   # aqui y no arriba: importa cerebro
+
+    # Corregir sus avisos hablando: con los avisos completos (JARVIS_AVISOS_AYUDA_USUARIOS).
+    catalogo = [h for h in catalogo if h.get("name") != "ajustar_avisos"
+                or (usuario is not None and avisos_texto.encendida(usuario))]
     # Cambiar de ventana, solo desde una del panel (el ERP tiene la suya).
     catalogo = [h for h in catalogo if h.get("name") not in ventanas.HERRAMIENTAS
                 or (usuario is not None and ventanas.puede_usar(usuario.id))]
@@ -709,7 +715,8 @@ def responder(
     # Con lo que dicen los archivos que la persona adjunto.
     from . import chat_archivos   # aqui y no arriba: whatsapp_medios importa cerebro
 
-    entrada: list[dict] = chat_archivos.para_el_modelo(mensajes[-TURNOS_DE_CONTEXTO:])
+    entrada: list[dict] = chat_archivos.para_el_modelo(
+        memoria.ultimos(mensajes, TURNOS_DE_CONTEXTO, AVISOS_DE_CONTEXTO))
 
     con_conectores = bool(conectores.activos())
     # Lo que quedo preparado en un turno anterior esperando el si. En el chat las

@@ -401,7 +401,7 @@ def _procesar(usuario, usuario_id: str, cuenta_id: str, propia: str, h: dict, re
         return True
     m = recibidos[-1]
     correo = {"de": _persona(m.get("from")), "asunto": m.get("subject") or h.get("subject") or "",
-              "texto": _texto(m)}
+              "texto": _texto(m), "id": m.get("id") or "", "cuando": m.get("date") or ""}
     return _avisar(usuario, usuario_id, correo, f"o:{h.get('id')}", ref, regla)
 
 
@@ -415,8 +415,7 @@ def _avisar(usuario, usuario_id: str, correo: dict, hilo: str, ref: str, regla: 
             return False
         veredicto = {"importante": True, "resumen": correo["asunto"] or "(sin asunto)"}
     if veredicto["importante"]:
-        avisos.crear(usuario_id, ref, hilo, correo["de"], correo["asunto"],
-                     veredicto["resumen"] or correo["asunto"], app="outlook")
+        avisos.avisar(usuario, usuario_id, "outlook", correo, hilo, ref, veredicto["resumen"] or correo["asunto"])
     avisos._resolver(usuario_id, ref)
     return True
 
@@ -479,7 +478,8 @@ def _g_revisar(usuario, usuario_id: str, propia: str, desde: str, regla: dict) -
         recibido = m.get("receivedDateTime") or ""
         ref = "olg:" + hashlib.sha256((m.get("id") or "").encode()).hexdigest()[:24]
         if _g_correo(m.get("from")) != propia and not avisos._resuelto(usuario_id, ref):
-            correo = {"de": _g_persona(m.get("from")), "asunto": m.get("subject") or "", "texto": _g_texto(m)}
+            correo = {"de": _g_persona(m.get("from")), "asunto": m.get("subject") or "", "texto": _g_texto(m),
+                      "id": m.get("id") or "", "cuando": recibido}
             if not _avisar(usuario, usuario_id, correo, _g_id(usuario_id, m), ref, regla):
                 break
         cursor = recibido or cursor

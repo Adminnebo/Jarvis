@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import androidx.annotation.NonNull;
 
+import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -12,6 +13,8 @@ import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
 import org.json.JSONObject;
+
+import java.util.concurrent.TimeUnit;
 
 /**
  * Los avisos al momento con la app cerrada (v16): Firebase trae una señal SIN contenido («hay
@@ -52,7 +55,9 @@ public class AvisoInstantaneo extends FirebaseMessagingService {
         try {
             // Este proceso arrancó con otro proyecto: el token bueno se pide en el próximo arranque.
             if (!datos.optString("app").equals(FirebaseApp.getInstance().getOptions().getApplicationId())) return;
-            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t -> guardarToken(c, t));
+            // Se espera aquí (esto corre en un hilo de fondo): en una revisión con la app cerrada, Android
+            // cierra el proceso al terminar y el token se perdía hasta que alguien abriera la app.
+            guardarToken(c, Tasks.await(FirebaseMessaging.getInstance().getToken(), 10, TimeUnit.SECONDS));
         } catch (Throwable t) {
             // sin servicios de Google: la revisión de siempre
         }

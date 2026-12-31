@@ -253,8 +253,8 @@ def _correos(usuario_id: str, ahora: datetime, faltan: list) -> list[dict]:
     with basedatos.conexion() as con:
         filas = [dict(f) for f in con.execute(
             "SELECT app, hilo, ref, remitente, asunto, resumen, creado FROM avisos WHERE usuario_id = ? "
-            "AND app IN ('gmail', 'outlook') AND tipo = 'correo' AND creado >= ? ORDER BY creado DESC LIMIT ?",
-            (usuario_id, desde, MAX_CORREOS * 2))]
+            "AND app IN ('gmail', 'outlook') AND tipo = 'correo' AND ref NOT LIKE 'seg:%' AND creado >= ? "
+            "ORDER BY creado DESC LIMIT ?", (usuario_id, desde, MAX_CORREOS * 2))]
     candidatos, vistos = [], set()
     for f in filas:
         clave = f["hilo"] or f["ref"]
