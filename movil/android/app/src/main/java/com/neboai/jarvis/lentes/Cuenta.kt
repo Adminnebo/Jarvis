@@ -1,6 +1,7 @@
 package com.neboai.jarvis.lentes
 
 import android.webkit.CookieManager
+import com.neboai.jarvis.BuildConfig
 
 /**
  * Con que cuenta hablan los lentes: la de quien tiene la sesion abierta en la app.
@@ -10,7 +11,7 @@ import android.webkit.CookieManager
  * y las integraciones son las de esa persona. Si cierra sesion, los lentes tambien.
  */
 object Cuenta {
-    const val BASE = "https://asistente.neboaiconsulting.com"
+    const val BASE = BuildConfig.BASE
 
     /** La de la pagina que encendio los lentes (location.origin). */
     @Volatile var base: String = BASE
@@ -23,5 +24,5 @@ object Cuenta {
         return "$ws/api/voz/vivo" + if (telefono) "?dispositivo=telefono" else ""
     }
 
-    const val SIN_SESION = "Tu sesión de Jarvis se cerró. Vuelve a entrar en la app."
+    const val SIN_SESION = "Tu sesión de ${BuildConfig.NOMBRE} se cerró. Vuelve a entrar en la app."
 }

@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.webkit.CookieManager
 import androidx.core.content.pm.PackageInfoCompat
+import com.neboai.jarvis.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -50,8 +51,8 @@ class Actualizador(private val contexto: Context, base: String) {
     fun publicada(): Publicada? {
         http.newCall(pedido("/api/movil/version")).execute().use { r ->
             if (r.code == 404) return null
-            if (r.code == 401) throw Falla("Tu sesión de Jarvis venció: vuelve a entrar y prueba otra vez.")
-            if (!r.isSuccessful) throw Falla("Jarvis respondió ${r.code} al buscar la versión nueva.")
+            if (r.code == 401) throw Falla("Tu sesión de ${BuildConfig.NOMBRE} venció: vuelve a entrar y prueba otra vez.")
+            if (!r.isSuccessful) throw Falla("${BuildConfig.NOMBRE} respondió ${r.code} al buscar la versión nueva.")
             val j = JSONObject(r.body?.string().orEmpty())
             val code = j.optInt("versionCode", 0)
             val sha = j.optString("sha256").lowercase()
@@ -74,8 +75,8 @@ class Actualizador(private val contexto: Context, base: String) {
 
         val parcial = File(dir, "bajando.parcial")
         http.newCall(pedido("/api/movil/apk")).execute().use { r ->
-            if (!r.isSuccessful) throw Falla("Jarvis respondió ${r.code} al bajar la app nueva.")
-            val cuerpo = r.body ?: throw Falla("Jarvis no mandó el archivo.")
+            if (!r.isSuccessful) throw Falla("${BuildConfig.NOMBRE} respondió ${r.code} al bajar la app nueva.")
+            val cuerpo = r.body ?: throw Falla("${BuildConfig.NOMBRE} no mandó el archivo.")
             val total = cuerpo.contentLength().takeIf { it > 0 } ?: p.tamano
             var bajado = 0L
             var ultimo = -1
@@ -111,7 +112,7 @@ class Actualizador(private val contexto: Context, base: String) {
     private fun comprobar(apk: File, p: Publicada) {
         val pm = contexto.packageManager
         val nueva = infoDelArchivo(apk) ?: throw Falla("Lo que bajó no es una app de Android.")
-        if (nueva.packageName != contexto.packageName) throw Falla("Lo que bajó no es la app de Jarvis.")
+        if (nueva.packageName != contexto.packageName) throw Falla("Lo que bajó no es la app de ${BuildConfig.NOMBRE}.")
         val codigo = PackageInfoCompat.getLongVersionCode(nueva).toInt()
         if (codigo != p.versionCode) throw Falla("Lo que bajó no es la versión anunciada.")
         if (codigo <= versionInstalada(contexto)) throw Falla("Ya tienes esta versión o una más nueva.")
@@ -159,8 +160,8 @@ class Actualizador(private val contexto: Context, base: String) {
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
     companion object {
-        /** La cabecera con que la app le dice a Jarvis su version (movil_version.py). */
-        const val CABECERA = "X-Jarvis-Movil-Version"
+        /** La cabecera con que la app le dice a su asistente la version (movil_version.py). */
+        const val CABECERA = "X-${BuildConfig.NOMBRE}-Movil-Version"
 
         @JvmStatic
         fun versionInstalada(contexto: Context): Int = runCatching {

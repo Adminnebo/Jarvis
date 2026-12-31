@@ -73,6 +73,10 @@ public class AvisosPlugin extends Plugin {
         o.put("aviso", intent.getStringExtra("aviso"));
         o.put("jid", intent.getStringExtra("jid"));
         o.put("tipo", intent.getStringExtra("tipo"));
+        if (intent.hasExtra(Avisos.ACCION)) {   // v17: un botón de un aviso que cuenta Jarvis
+            o.put("accion", intent.getStringExtra(Avisos.ACCION));
+            Avisos.quitar(getContext(), intent.getStringExtra("aviso"));
+        }
         notifyListeners("abrir", o, true);   // se guarda hasta que la página escuche
         intent.setAction(Intent.ACTION_MAIN);   // que girar la pantalla no lo repita
     }
@@ -151,9 +155,9 @@ public class AvisosPlugin extends Plugin {
                     "com.miui.permcenter.autostart.AutoStartManagementActivity"));
         } else if ("xiaomi".equals(marca) && "bateria".equals(que)) {
             intentos.add(new Intent("miui.intent.action.HIDDEN_APPS_CONFIG_ACTIVITY")
-                    .putExtra("package_name", paquete).putExtra("package_label", "Jarvis"));
+                    .putExtra("package_name", paquete).putExtra("package_label", BuildConfig.NOMBRE));
             intentos.add(componente("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
-                    .putExtra("package_name", paquete).putExtra("package_label", "Jarvis"));
+                    .putExtra("package_name", paquete).putExtra("package_label", BuildConfig.NOMBRE));
         } else if ("samsung".equals(marca) && "nunca".equals(que)) {
             intentos.add(componente("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"));
             intentos.add(componente("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"));
@@ -216,6 +220,7 @@ public class AvisosPlugin extends Plugin {
         android.app.NotificationManager nm = getContext().getSystemService(android.app.NotificationManager.class);
         o.put("canalJarvis", Avisos.canalEncendido(nm, "avisos-jarvis"));
         o.put("canalWhatsapp", Avisos.canalEncendido(nm, "avisos-whatsapp"));
+        o.put("alMomento", !AvisoInstantaneo.token(getContext()).isEmpty());   // v16+: señal de Firebase
         o.put("respaldo", true);   // v15+: revisión cada 15 min y alarmas, sin notificación fija
         return o;
     }

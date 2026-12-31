@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Para las apps sin lentes (movil/asistentes.json, "lentes": false): quita del manifiesto comun, y
+     del que trae el SDK de Meta, lo que solo usan los lentes y el reloj. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <meta-data android:name="com.meta.wearable.mwdat.APPLICATION_ID" tools:node="remove" />
+        <meta-data android:name="com.meta.wearable.mwdat.CLIENT_TOKEN" tools:node="remove" />
+        <service android:name=".lentes.LentesServicio" tools:node="remove" />
+        <service android:name=".lentes.camara.ServicioCamara" tools:node="remove" />
+    </application>
+
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" tools:node="remove" />
+</manifest>

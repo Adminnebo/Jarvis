@@ -1,0 +1,21 @@
+[
+  {
+    "id": "jarvis",
+    "nombre": "Jarvis",
+    "paquete": "com.neboai.jarvis",
+    "url": "https://asistente.neboaiconsulting.com",
+    "esquema": "jarvisneboai",
+    "lentes": true,
+    "reloj": true
+  },
+  {
+    "id": "odim",
+    "publicar": false,
+    "nombre": "Odim",
+    "paquete": "com.neboai.odim",
+    "url": "https://odim.neboaiconsulting.com",
+    "esquema": "odimneboai",
+    "lentes": false,
+    "reloj": false
+  }
+]

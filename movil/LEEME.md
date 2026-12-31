@@ -1,7 +1,24 @@
-# Jarvis para Android
+# Las apps de Android (Jarvis, Odim…)
 
-App de Capacitor que abre el Jarvis de siempre (`server.url` =
-`https://asistente.neboaiconsulting.com`, la sesión es la misma cookie) y suma
+**Una app por asistente, todas de este mismo código y con la misma versión.** Lo que cambia de una a
+otra está en `asistentes.json`: nombre, paquete, dirección, esquema de enlace y si lleva lentes y
+reloj. Gradle saca de ahí un sabor (*flavor*) por asistente; el código usa `BuildConfig.NOMBRE`,
+`BASE`, `LENTES` y `RELOJ`. Cada app tiene sus propios datos, sesión y avisos (otro paquete), así que
+dos conviven en el mismo teléfono. Un cambio aquí llega a todas.
+
+**Agregar un asistente:** una entrada en `asistentes.json` y su icono en
+`android/app/src/<id>/res/` (el de Odim se dibuja con `iconos/odim/icono.py`). Su servidor
+necesita `/api/movil/version` y `/api/movil/apk` (`backend/movil_version.py`) para que se actualice
+sola. Los lentes piden además registrar ese paquete en Meta. **La ficha de Jarvis no se cambia**: con
+otro paquete u otra firma, los teléfonos que ya la tienen no podrían actualizar.
+
+`comprobar_apps.py` corre en cada compilación y falla si una app lleva la dirección de otra.
+Este repositorio es público: aquí solo van nombre, dirección e icono de cada asistente.
+
+## La de Jarvis
+
+App de Capacitor que abre el Jarvis de siempre (`https://asistente.neboaiconsulting.com`, la sesión
+es la misma cookie) y suma
 dos cosas nativas: **grabar reuniones presenciales con la pantalla apagada** y
 **escuchar las notas de voz de WhatsApp por el auricular** al acercar el teléfono
 a la oreja.
@@ -17,13 +34,21 @@ a la oreja.
   los manda a `/api/apps/whatsapp/agenda` al abrir (como mucho una vez al día) para
   que los chats de WhatsApp usen el nombre con que la persona guardó a cada uno
   (`backend/whatsapp_agenda.py`). Se borran desde Integraciones.
-- `AvisosServicio.java` + `AvisosPlugin.java` (puente `Avisos`, usado por `web/notificaciones.js`,
-  desde la v6): notificaciones de los avisos importantes de WhatsApp. Se encienden en
-  Integraciones > Avisos. Servicio en primer plano (tipo `specialUse`, notificación fija y
-  silenciosa) conectado a `/api/avisos/telefono` con la cookie de la app; muestra los avisos
-  sin ver y los quita cuando se leen (READ de Evolution o Jarvis). Al tocar uno, la página
-  recibe el evento `abrir` y abre el chat. `ArranqueReceptor` lo vuelve a conectar al prender
-  el teléfono. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
+- `Avisos.java` + `AvisosPlugin.java` (puente `Avisos`, usado por `web/notificaciones.js`):
+  notificaciones de los avisos importantes. Se encienden en Integraciones > Avisos. Sin
+  servicio en primer plano ni notificación fija (desde la v15): con la app abierta llegan por
+  la conexión en vivo (`ConexionEnVivo`); cerrada, por la señal de Firebase
+  (`AvisoInstantaneo`, desde la v16) y, de respaldo, por una revisión cada 15 min
+  (`AvisosTrabajo` y `AvisosAlarma`). Se quitan solas cuando se leen. Al tocar una, la página
+  recibe el evento `abrir`. La de un correo importante (v17) se despliega con el porqué y la
+  sugerencia, y trae dos respuestas rápidas y «Responder»: abren la app con el borrador escrito
+  (`respuesta` en el evento `abrir`), nunca lo envían. En Xiaomi hace falta «Autoinicio» y batería «Sin restricciones».
+- `AvisoInstantaneo.java` + `JarvisApp.java`: Firebase Cloud Messaging. La señal va **sin
+  contenido** («hay algo nuevo») y la app pide su lista a Jarvis con su sesión. No hay
+  `google-services.json` en el repositorio: el servidor de cada asistente da los datos con los
+  avisos (`JARVIS_FIREBASE_APP` y `JARVIS_FIREBASE_CUENTA`, ver `backend/push_firebase.py`), así
+  que Jarvis y Odim usan proyectos distintos con el mismo código. Sin esas variables, o en un
+  teléfono sin los servicios de Google, queda la revisión de cada 15 min.
 - `UbicacionPlugin.java` + `UbicacionTrabajo.java` (puente `Ubicacion`, usado por `web/ubicacion.js`,
   desde la fase 2 de Jarvis pasivo): la ubicación **aproximada** para los recordatorios con lugar
   (`backend/recordatorios.py`: cuándo salir para llegar a tiempo). Se enciende en Recordatorios ›
@@ -81,8 +106,8 @@ a la oreja.
   «Hay una actualización para tu reloj» (una vez por versión).
 - `actualizacion/` (Kotlin, desde la v14): **la app se actualiza sola, sin mandar APKs.** Al
   unir a `main` un cambio de `movil/` con el `versionCode` más alto, el workflow (job
-  `publicar`, `movil/publicar_apk.py`) crea el Release `movil-v<versionCode>` con `jarvis.apk`
-  y `jarvis-movil.json` (sha256, tamaño, notas de `movil/novedades.json`). Jarvis lo lee cada
+  `publicar`, `movil/publicar_apk.py`) crea el Release `movil-v<versionCode>` con `<id>.apk`
+  y `<id>-movil.json` de cada asistente (sha256, tamaño, notas de `movil/novedades.json`). Jarvis lo lee cada
   10 min, baja el APK, lo comprueba y lo sirve en `/api/movil/version` y `/api/movil/apk`
   (`backend/movil_version.py`). La app dice su versión (cabecera `X-Jarvis-Movil-Version`, la
   página al abrir y `AvisosServicio`) y a quien tenga una vieja le llega «Hay una versión nueva
@@ -94,7 +119,9 @@ a la oreja.
   bajar la nueva una vez con Chrome (`https://asistente.neboaiconsulting.com/descargar/jarvis.apk`,
   servido por Jarvis; el Release de GitHub es solo de donde el servidor la copia).
   **Publicar una versión = subir `versionCode`/`versionName` en `app/build.gradle` (y las notas
-  en `novedades.json`) y unir a `main`.** Sin subir el `versionCode` no se publica nada.
+  en `novedades.json`) y unir a `main`.** Sin subir el `versionCode` no se
+  publica nada, salvo la app de un asistente que todavía no tenga ninguna: esa se agrega al Release
+  de la versión actual sin tocar a las demás.
 - `MainActivity.java` (desde la v10): la primera vez que se abre pide juntos el micrófono y las
   notificaciones, y con el permiso de notificaciones enciende solo el servicio de avisos
   (`AvisosServicio`), sin tener que ir a Integraciones. Se pregunta una sola vez (marca
@@ -117,7 +144,7 @@ a la oreja.
 
 **Compilar:** GitHub Actions (`.github/workflows/apk.yml`) en cada push a `main`
 que toque `movil/`, en los PR y a mano; el APK queda en el run → Artifacts →
-`jarvis-apk`. Es de depuración, sin tienda: instalarlo permitiendo «orígenes
+`apps-android`. Son de depuración, sin tienda: se instalan permitiendo «orígenes
 desconocidos». Con el secreto `JARVIS_APK_FIRMA` (un keystore PKCS12 en base64, alias
 `androiddebugkey`, claves `android`; creado el 2026-12-08, copia fuera del repo en
 `jarvis-apk-notas-auricular/firma/`) todas salen con la misma firma y se instalan encima: el

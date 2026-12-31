@@ -1,21 +1,26 @@
-"""Publica el APK de Jarvis en un Release de GitHub para que los telefonos se actualicen solos.
+"""Publica las apps de Android en un Release de GitHub para que los telefonos se actualicen solos.
 
 Lo corre el flujo «APK Android» (.github/workflows/apk.yml) despues de compilar en main y de
-comprobar la firma fija. Crea el Release `movil-v<versionCode>` con:
+comprobar la firma fija. Hay una app por asistente (movil/asistentes.json), todas con la misma
+version, y van juntas en el Release `movil-v<versionCode>`. De cada una:
 
-  - jarvis.apk         el APK (el enlace .../releases/latest/download/jarvis.apk sirve para
-                       mandarle la app a alguien nuevo)
-  - jarvis-movil.json  {package, versionCode, versionName, sha256, tamano, notas, url, commit}
+  - <id>.apk         el APK (el enlace .../releases/latest/download/jarvis.apk sirve para
+                     mandarle la app a alguien nuevo)
+  - <id>-movil.json  {package, versionCode, versionName, sha256, tamano, notas, url, commit}
 
-y lo marca como el ultimo. Jarvis (backend/movil_version.py) lee ese json, baja el APK, lo
-comprueba y avisa a quien tenga una version mas vieja.
+y lo marca como el ultimo. El servidor de cada asistente (backend/movil_version.py) lee el json
+de la suya, baja el APK, lo comprueba y avisa a quien tenga una version mas vieja.
 
-Solo publica si el versionCode es MAS ALTO que el ya publicado: un cambio de movil/ sin subir
-el versionCode no reemplaza la version que ya tienen los telefonos.
+De cada app solo publica si el versionCode es MAS ALTO que el ya publicado de ESA app: un cambio de
+movil/ sin subir el versionCode no reemplaza la version que ya tienen los telefonos. Un asistente
+nuevo, que no tiene nada publicado, se agrega al Release de la version actual sin tocar a los demas.
 
-Las notas salen de movil/novedades.json, solo si su versionCode es el de este APK.
+Con "publicar": false en asistentes.json la app se compila y se comprueba, pero no se publica.
 
-    python3 movil/publicar_apk.py <app-debug.apk> [--seco]
+Las notas salen de movil/novedades.json, solo si su versionCode es el de este APK: "notas" para
+todas, o "notas_de": {"<id>": "..."} para una en particular.
+
+    python3 movil/publicar_apk.py <carpeta con jarvis.apk, odim.apk…> [--seco]
 
 Variables: GITHUB_REPOSITORY (Adminnebo/Jarvis), GITHUB_SHA, GH_TOKEN (para `gh`), ANDROID_HOME.
 --seco: no publica nada, solo dice lo que haria.
@@ -33,8 +38,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-PAQUETE = "com.neboai.jarvis"
 AQUI = Path(__file__).resolve().parent
+ASISTENTES = json.loads((AQUI / "asistentes.json").read_text(encoding="utf-8"))
 
 
 def aapt2() -> str:
@@ -65,19 +70,19 @@ def sha256(ruta: Path) -> str:
     return h.hexdigest()
 
 
-def notas(codigo: int) -> str:
+def notas(codigo: int, quien: str) -> str:
     try:
         datos = json.loads((AQUI / "novedades.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ""
     if not isinstance(datos, dict) or datos.get("versionCode") != codigo:
         return ""
-    return str(datos.get("notas") or "").strip()[:500]
+    return str((datos.get("notas_de") or {}).get(quien) or datos.get("notas") or "").strip()[:500]
 
 
-def publicada(repo: str) -> int:
-    """El versionCode del ultimo Release publicado (0 si todavia no hay)."""
-    url = f"https://github.com/{repo}/releases/latest/download/jarvis-movil.json"
+def publicada(repo: str, quien: str) -> int:
+    """El versionCode de la app de ese asistente en el ultimo Release (0 si todavia no hay)."""
+    url = f"https://github.com/{repo}/releases/latest/download/{quien}-movil.json"
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
             return int(json.load(r).get("versionCode") or 0)
@@ -87,60 +92,81 @@ def publicada(repo: str) -> int:
         raise
 
 
+def revisar(carpeta: Path, repo: str, commit: str) -> tuple[int, list[dict]]:
+    """(versionCode, lo que toca publicar). Todas las apps tienen que estar y con la misma version."""
+    codigo, pendientes = 0, []
+    for a in ASISTENTES:
+        apk = carpeta / f"{a['id']}.apk"
+        if not apk.is_file():
+            sys.exit(f"Falta {apk.name}: se publican todas las apps o ninguna.")
+        info = leer_apk(apk)
+        if info["package"] != a["paquete"] or info["versionCode"] <= 0:
+            sys.exit(f"{apk.name} no es la app de {a['nombre']}: {info}")
+        if codigo and info["versionCode"] != codigo:
+            sys.exit(f"{apk.name} tiene la versión {info['versionCode']} y las demás la {codigo}.")
+        codigo = info["versionCode"]
+        if not a.get("publicar", True):
+            print(f"{a['nombre']}: se compila y se comprueba, pero no se publica (asistentes.json).")
+            continue
+        ya = publicada(repo, a["id"])
+        if codigo <= ya:
+            print(f"{a['nombre']}: la versión {codigo} no es más nueva que la publicada ({ya}), no se toca. "
+                  "Para que los teléfonos la reciban, sube el versionCode en movil/android/app/build.gradle.")
+            continue
+        indice = {
+            "package": a["paquete"],
+            "versionCode": codigo,
+            "versionName": info["versionName"] or str(codigo),
+            "sha256": sha256(apk),
+            "tamano": apk.stat().st_size,
+            "notas": notas(codigo, a["id"]),
+            "url": f"https://github.com/{repo}/releases/download/movil-v{codigo}/{apk.name}",
+            "commit": commit,
+        }
+        print(json.dumps(indice, ensure_ascii=False, indent=2))
+        pendientes.append({"quien": a, "apk": apk, "indice": indice})
+    return codigo, pendientes
+
+
 def main() -> None:
     argumentos = [a for a in sys.argv[1:] if not a.startswith("--")]
     seco = "--seco" in sys.argv
     if len(argumentos) != 1:
         sys.exit(__doc__)
-    apk = Path(argumentos[0])
     repo = os.environ.get("GITHUB_REPOSITORY") or "Adminnebo/Jarvis"
     commit = os.environ.get("GITHUB_SHA") or ""
 
-    info = leer_apk(apk)
-    if info["package"] != PAQUETE or info["versionCode"] <= 0:
-        sys.exit(f"Este APK no es la app de Jarvis: {info}")
-    codigo = info["versionCode"]
-    ya = publicada(repo)
-    if codigo <= ya:
-        print(f"La versión {codigo} no es más nueva que la publicada ({ya}): no se publica. "
-              "Para que los teléfonos la reciban, sube el versionCode en movil/android/app/build.gradle.")
+    codigo, pendientes = revisar(Path(argumentos[0]), repo, commit)
+    if not pendientes:
         return
-
     tag = f"movil-v{codigo}"
-    indice = {
-        "package": PAQUETE,
-        "versionCode": codigo,
-        "versionName": info["versionName"] or str(codigo),
-        "sha256": sha256(apk),
-        "tamano": apk.stat().st_size,
-        "notas": notas(codigo),
-        "url": f"https://github.com/{repo}/releases/download/{tag}/jarvis.apk",
-        "commit": commit,
-    }
-    print(json.dumps(indice, ensure_ascii=False, indent=2))
+    nombres = " y ".join(p["quien"]["nombre"] for p in pendientes)
     if seco:
-        print(f"(seco) Publicaría {tag} en {repo} (la publicada es la {ya}).")
+        print(f"(seco) Publicaría {nombres} en {tag} de {repo}.")
         return
 
     with tempfile.TemporaryDirectory() as tmp:
-        copia = Path(tmp) / "jarvis.apk"
-        shutil.copyfile(apk, copia)
-        archivo_indice = Path(tmp) / "jarvis-movil.json"
-        archivo_indice.write_text(json.dumps(indice, ensure_ascii=False, indent=2), encoding="utf-8")
-        texto = (f"Jarvis para Android, versión {indice['versionName']}. "
-                 f"{indice['notas']}\n\nLos teléfonos con la v14 o más nueva se actualizan desde la app "
-                 "(Integraciones › App de Jarvis). Para instalarla por primera vez: jarvis.apk.").strip()
+        # El APK primero y el json (lo que leen los servidores) al final.
+        archivos = [str(p["apk"]) for p in pendientes]
+        for p in pendientes:
+            json_ = Path(tmp) / f"{p['quien']['id']}-movil.json"
+            json_.write_text(json.dumps(p["indice"], ensure_ascii=False, indent=2), encoding="utf-8")
+            archivos.append(str(json_))
         existe = subprocess.run(["gh", "release", "view", tag, "--repo", repo], capture_output=True).returncode == 0
         if existe:
-            # Una corrida anterior lo creo a medias: el APK primero, el json (lo que lee Jarvis) al final.
-            subprocess.run(["gh", "release", "upload", tag, str(copia), "--clobber", "--repo", repo], check=True)
-            subprocess.run(["gh", "release", "upload", tag, str(archivo_indice), "--clobber", "--repo", repo], check=True)
+            # Una corrida anterior lo creo a medias, o es un asistente nuevo en la version de siempre.
+            for archivo in archivos:
+                subprocess.run(["gh", "release", "upload", tag, archivo, "--clobber", "--repo", repo], check=True)
             subprocess.run(["gh", "release", "edit", tag, "--latest", "--repo", repo], check=True)
         else:
-            subprocess.run(["gh", "release", "create", tag, str(copia), str(archivo_indice), "--repo", repo,
-                            "--target", commit or "main", "--title", f"Jarvis para Android v{indice['versionName']}",
+            version = pendientes[0]["indice"]["versionName"]
+            texto = (f"{nombres} para Android, versión {version}. {notas(codigo, pendientes[0]['quien']['id'])}\n\n"
+                     "Los teléfonos con la app instalada se actualizan desde ella (Integraciones). Para "
+                     "instalarla por primera vez: " + ", ".join(p["apk"].name for p in pendientes) + ".")
+            subprocess.run(["gh", "release", "create", tag, *archivos, "--repo", repo,
+                            "--target", commit or "main", "--title", f"{nombres} para Android v{version}",
                             "--notes", texto, "--latest"], check=True)
-    print(f"Publicado {tag}: los teléfonos con la v14+ lo verán en unos minutos.")
+    print(f"Publicado {nombres} en {tag}: los teléfonos lo verán en unos minutos.")
 
 
 if __name__ == "__main__":

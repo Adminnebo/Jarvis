@@ -1,5 +1,6 @@
 package com.neboai.jarvis.actualizacion
 
+import com.neboai.jarvis.BuildConfig
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -50,7 +51,7 @@ class ActualizacionPlugin : Plugin() {
     @PluginMethod
     fun actualizar(call: PluginCall) {
         val base = call.getString("base").orEmpty()
-        if (!base.startsWith("https://")) { call.reject("Falta la dirección de Jarvis."); return }
+        if (!base.startsWith("https://")) { call.reject("Falta la dirección de ${BuildConfig.NOMBRE}."); return }
         if (trabajo?.isActive == true) { call.reject("Ya se está actualizando."); return }
 
         // Primero el permiso: en algunos Android, darlo cierra la app, y asi no se pierde la descarga.
@@ -59,7 +60,7 @@ class ActualizacionPlugin : Plugin() {
             val abierto = runCatching { activity.startActivity(ajustes) }.isSuccess
                 || runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)) }.isSuccess
             if (!abierto) {
-                call.reject("No pude abrir los ajustes. Ve a Ajustes › Apps › Jarvis › Instalar apps desconocidas y actívalo.")
+                call.reject("No pude abrir los ajustes. Ve a Ajustes › Apps › ${BuildConfig.NOMBRE} › Instalar apps desconocidas y actívalo.")
                 return
             }
             call.resolve(JSObject().put("estado", "permiso"))

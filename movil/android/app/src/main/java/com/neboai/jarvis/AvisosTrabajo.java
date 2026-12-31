@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit;
  * ver, que muestra Avisos.aplicar, y lo que tiene hora en las próximas horas, que queda en
  * alarmas locales (Alarmas). La corren WorkManager cada 15 min (lo mínimo; con el teléfono
  * quieto Android la junta en sus ventanas de mantenimiento), la alarma de revisión de cada
- * 15 min (AvisosAlarma) y la app al abrirse. Sin Firebase ni Google Play Services.
+ * 15 min (AvisosAlarma), la app al abrirse y, desde la v16, la señal de Firebase
+ * (AvisoInstantaneo), que la adelanta: lo demás queda de respaldo.
  */
 public class AvisosTrabajo extends Worker {
     static final String NOMBRE = "jarvis-avisos";
@@ -82,6 +83,7 @@ public class AvisosTrabajo extends Worker {
                     Avisos.aplicar(c, respuesta.optJSONArray("avisos"));
                     Alarmas.sincronizar(c, respuesta.optJSONArray("programados"));
                     Avisos.prefs(c).edit().putLong("ultima_revision", ahora).apply();
+                    AvisoInstantaneo.configurar(c, respuesta.optJSONObject("firebase"));
                 }
             } catch (Exception e) {
                 // sin red o respuesta rota: la próxima vuelta

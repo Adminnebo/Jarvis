@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La pantalla de arranque de Odim: su fondo y su icono, sin la imagen de src/main. -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">#0a0a0b</item>
+        <item name="windowSplashScreenBackground">#0a0a0b</item>
+    </style>
+</resources>

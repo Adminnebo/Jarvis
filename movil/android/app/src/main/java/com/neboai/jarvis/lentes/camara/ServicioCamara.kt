@@ -1,5 +1,6 @@
 package com.neboai.jarvis.lentes.camara
 
+import com.neboai.jarvis.BuildConfig
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -31,7 +32,7 @@ class ServicioCamara : Service() {
         val aviso = Notification.Builder(this, CANAL)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("Camara de los lentes activa")
-            .setContentText("Jarvis la mantiene lista para sacar fotos.")
+            .setContentText("${BuildConfig.NOMBRE} la mantiene lista para sacar fotos.")
             .setOngoing(true)
             .build()
         try {

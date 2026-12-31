@@ -1,15 +1,20 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
+// Una app por asistente, todas de este mismo codigo y con la misma version. Lo que cambia de una a
+// otra (nombre, paquete, direccion, esquema y si lleva lentes y reloj) esta en movil/asistentes.json:
+// agregar un asistente es agregar una entrada ahi y su icono en src/<id>/res. Ver LEEME.
+def asistentes = new groovy.json.JsonSlurper().parse(rootProject.file('../asistentes.json'))
+
 android {
+    // El paquete del CODIGO, igual en todas; el de cada app instalada es su applicationId.
     namespace "com.neboai.jarvis"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.neboai.jarvis"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "15"
+        versionCode 17
+        versionName "17"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -25,6 +30,40 @@ android {
             mwdat_application_id: System.getenv('MWDAT_APPLICATION_ID') ?: '',
             mwdat_client_token  : System.getenv('MWDAT_CLIENT_TOKEN') ?: '',
         ]
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions = ['asistente']
+    productFlavors {
+        asistentes.each { a ->
+            "${a.id}" {
+                dimension 'asistente'
+                applicationId a.paquete
+                buildConfigField 'String', 'NOMBRE', "\"${a.nombre}\""
+                buildConfigField 'String', 'BASE', "\"${a.url}\""
+                buildConfigField 'boolean', 'LENTES', "${a.lentes}"
+                buildConfigField 'boolean', 'RELOJ', "${a.reloj}"
+                resValue 'string', 'app_name', a.nombre
+                resValue 'string', 'title_activity_main', a.nombre
+                resValue 'string', 'package_name', a.paquete
+                resValue 'string', 'custom_url_scheme', a.paquete
+                manifestPlaceholders = [esquema: a.esquema]
+            }
+        }
+    }
+    // La configuracion de Capacitor de cada app: la comun (movil/capacitor.config.json, la que copia
+    // `cap sync` a src/main/assets) con su nombre, su paquete y su direccion. Al unir los assets, la
+    // de la app gana a la comun.
+    asistentes.each { a ->
+        def carpeta = layout.buildDirectory.dir("generated/asistentes/${a.id}").get().asFile
+        carpeta.mkdirs()
+        def config = new groovy.json.JsonSlurper().parse(rootProject.file('../capacitor.config.json'))
+        config.appId = a.paquete
+        config.appName = a.nombre
+        config.server = [url: a.url, cleartext: false]
+        new File(carpeta, 'capacitor.config.json').text = groovy.json.JsonOutput.toJson(config)
+        sourceSets."${a.id}".assets.srcDir carpeta
+        // Sin lentes: fuera sus servicios y los permisos de camara y Bluetooth.
+        if (!a.lentes) sourceSets."${a.id}".manifest.srcFile 'src/sinLentes/AndroidManifest.xml'
     }
     // Llave fija (secreto JARVIS_APK_FIRMA, ver LEEME): asi cada version se instala encima de
     // la anterior sin desinstalar. Sin la variable, la llave de depuracion de la maquina.
@@ -48,6 +87,15 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+// Sin reloj: la app del reloj (assets/reloj) no viaja dentro. Se deja en src/main porque el servidor
+// de Jarvis publica ese mismo archivo (backend/reloj_version.py).
+androidComponents {
+    onVariants(selector().all()) { variante ->
+        def a = asistentes.find { it.id == variante.flavorName }
+        if (a && !a.reloj) variante.androidResources.ignoreAssetsPatterns.add('reloj')
     }
 }
 
@@ -93,6 +141,8 @@ dependencies {
     implementation "com.flyfishxu:kadb:2.1.1"   // 2.1.2+ pide compileSdk 37
     // Recordatorios con lugar (UbicacionTrabajo): mandar la ubicación aproximada cada 15 min.
     implementation "androidx.work:work-runtime:2.10.0"
+    // La señal de los avisos con la app cerrada (AvisoInstantaneo). Solo la mensajería, sin Analytics.
+    implementation "com.google.firebase:firebase-messaging:24.1.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
@@ -101,11 +151,4 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
+// Sin google-services.json: los datos de Firebase los da el servidor de cada asistente (AvisoInstantaneo).
