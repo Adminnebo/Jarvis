@@ -366,3 +366,17 @@ def test_solo_con_los_avisos_nuevos_decide_como_asistente(modelo, monkeypatch):
     avisos.clasificar("lo que necesita mi aprobacion", CORREO, SimpleNamespace(id="u1"))
     avisos.clasificar("lo que necesita mi aprobacion", CORREO, SimpleNamespace(id="u2"))
     assert [k["instructions"] for k in modelo["llamadas"]] == [avisos.INSTRUCCIONES_ASISTENTE, avisos.INSTRUCCIONES]
+
+
+@pytest.mark.parametrize(("horas", "lo_dice"), [(0, False), (3, True)])
+def test_que_nadie_contesto_solo_se_dice_si_ya_paso_un_rato(horas, lo_dice):
+    from datetime import datetime, timedelta, timezone
+
+    from backend import avisos_texto
+
+    llego = (datetime.now(timezone.utc) - timedelta(hours=horas)).isoformat()
+    correo = {**CORREO, "id": "m1", "cuando": llego}
+    hilo = [{"id": "m1", "de": CORREO["de"], "correo": "ana@ejemplo.com", "cuando": llego, "texto": "x", "asunto": "",
+             "para": "", "cc": ""}]
+    entrada = avisos_texto._entrada("Marta", "", "gmail", correo, {"hilo": hilo})
+    assert ("nadie ha contestado" in entrada) is lo_dice

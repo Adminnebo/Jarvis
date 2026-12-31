@@ -250,6 +250,9 @@ def otros_del_hilo(mensajes: list[dict], correo: dict) -> list[dict]:
 # Escribirlo
 # --------------------------------------------------------------------------
 
+RECIEN = timedelta(hours=1)   # antes de esto, que nadie haya contestado no dice nada
+
+
 INSTRUCCIONES = """Eres {asistente}, el asistente de una persona ocupada. Leiste un mensaje importante que le llego y
 se lo cuentas en una notificacion, como lo haria un buen asistente humano que ya leyo todo y penso que hacer. Con
 leerte tiene que saber que paso, con quien hablar y que conviene, sin abrir el mensaje.
@@ -266,7 +269,9 @@ parrafos cortos separados por una linea en blanco, entre 300 y 420 caracteres en
 en la notificacion: escoge los hechos que mueven la decision). Sin titulos, etiquetas, listas
 ni emojis.
   Primer parrafo: empieza con su nombre de pila y lo que manda: que tan urgente es y con quien hay que hablar, que es
-  quien puede resolverlo (el area o la persona que fallo o decide), no siempre quien escribe. Tras dos puntos, quien
+  quien puede resolverlo (el area o la persona que fallo o decide), no siempre quien escribe. Si el mensaje o los
+  destinatarios dicen el nombre de esos responsables, llamalos por su nombre ("urgente con Rosa Diaz, de Compras"), no
+  solo por el area. Quien reporta el problema no es con quien hay que hablar. Tras dos puntos, quien
   lo reporta o lo pide y los hechos concretos para actuar: cliente, numero de factura o pedido, producto, cantidades,
   que se pidio, que llego o salio mal, y el detalle que lo agrava. Codigos internos y horas exactas, solo si hacen
   falta. Las fechas como se dicen: "hoy", "el martes", "el 18 de diciembre".
@@ -339,7 +344,7 @@ def _entrada(nombre: str, propia: str, app: str, correo: dict, contexto: dict) -
         if contestaron:
             partes.append("COMPROBADO: a este correo ya contestaron en el hilo: " + "; ".join(
                 f"{_dato(m['de'], 100)} el {_dia(m['cuando'])}" for m in contestaron[-3:]) + ".")
-        elif contestaron == []:
+        elif contestaron == [] and datetime.now(timezone.utc) - momento(correo.get("cuando")) > RECIEN:
             partes.append("COMPROBADO: a esta hora nadie ha contestado a este correo en el hilo.")
         otros = otros_del_hilo(contexto["hilo"], correo)
         if otros:
