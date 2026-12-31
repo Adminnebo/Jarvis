@@ -113,6 +113,12 @@ function listaDePermisos(permisos) {
 
 function textoDeEstado(app) {
   if (!app.disponible) return "No disponible todavía.";
+  if (app.estado === "conectado" && app.salud) {   // WhatsApp: conectado, pero no le entra nada (whatsapp_salud.py)
+    const desde = new Date(app.salud.desde).toLocaleString("es-DO", { weekday: "long", hour: "numeric", minute: "2-digit" });
+    return app.salud.pegada
+      ? `Conectado como ${app.cuenta}, pero sin recibir mensajes a tiempo desde el ${desde}. En tu teléfono, WhatsApp › Dispositivos vinculados, cierra la sesión de Jarvis y vuelve a conectarlo aquí.`
+      : `Conectado como ${app.cuenta}. Sin recibir mensajes desde el ${desde}. Si te han escrito después, vuelve a vincularlo.`;
+  }
   if (app.estado === "conectado") return `Conectado como ${app.cuenta}`;
   if (app.estado === "desconectado" && app.error) return `Desconectado: ${app.error} Vuelve a conectar.`;
   return "Sin conectar.";
