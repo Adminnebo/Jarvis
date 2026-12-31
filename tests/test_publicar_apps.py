@@ -15,6 +15,7 @@ def pub(monkeypatch, tmp_path):
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     m.publicadas, m.ordenes = {}, []
+    m.ASISTENTES = [{**a, "publicar": True} for a in m.ASISTENTES]
     m.versiones = {a["id"]: 16 for a in m.ASISTENTES}
     m.existe = False
     paquetes = {a["id"]: a["paquete"] for a in m.ASISTENTES}
@@ -90,3 +91,15 @@ def test_la_ficha_de_jarvis_no_cambia():
                                 "lentes": True, "reloj": True}
     for campo in ("id", "nombre", "paquete", "url", "esquema"):
         assert len({a[campo] for a in fichas.values()}) == len(fichas), campo
+
+
+def test_la_que_no_se_publica_todavia_no_sale_aunque_sea_nueva(pub):
+    pub.ASISTENTES = [{**a, "publicar": a["id"] == "jarvis"} for a in pub.ASISTENTES]
+    pub.publicadas = {"jarvis": 15}
+    pub.main()
+    assert subidos(pub) == ["jarvis.apk", "jarvis-movil.json"]
+
+
+def test_odim_no_se_publica_todavia():
+    fichas = {a["id"]: a for a in json.loads((MOVIL / "asistentes.json").read_text(encoding="utf-8"))}
+    assert fichas["odim"]["publicar"] is False

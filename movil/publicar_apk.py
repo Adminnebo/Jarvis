@@ -15,6 +15,8 @@ De cada app solo publica si el versionCode es MAS ALTO que el ya publicado de ES
 movil/ sin subir el versionCode no reemplaza la version que ya tienen los telefonos. Un asistente
 nuevo, que no tiene nada publicado, se agrega al Release de la version actual sin tocar a los demas.
 
+Con "publicar": false en asistentes.json la app se compila y se comprueba, pero no se publica.
+
 Las notas salen de movil/novedades.json, solo si su versionCode es el de este APK: "notas" para
 todas, o "notas_de": {"<id>": "..."} para una en particular.
 
@@ -103,6 +105,9 @@ def revisar(carpeta: Path, repo: str, commit: str) -> tuple[int, list[dict]]:
         if codigo and info["versionCode"] != codigo:
             sys.exit(f"{apk.name} tiene la versión {info['versionCode']} y las demás la {codigo}.")
         codigo = info["versionCode"]
+        if not a.get("publicar", True):
+            print(f"{a['nombre']}: se compila y se comprueba, pero no se publica (asistentes.json).")
+            continue
         ya = publicada(repo, a["id"])
         if codigo <= ya:
             print(f"{a['nombre']}: la versión {codigo} no es más nueva que la publicada ({ya}), no se toca. "
