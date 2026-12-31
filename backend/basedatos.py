@@ -318,6 +318,19 @@ _ESQUEMA = """
         PRIMARY KEY (usuario_id, mensaje_id)
     );
 
+    -- Si a la conexion de WhatsApp de cada persona le llegan los mensajes a tiempo (whatsapp_salud.py).
+    -- Todo en epoch. vinculada = primera conexion que se vio; abierta y anterior = las dos ultimas veces
+    -- que volvio; ultimo = ultimo mensaje en vivo; tarde = cuantos llegaron tarde desde entonces.
+    CREATE TABLE IF NOT EXISTS whatsapp_salud (
+        usuario_id TEXT PRIMARY KEY,
+        vinculada REAL NOT NULL,
+        abierta REAL NOT NULL,
+        anterior REAL,
+        ultimo REAL,
+        tarde INTEGER NOT NULL DEFAULT 0,
+        avisado INTEGER NOT NULL DEFAULT 0
+    );
+
     -- La agenda del telefono de cada persona (la manda la app de Android): el nombre con
     -- que ella guardo cada numero. Va por encima del que se puso el contacto (whatsapp_agenda.py).
     CREATE TABLE IF NOT EXISTS whatsapp_agenda (

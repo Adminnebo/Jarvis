@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from . import (avisos, avisos_telefono, basedatos, confirmacion, evolution_wa, integraciones, parecidos,
-               whatsapp_agenda, whatsapp_lista, whatsapp_medios, whatsapp_nombres, zernio)
+               whatsapp_agenda, whatsapp_lista, whatsapp_medios, whatsapp_nombres, whatsapp_salud, zernio)
 
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/whatsapp/callback"
 MAX_BLOQUE = 3000
@@ -140,6 +140,7 @@ def _desconectado(usuario_id: str, motivo: str) -> None:
     if not actual or actual["estado"] != "conectado":
         return
     integraciones.marcar_desconectado(usuario_id, motivo, app="whatsapp")
+    whatsapp_salud.olvidar(usuario_id)
     avisos.crear(usuario_id, f"desconexion-wa-{int(time.time())}", None, "WhatsApp",
                  "Reconecta tu WhatsApp",
                  "Jarvis perdio la conexion con tu WhatsApp. Abre WhatsApp en tu telefono "
@@ -608,6 +609,7 @@ def estado_vinculo(usuario_id: str) -> dict:
 def desvincular(usuario_id: str) -> None:
     instancia = integraciones.borrar_evolution(usuario_id)
     _qr.pop(usuario_id, None)
+    whatsapp_salud.olvidar(usuario_id)
     if instancia:
         try:
             evolution_wa.borrar(instancia)
@@ -652,6 +654,7 @@ def recibir_evolution(evento: dict, clave: str) -> str:
         if estado == "open":
             numero = re.sub(r"\D", "", str(datos.get("wuid") or "").split("@")[0])
             _terminar(usuario_id, instancia, numero)
+            whatsapp_salud.abierta(usuario_id)
             return "conectado"
         if estado == "close" and int(datos.get("statusReason") or 0) in (401, 403):
             _desconectado(usuario_id, "Se desvinculo Jarvis de tu WhatsApp (Dispositivos vinculados).")
@@ -664,6 +667,10 @@ def recibir_evolution(evento: dict, clave: str) -> str:
 
     resultado = "sin accion"
     for mensaje in datos if isinstance(datos, list) else [datos]:
+        try:
+            whatsapp_salud.mensaje(usuario_id, mensaje.get("messageTimestamp"))
+        except Exception as error:  # noqa: BLE001 - vigilar la conexion nunca frena el aviso
+            print(f"  AVISO: no se pudo revisar la conexion de WhatsApp: {error}")
         clave_msj = mensaje.get("key") or {}
         if not clave_msj.get("fromMe"):   # el nombre que el contacto se puso, para su chat
             try:

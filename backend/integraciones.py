@@ -181,6 +181,10 @@ def catalogo(usuario_id: str) -> list[dict]:
             # Con Evolution se vincula como WhatsApp Web: QR o codigo, sin Facebook.
             salida[-1]["vincular"] = True
             salida[-1]["descripcion"] = DESCRIPCION_EVOLUTION
+            if actual and actual["estado"] == "conectado":
+                from . import whatsapp_salud   # avisa con avisos.py, que usa este modulo
+
+                salida[-1]["salud"] = whatsapp_salud.resumen(usuario_id)
     return salida
 
 
