@@ -20,7 +20,7 @@ export function enEstructura(app, { refrescar = () => {}, abrir = () => {}, atra
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== parent || !e.data) return;
     if (e.data.tipo === "refrescar") refrescar();
-    else if (e.data.tipo === "abrir" && e.data.id) abrir(String(e.data.id));
+    else if (e.data.tipo === "abrir" && e.data.id) abrir(String(e.data.id), e.data);
   });
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {

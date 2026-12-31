@@ -52,9 +52,9 @@ def test_mover_cursor():
 
 
 def test_reglas_por_defecto_y_guardadas():
-    assert integraciones.reglas("u1") == {"reglas": "", "activo": True, "al_tocar": "voz"}
+    assert integraciones.reglas("u1") == {"reglas": "", "activo": True, "al_tocar": "voz", "seguimiento_horas": 4}
     integraciones.guardar_reglas("u1", "clientes y pagos", True)
-    assert integraciones.reglas("u1") == {"reglas": "clientes y pagos", "activo": True, "al_tocar": "voz"}
+    assert integraciones.reglas("u1") == {"reglas": "clientes y pagos", "activo": True, "al_tocar": "voz", "seguimiento_horas": 4}
     integraciones.guardar_reglas("u1", "x", False, "abrir")
     integraciones.guardar_reglas("u1", "x", True)            # sin decirlo: queda como estaba
     assert integraciones.reglas("u1")["al_tocar"] == "abrir"

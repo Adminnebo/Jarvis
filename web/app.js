@@ -1242,6 +1242,23 @@ async function cargarEstado() {
   }
 }
 
+/* Los avisos importantes quedan en la conversación (memoria.agregar_aviso). Uno que llegó con el chat ya
+   abierto se pone al tocarlo o al volver a la app. */
+const avisosPuestos = new Set();
+function ponerAviso(aviso) {
+  if (!aviso?.id || !aviso.texto || avisosPuestos.has(aviso.id)) return;
+  avisosPuestos.add(aviso.id);
+  burbuja("jarvis aviso", aviso.texto);
+}
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || ocupado) return;
+  try {
+    const { historial } = await (await fetch("/api/estado")).json();
+    if (ocupado) return;
+    for (const m of historial || []) if (m.aviso) ponerAviso({ id: m.aviso.id, texto: m.content });
+  } catch { /* sin red: al recargar */ }
+});
+
 (async function iniciar() {
   vigilarVersion();
   vigilarDatos();
@@ -1268,6 +1285,7 @@ async function cargarEstado() {
       burbujaDeArchivo(burbuja, mensaje.archivo, mensaje.mensaje || "");
       continue;
     }
+    if (mensaje.aviso) { ponerAviso({ id: mensaje.aviso.id, texto: mensaje.content }); continue; }
     burbuja(mensaje.role === "user" ? "usuario" : "jarvis", mensaje.content || "");
   }
   aLoUltimo(true);
@@ -1341,6 +1359,17 @@ if (EMBEBIDO) {
       pintarChipApps();
       if (sesionViva) contarleElContexto();
       else abrirVozEnVivo({ sola: true });
+    } else if (e.data.tipo === "seguir-aviso") {
+      // Un botón de un aviso: el chat con ese aviso a la vista y, si trae una orden, mandada; si no
+      // («Responder»), la caja lista para escribirle a Jarvis.
+      contextoApps.texto = String(e.data.texto || "");
+      contextoApps.corto = String(e.data.corto || "");
+      pintarChipApps();
+      ponerAviso(e.data.aviso);
+      aLoUltimo(true);
+      if (e.data.orden && !ocupado) enviar(String(e.data.orden));
+      else if (e.data.orden) campo.value = String(e.data.orden);   // está contestando otra cosa: queda escrita
+      else campo.focus();
     }
   });
   document.addEventListener("keydown", (e) => {

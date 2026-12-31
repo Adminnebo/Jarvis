@@ -219,6 +219,20 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_avisos_usuario ON avisos (usuario_id, visto, creado);
 
+    -- Correos importantes que piden algo: a su hora se mira si alguien contesto (avisos_seguimiento.py).
+    -- Uno por hilo: el correo nuevo reemplaza al anterior.
+    CREATE TABLE IF NOT EXISTS avisos_seguimiento (
+        usuario_id TEXT NOT NULL,
+        app TEXT NOT NULL,
+        hilo TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        desde TEXT NOT NULL,
+        revisar_en TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        intentos INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (usuario_id, app, hilo)
+    );
+
     -- Correos que el revisor ya resolvio (o lleva intentando), para no volver
     -- a pagar la IA por el mismo correo si el cursor no avanzo.
     CREATE TABLE IF NOT EXISTS correos_vistos (
@@ -731,6 +745,10 @@ _COLUMNAS_NUEVAS = (
     ("dispositivos", "version_visto", "TEXT"),     # cuando la dijo por ultima vez distinta
     ("avisos", "telefono", "INTEGER"),         # 1 = va a la barra del telefono (NULL = de antes de 2026-12-30)
     ("reglas_aviso", "al_tocar", "TEXT"),      # voz / abrir (NULL = voz)
+    ("reglas_aviso", "seguimiento_horas", "INTEGER"),   # NULL = 4; 0 = apagado (avisos_seguimiento.py)
+    ("avisos", "ayuda", "TEXT"),               # JSON con titular, texto, sugerencia y respuestas (avisos_texto.py)
+    ("avisos", "voto", "INTEGER NOT NULL DEFAULT 0"),   # 1 = 👍, -1 = 👎 (avisos.votar)
+    ("avisos", "votado", "TEXT"),
 )
 
 

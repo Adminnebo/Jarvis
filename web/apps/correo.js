@@ -13,7 +13,7 @@ import { pedir as pedirTexto } from "/dialogo.js";
 const estructura = enEstructura("correo", {
   atras,
   refrescar: () => { cargarEtiquetas(); if (!estado.abierto) cargarLista(false, true); },
-  abrir: (id) => abrirDesdeFuera(String(id || "")),
+  abrir: (id, { borrador } = {}) => abrirDesdeFuera(String(id || ""), borrador),
 });
 
 const $ = (id) => document.getElementById(id);
@@ -565,6 +565,7 @@ async function abrirHilo(resumen) {
     estructura.contexto(`${marca}: hilo id ${idHilo}, asunto «${asunto}», último mensaje de ${ultimo.de?.nombre || ""} <${ultimo.de?.correo || ""}>${esOutlook() ? "" : ` (id ${ultimo.id})`}`,
       `correo «${asunto.slice(0, 50)}»`);
     cargarEtiquetas();
+    return datos;
   } catch (error) {
     $("hilo").querySelector(".cargando").textContent = error.message;
   }
@@ -943,7 +944,8 @@ function citaDe(m) {
     <blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${limpiarParaCitar(m.html)}</blockquote></div>`;
 }
 
-function responder(modo, m, cuenta, hiloId) {
+/** `texto`: lo que ya va escrito (una respuesta rápida de un aviso). */
+function responder(modo, m, cuenta, hiloId, texto = "") {
   const asuntoBase = (m.asunto || "").replace(/^((re|rv|fw|fwd)\s*:\s*)+/i, "");
   if (modo === "reenviar") {
     abrirRedactor({
@@ -960,7 +962,7 @@ function responder(modo, m, cuenta, hiloId) {
     const separar = (t) => String(t || "").split(",").map((x) => x.trim()).filter(Boolean);
     cc = [...separar(m.para), ...separar(m.cc)].filter((d) => !d.toLowerCase().includes(propio) && !d.toLowerCase().includes(m.de.correo.toLowerCase())).join(", ");
   }
-  abrirRedactor({ para: de, cc, asunto: `Re: ${asuntoBase}`, titulo: `Re: ${asuntoBase}`, html: citaDe(m), hilo: hiloId,
+  abrirRedactor({ para: de, cc, asunto: `Re: ${asuntoBase}`, titulo: `Re: ${asuntoBase}`, html: (texto ? `<div>${esc(texto)}</div>` : "") + citaDe(m), hilo: hiloId,
     responderA: { message_id: m.message_id, referencias: m.referencias } });
 }
 
@@ -1041,6 +1043,9 @@ function buzonGuardado() {
   try { return localStorage.getItem(BUZON_GUARDADO) || ""; } catch { return ""; }
 }
 
+let avisarBuzonListo;
+const buzonListo = new Promise((r) => { avisarBuzonListo = r; });   // ya se sabe que buzones hay
+
 /** Pide el estado del buzon (o del que tenga, si ese no esta) y pinta todo de nuevo. */
 async function entrar(buzon) {
   const r = await fetch(`${API}/estado?buzon=${encodeURIComponent(buzon || "")}`);
@@ -1073,6 +1078,7 @@ async function entrar(buzon) {
   if (!datos.modificar && datos.reconectar !== false) mostrarFranja();
   document.body.dataset.buzon = estado.buzon;
   pintarMenu();
+  avisarBuzonListo();
   await Promise.all([cargarEtiquetas(), cargarLista(true)]);
   return true;
 }
@@ -1094,8 +1100,11 @@ async function cambiarBuzon(id) {
   try { await entrar(id); } catch (error) { $("filas").innerHTML = `<li class="cargando">${esc(error.message)}</li>`; }
 }
 
-/** Jarvis pide abrir un correo (un aviso, el chat): "o:..." es de Outlook. */
-async function abrirDesdeFuera(id) {
+/** Jarvis pide abrir un correo (un aviso, el chat): "o:..." es de Outlook. Con `borrador` (una
+    respuesta rápida, o "" si tocó «Responder») queda el redactor abierto y escrito: NO se envía
+    nada hasta que la persona toque Enviar. */
+async function abrirDesdeFuera(id, borrador) {
+  await buzonListo;   // recién abierta: todavía no se sabe qué buzones hay
   const outlook = id.startsWith("o:");
   const limpio = outlook ? id.slice(2) : id;
   const buzon = outlook ? "outlook" : "gmail";
@@ -1104,7 +1113,15 @@ async function abrirDesdeFuera(id) {
     await entrar(buzon).catch(() => {});
   }
   if (buzon !== estado.buzon) return;
-  abrirHilo(estado.hilos.find((h) => h.id === limpio) || { id: limpio, asunto: "", etiquetas: [] });
+  if (borrador !== undefined && !$("redactor").hidden) $("redactor-cerrar").click();   // guarda el que estaba a medias
+  const datos = await abrirHilo(estado.hilos.find((h) => h.id === limpio) || { id: limpio, asunto: "", etiquetas: [] });
+  if (borrador === undefined || !datos?.mensajes?.length || estado.abierto !== limpio) return;
+  const propio = (datos.cuenta || "").toLowerCase();
+  const suyo = [...datos.mensajes].reverse().find((m) => m.de.correo.toLowerCase() !== propio);
+  responder("responder", suyo || datos.mensajes[datos.mensajes.length - 1], datos.cuenta, limpio, String(borrador));
+  // El dedo puede venir de tocar el aviso: que un segundo toque no caiga en Enviar.
+  $("r-enviar").disabled = true;
+  setTimeout(() => { $("r-enviar").disabled = false; }, 900);
 }
 
 async function arrancar() {
@@ -1117,6 +1134,8 @@ async function arrancar() {
     }
   } catch (error) {
     $("filas").innerHTML = `<li class="cargando">${esc(error.message)}</li>`;
+  } finally {
+    avisarBuzonListo();   // sin conexion o con error: lo que espera sigue y no abre nada
   }
 }
 /** Al volver a la vista (en la app, despues de conectar en el navegador) se revisa si ya hay

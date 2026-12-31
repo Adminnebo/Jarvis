@@ -9,6 +9,7 @@ respaldar y de editar a mano cuando Jarvis recuerde algo mal.
 """
 
 import json
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -120,9 +121,42 @@ def cargar_conversacion(id_usuario: str) -> list[dict]:
     return _leer(ARCHIVO_CONVERSACION(id_usuario), [])
 
 
+_guardando = threading.RLock()
+MAX_AVISOS = 8   # avisos que quedan en la conversacion: los ultimos
+
+
+def ultimos(mensajes: list[dict], cuantos: int, avisos: int) -> list[dict]:
+    """Los ultimos `cuantos` mensajes y, entre ellos, hasta `avisos` avisos (agregar_aviso). Se cuentan
+    aparte: un dia con muchos avisos no puede sacar de la conversacion lo que se venia hablando."""
+    salida = []
+    for m in reversed(mensajes):
+        if m.get("aviso"):
+            if avisos <= 0:
+                continue
+            avisos -= 1
+        elif cuantos <= 0:
+            break
+        else:
+            cuantos -= 1
+        salida.append(m)
+    return salida[::-1]
+
+
 def guardar_conversacion(id_usuario: str, mensajes: list[dict], maximo: int = 40) -> None:
     """Guarda solo los ultimos mensajes para que el archivo no crezca sin fin."""
-    _escribir(ARCHIVO_CONVERSACION(id_usuario), mensajes[-maximo:])
+    with _guardando:
+        # Un aviso que llego mientras Jarvis contestaba no esta en `mensajes`: que no se pierda.
+        ya = {m["aviso"]["id"] for m in mensajes if m.get("aviso")}
+        llegaron = [m for m in cargar_conversacion(id_usuario) if m.get("aviso") and m["aviso"]["id"] not in ya]
+        _escribir(ARCHIVO_CONVERSACION(id_usuario), ultimos(mensajes + llegaron, maximo, MAX_AVISOS))
+
+
+def agregar_aviso(id_usuario: str, texto: str, aviso: dict) -> None:
+    """Un aviso importante queda en la conversacion, como algo que Jarvis conto: se puede seguir hablando de el.
+    aviso: {id, sobre}, con `sobre` para que el modelo sepa de que correo o chat es (chat_archivos)."""
+    with _guardando:
+        guardar_conversacion(id_usuario, [*cargar_conversacion(id_usuario),
+                                          {"role": "assistant", "content": texto, "aviso": aviso}])
 
 
 def borrar_conversacion(id_usuario: str) -> None:

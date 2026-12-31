@@ -1100,7 +1100,8 @@ def _sync_correos(usuario_id: str, aj: dict) -> None:
     with basedatos.conexion() as con:
         filas = [dict(f) for f in con.execute(
             "SELECT app, ref, remitente, asunto, resumen FROM avisos WHERE usuario_id = ? "
-            "AND app IN ('gmail', 'outlook') AND tipo = 'correo' AND creado >= ? ORDER BY creado DESC LIMIT 30",
+            "AND app IN ('gmail', 'outlook') AND tipo = 'correo' AND ref NOT LIKE 'seg:%' AND creado >= ? "
+            "ORDER BY creado DESC LIMIT 30",
             (usuario_id, desde))]
     hechos = 0
     for aviso in filas:

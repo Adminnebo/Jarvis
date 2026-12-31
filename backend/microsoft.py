@@ -29,7 +29,7 @@ PERMISOS = ("openid", "email", "offline_access", "User.Read", "Mail.Read", "Mail
 # Lo que se muestra en la tarjeta: (clave, nombre, permisos que hacen falta).
 PARTES = (("correo", "Correo: leer, enviar y ordenar", (LEER, ENVIAR, ORDENAR)),)
 RETORNO = "https://asistente.neboaiconsulting.com/integraciones/microsoft/callback"
-CAMPOS = "id,conversationId,subject,from,toRecipients,replyTo,receivedDateTime,bodyPreview"
+CAMPOS = "id,conversationId,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,bodyPreview,isDraft"
 # El cuerpo en texto (no HTML); uniqueBody es solo lo nuevo de cada correo, sin la cita.
 TEXTO = {"Prefer": 'outlook.body-content-type="text"'}
 
