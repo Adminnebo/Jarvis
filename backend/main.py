@@ -33,6 +33,7 @@ from . import (  # noqa: E402 - despues de load_dotenv a proposito
     claves_propias,
     chat_archivos,
     avisos,
+    avisos_juntos,
     avisos_seguimiento,
     avisos_telefono,
     avisos_texto,
@@ -148,6 +149,7 @@ def al_arrancar():
     # Revisa los Gmail conectados y avisa de lo importante (no arranca sin la app de Google).
     avisos.arrancar()
     avisos_seguimiento.arrancar()   # recuerda una vez el correo importante que nadie contesto
+    avisos_juntos.arrancar()   # saca lo que espero unos minutos por si llegaba algo mas
     whatsapp_chats.arrancar()
     outlook.arrancar()
     calendario.arrancar()
@@ -2425,10 +2427,7 @@ async def webhook_de_zernio(peticion: Request):
 
 @app.get("/api/avisos")
 def ver_avisos(peticion: Request, solo_no_vistos: int = 0):
-    lista = avisos.listar(peticion.state.usuario.id, bool(solo_no_vistos))
-    for a in lista:
-        a["acciones"] = avisos.acciones(a["ayuda"])
-    return {"avisos": lista, "valorar": avisos_texto.encendida(peticion.state.usuario)}
+    return {"avisos": avisos.listar(peticion.state.usuario.id, bool(solo_no_vistos)), "valorar": avisos_texto.encendida(peticion.state.usuario)}
 
 
 @app.get("/api/avisos/contador")
@@ -2498,6 +2497,13 @@ def al_tocar_un_aviso(id_aviso: str, peticion: Request):
     """Que hace la app al tocar esa notificacion: Jarvis escuchando o abrir la vista (avisos.al_tocar)."""
     datos = avisos.al_tocar(peticion.state.usuario.id, id_aviso)
     return datos or JSONResponse(status_code=404, content={"error": "No existe ese aviso."})
+
+
+@app.post("/api/avisos/{id_aviso}/completar")
+def completar_un_aviso(id_aviso: str, peticion: Request):
+    """El texto completo de un aviso que salio junto con otros: se escribe la primera vez que se abre la lista."""
+    aviso = avisos_juntos.completar(peticion.state.usuario.id, id_aviso)
+    return aviso or JSONResponse(status_code=404, content={"error": "No hay nada que completar."})
 
 
 @app.post("/api/avisos/{id_aviso}/voto")

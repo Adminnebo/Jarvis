@@ -188,6 +188,11 @@ async function tocarAviso(id, siFalla, accion = null) {
     a = await r.json();
   } catch { siFalla(); return; }
   if (accion && a.contexto) { atenderAviso(id, a, accion); return; }
+  if (a.hacer === "lista") {   // una notificación que junta varios (avisos_juntos.py)
+    if (!estado.vista) ir("jarvis");
+    abrirAvisos($(esCelular() ? "btn-mas" : "btn-avisos"), a.avisos);
+    return;
+  }
   if (a.hacer === "voz") { hablarDelAviso(a); return; }
   if (a.tipo === "reunion") ir("calendario");
   else if (a.tipo === "sistema" && a.app !== "reuniones") abrirPanel("integraciones");   // «Reconecta tu…»
@@ -211,7 +216,8 @@ function atenderAviso(id, a, accion) {
     mandarALaVista(vista, { tipo: "abrir", id: a.hilo, borrador: a.borrador });
     return;
   }
-  const orden = a.acciones?.find((x) => x.clave === accion)?.orden || "";
+  const orden = a.acciones?.find((x) => x.clave === accion)?.orden
+    || (accion === "detalle" ? "Cuéntame más de esto: lo que falta por saber y en qué va." : "");   // el botón de antes del 2026-12-31
   estado.contextos.set("aviso", { texto: a.contexto, corto: a.corto });
   estado.ultimaApp = "aviso";
   estado.contextoQuitado = false;
@@ -433,25 +439,44 @@ function abrirPanel(clave) {
 
 /** Debajo de un correo o un chat avisado: lo que Jarvis puede hacer con él (backend/avisos_texto.py),
     «Responder» (a Jarvis) y 👍/👎, que guía qué se avisa la próxima vez. */
-function ponerAcciones(lista, a, valorar) {
+function ponerAcciones(a, valorar) {
   const fila = document.createElement("div");
   fila.className = "aviso-respuestas";
   fila.setAttribute("role", "group");
   fila.setAttribute("aria-label", "Qué hacer con este aviso");
-  const botones = a.ayuda?.texto ? [...a.acciones, { clave: "responder", texto: "Responder" }] : [];
-  for (const { clave, texto } of botones) {
-    const boton = document.createElement("button");
-    boton.type = "button";
-    boton.textContent = texto;
-    boton.addEventListener("click", () => {
-      cerrarMenus();
-      fetch(`/api/avisos/${a.id}/visto`, { method: "POST" }).then(cargarAvisos, () => {});
-      tocarAviso(a.id, () => (a.app === "whatsapp" ? abrirChatDeWhatsApp(a.hilo) : ir("correo")), clave);
-    });
-    fila.appendChild(boton);
-  }
+  if (a.acciones?.length) for (const accion of [...a.acciones, { clave: "responder", texto: "Responder" }]) fila.appendChild(botonDeAccion(a, accion));
   if (valorar) fila.appendChild(pulgares(a));
-  lista.appendChild(fila);
+  return fila;
+}
+
+function botonDeAccion(a, { clave, texto }) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.dataset.clave = clave;
+  boton.textContent = texto;
+  boton.addEventListener("click", () => {
+    cerrarMenus();
+    fetch(`/api/avisos/${a.id}/visto`, { method: "POST" }).then(cargarAvisos, () => {});
+    tocarAviso(a.id, () => (a.app === "whatsapp" ? abrirChatDeWhatsApp(a.hilo) : ir("correo")), clave);
+  });
+  return boton;
+}
+
+/** Lo que salió junto con otros se ve ya con su resumen de una línea; Jarvis escribe su texto completo ahora
+    (la primera vez que se abre la lista) y entra en su sitio, con «Prepara la respuesta» si la hay. */
+async function completarAviso(a, texto, fila) {
+  texto.classList.add("aviso-escribiendo");
+  try {
+    const r = await fetch(`/api/avisos/${a.id}/completar`, { method: "POST" });
+    if (!r.ok) return;
+    const nuevo = await r.json();
+    if (!nuevo.ayuda?.texto) return;
+    Object.assign(a, nuevo);
+    texto.textContent = nuevo.ayuda.texto;
+    texto.classList.add("aviso-contado");
+    for (const accion of nuevo.acciones.filter((x) => !fila.querySelector(`[data-clave="${x.clave}"]`))) fila.prepend(botonDeAccion(a, accion));
+  } catch { /* sin red: se queda con el resumen de una línea */
+  } finally { texto.classList.remove("aviso-escribiendo"); }
 }
 
 function pulgares(a) {
@@ -479,7 +504,8 @@ function pulgares(a) {
   return caja;
 }
 
-async function abrirAvisos(boton) {
+/** `primero`: los ids de una notificación que juntó varios: van arriba, en el orden en que los contó. */
+async function abrirAvisos(boton, primero = []) {
   const menu = $("menu-avisos");
   mostrarMenu(menu, boton);
   menu.focus({ preventScroll: true });
@@ -487,6 +513,8 @@ async function abrirAvisos(boton) {
   lista.innerHTML = '<div class="sin-avisos">Cargando…</div>';
   try {
     const { avisos, valorar } = await (await fetch("/api/avisos")).json();
+    const lugar = (a) => (primero.includes(a.id) ? primero.indexOf(a.id) : primero.length);
+    avisos.sort((a, b) => lugar(a) - lugar(b));   // el resto queda como venía
     lista.innerHTML = avisos.length ? "" : '<div class="sin-avisos">No hay avisos.</div>';
     for (const a of avisos) {
       const b = document.createElement("button");
@@ -520,7 +548,11 @@ async function abrirAvisos(boton) {
         else preguntar(`Léeme el correo con id ${a.ref}`);
       });
       lista.appendChild(b);
-      if (a.tipo === "correo" && (a.ayuda?.texto || valorar)) ponerAcciones(lista, a, valorar);
+      if (a.tipo === "correo" && (a.acciones?.length || valorar)) {
+        const fila = ponerAcciones(a, valorar);
+        lista.appendChild(fila);
+        if (a.por_completar) completarAviso(a, b.querySelector("span"), fila);
+      }
       const grabar = lineas.some((l) => l.startsWith("Grabar: "));
       if (a.tipo === "reunion" && a.hilo && (grabar || lineas.some((l) => l.startsWith("No grabar: ")))) {
         const accion = document.createElement("button");

@@ -10,7 +10,8 @@ campanita y al telefono (Web Push aqui; el APK lo lee en avisos_telefono.py).
 Decidir si importa es barato (clasificar). Solo lo importante pasa a avisos_texto.py, que lee el contexto
 y escribe la «ayuda»: con quien hablar, los hechos, que conviene hacer y dos o tres respuestas cortas. Tocar
 una respuesta solo abre el correo o el chat con ese borrador escrito: lo manda la persona. Los 👍/👎 de cada
-quien (votar) guian la decision, y avisos_seguimiento.py recuerda una vez lo que nadie contesto.
+quien (votar) guian la decision, y avisos_seguimiento.py recuerda una vez lo que nadie contesto. Cuando sale
+cada uno, y si sale solo o junto con otros, lo decide avisos_juntos.py.
 """
 
 import json
@@ -60,19 +61,23 @@ def crear(usuario_id: str, ref: str, hilo: str | None, remitente: str, asunto: s
              int(al_telefono), json.dumps(ayuda, ensure_ascii=False) if ayuda else None))
         nuevo = cursor.rowcount == 1
     if nuevo and ayuda:
-        try:
-            memoria.agregar_aviso(usuario_id, ayuda["texto"], {"id": id_aviso, "sobre": sobre_que(
-                {"app": app, "hilo": hilo, "ref": ref, "remitente": remitente, "asunto": asunto})})
-        except Exception as error:  # noqa: BLE001 - el aviso sale igual
-            print(f"  AVISO: un aviso no quedo en la conversacion: {type(error).__name__}")
+        en_la_conversacion(usuario_id, id_aviso, ayuda["texto"], sobre_que(
+            {"app": app, "hilo": hilo, "ref": ref, "remitente": remitente, "asunto": asunto}))
     if nuevo and al_telefono:
         push_firebase.senal(usuario_id)
         _web_push(usuario_id, id_aviso, ref, hilo, remitente, resumen, tipo, app, bool(ayuda))
     return nuevo
 
 
+def en_la_conversacion(usuario_id: str, id_aviso: str, texto: str, sobre: str) -> None:
+    try:
+        memoria.agregar_aviso(usuario_id, texto, {"id": id_aviso, "sobre": sobre})
+    except Exception as error:  # noqa: BLE001 - el aviso sale igual
+        print(f"  AVISO: un aviso no quedo en la conversacion: {type(error).__name__}")
+
+
 def _web_push(usuario_id: str, id_aviso: str, ref: str, hilo: str | None, remitente: str, resumen: str,
-              tipo: str, app: str, habla_jarvis: bool = False) -> None:
+              tipo: str, app: str, habla_jarvis: bool = False, tag: str = "") -> None:
     """Al iPhone con la app de inicio y a los navegadores suscritos. En el APK esto no existe: alli los
     lee el servicio nativo (avisos_telefono.pendientes). Al tocarla se abre «/?aviso=<id>» y la app
     decide que hacer con ese aviso (al_tocar)."""
@@ -87,7 +92,7 @@ def _web_push(usuario_id: str, id_aviso: str, ref: str, hilo: str | None, remite
     push_web.avisar(usuario_id, {
         "id": id_aviso, "titulo": nombre_del_asistente(usuario_id) if habla_jarvis else titulo_corto(app, tipo, remitente),
         "texto": avisos_telefono.sin_enlaces(resumen),
-        "tag": f"wa:{hilo or id_aviso}" if app == "whatsapp" else f"{app}:{ref}"[:120],
+        "tag": tag or (f"wa:{hilo or id_aviso}" if app == "whatsapp" else f"{app}:{ref}"[:120]),
         "url": f"/?aviso={id_aviso}#{vista}"})
 
 
@@ -132,12 +137,19 @@ def existe(usuario_id: str, app: str, ref: str) -> bool:
 
 
 def listar(usuario_id: str, solo_no_vistos: bool = False, limite: int = 50) -> list[dict]:
-    filtro = " AND visto = 0" if solo_no_vistos else ""
+    """Los de la campanita. Fuera: los que esperan para salir y los que ya cuenta otro mas nuevo del mismo hilo
+    (avisos_juntos). por_completar: su texto completo se escribe al abrir la lista."""
+    filtro = " AND (sale IS NULL OR visto = 1) AND reemplazado_por IS NULL" + (" AND visto = 0" if solo_no_vistos else "")
     with basedatos.conexion() as con:
         filas = con.execute(
             f"SELECT * FROM avisos WHERE usuario_id = ?{filtro} ORDER BY creado DESC LIMIT ?",
             (usuario_id, limite)).fetchall()
-    return [{**dict(f), "ayuda": leer_ayuda(f["ayuda"])} for f in filas]
+    salida = []
+    for f in map(dict, filas):
+        ayuda, original = leer_ayuda(f["ayuda"]), f.pop("original")
+        salida.append({**f, "ayuda": ayuda, "acciones": acciones(_con_botones(f)),
+                       "por_completar": bool(original and not ayuda and not f["visto"])})
+    return salida
 
 
 def leer_ayuda(crudo: str | None) -> dict | None:
@@ -151,7 +163,7 @@ def leer_ayuda(crudo: str | None) -> dict | None:
 
 def contador(usuario_id: str) -> int:
     with basedatos.conexion() as con:
-        return con.execute("SELECT COUNT(*) FROM avisos WHERE usuario_id = ? AND visto = 0",
+        return con.execute("SELECT COUNT(*) FROM avisos WHERE usuario_id = ? AND visto = 0 AND sale IS NULL",
                            (usuario_id,)).fetchone()[0]
 
 
@@ -161,6 +173,9 @@ def marcar_visto(usuario_id: str, id_aviso: str) -> bool:
     with basedatos.conexion() as con:
         hecho = con.execute("UPDATE avisos SET visto = 1 WHERE id = ? AND usuario_id = ?",
                             (id_aviso, usuario_id)).rowcount == 1
+        if not hecho:   # la notificacion que junta varios: los suyos siguen sin ver en la campanita
+            hecho = con.execute("UPDATE avisos_resumenes SET visto = 1 WHERE id = ? AND usuario_id = ?",
+                                (id_aviso, usuario_id)).rowcount == 1
     if hecho:
         push_firebase.senal(usuario_id, nuevo=False)   # que se quite de la barra del telefono
     return hecho
@@ -177,18 +192,24 @@ def al_tocar(usuario_id: str, id_aviso: str) -> dict | None:
     quien) y `corto` (la etiqueta que se ve). Solo un correo o un chat, y si la persona no eligio
     abrirlo directo (Integraciones › Avisos). hacer = "abrir": va a la vista de ese aviso.
     acciones: los botones ({clave, texto, orden}); «orden» es lo que recibe Jarvis, como si la persona lo
-    escribiera. borrador: la respuesta ya escrita, que abre «preparar»: la manda la persona."""
+    escribiera. borrador: la respuesta ya escrita, que abre «preparar»: la manda la persona.
+    hacer = "lista": una notificacion que junta varios abre la campanita, con los suyos (`avisos`) primero."""
     from . import integraciones
 
     with basedatos.conexion() as con:
         fila = con.execute("SELECT * FROM avisos WHERE id = ? AND usuario_id = ?", (id_aviso, usuario_id)).fetchone()
+        junto = None if fila else con.execute("SELECT texto, orden FROM avisos_resumenes WHERE id = ? AND usuario_id = ?",
+                                              (id_aviso, usuario_id)).fetchone()
+    if junto:
+        return {"hacer": "lista", "app": "jarvis", "tipo": "resumen", "hilo": "", "asunto": "", "contexto": "", "corto": "",
+                "acciones": [], "borrador": "", "texto": junto["texto"], "avisos": json.loads(junto["orden"])}
     if fila is None:
         return None
     a = dict(fila)
     ayuda = leer_ayuda(a["ayuda"]) or {}
     salida = {"hacer": "abrir", "app": a["app"], "tipo": a["tipo"], "hilo": a["hilo"] or "",
               "asunto": a["asunto"] or "", "contexto": "", "corto": "",
-              "acciones": acciones(ayuda), "borrador": ayuda.get("borrador") or "", "texto": ayuda.get("texto") or ""}
+              "acciones": acciones(_con_botones(a)), "borrador": ayuda.get("borrador") or "", "texto": ayuda.get("texto") or ""}
     if a["tipo"] != "correo" or a["app"] not in ("whatsapp", "gmail", "outlook"):
         return salida
     de = remitente_corto(a["remitente"]) or "alguien"
@@ -202,8 +223,18 @@ def al_tocar(usuario_id: str, id_aviso: str) -> dict | None:
 
 
 def acciones(ayuda: dict | None) -> list[dict]:
+    """Los botones de un aviso que cuenta Jarvis, siempre los mismos: preparar la respuesta (si hay borrador) y
+    recordarselo luego. «Responder» lo pone quien los muestra."""
+    if ayuda is None:
+        return []
     return [{"clave": c, "texto": avisos_texto.ACCIONES[c][0], "orden": avisos_texto.ACCIONES[c][1]}
-            for c in (ayuda or {}).get("acciones") or [] if c in avisos_texto.ACCIONES]
+            for c in avisos_texto.ACCIONES if c != "preparar" or ayuda.get("borrador")]
+
+
+def _con_botones(fila: dict) -> dict | None:
+    """La ayuda de un aviso; {} si salio junto con otros y su texto completo aun no se ha escrito: ya se puede
+    recordar o contestar."""
+    return leer_ayuda(fila["ayuda"]) or ({} if fila["resumen_id"] else None)
 
 
 # --------------------------------------------------------------------------
@@ -270,8 +301,14 @@ INSTRUCCIONES_ASISTENTE = (
     "importante = false si es rutina que puede esperar (avisos generales, confirmaciones, informes periodicos sin "
     "problema, agradecimientos, saludos), publicidad, boletines, notificaciones automaticas sin nada que hacer, o si sus "
     "reglas o lo que marco antes como que no le importaba lo descartan: eso siempre manda.\n"
-    'Responde solo JSON: {"importante": true|false, "resumen": "una linea en espanol, maximo 140 caracteres: quien '
-    'escribe y que pide"}.'
+    "urgente (solo cuenta si es importante) = true si hay que interrumpirla en este mismo minuto: algo detenido ahora, un "
+    "cliente parado o esperando en el momento, un plazo que vence en las proximas horas, un problema que crece mientras "
+    "nadie actua, un posible engano o robo en curso, o alguien que pide respuesta ya. urgente = false si puede enterarse "
+    "unos minutos despues sin que cambie nada: aprobaciones, decisiones o pagos para otro dia, reuniones de manana, "
+    "reclamos o errores ya ocurridos que se arreglan con calma. Que el mensaje diga «urgente» no basta: mira los hechos. "
+    "Si dudas, true.\n"
+    'Responde solo JSON: {"importante": true|false, "urgente": true|false, "resumen": "una linea en espanol, maximo 140 '
+    'caracteres: quien escribe y que pide"}.'
 )
 
 
@@ -318,7 +355,7 @@ def _ejemplos(usuario_id: str) -> str:
 
 
 def clasificar(reglas: str, correo: dict, usuario, etiqueta: str = "avisos-gmail") -> dict:
-    """{importante, resumen}. Lanza si el modelo falla o no devuelve JSON valido."""
+    """{importante, urgente, resumen}. Lanza si el modelo falla o no devuelve JSON valido. Ante la duda, urgente."""
     completo = avisos_texto.encendida(usuario)
     ejemplos = _ejemplos(usuario.id) if completo and getattr(usuario, "id", None) else ""
     entrada = (
@@ -337,24 +374,22 @@ def clasificar(reglas: str, correo: dict, usuario, etiqueta: str = "avisos-gmail
     except json.JSONDecodeError as error:
         raise ValueError("el modelo no devolvio JSON") from error
     resumen = str(datos.get("resumen", ""))
-    return {"importante": bool(datos.get("importante")),
+    return {"importante": bool(datos.get("importante")), "urgente": datos.get("urgente") is not False,
             "resumen": (sin_nada_que_tocar(resumen) if completo else resumen)[:300]}
 
 
-def avisar(usuario, usuario_id: str, app: str, correo: dict, hilo: str | None, ref: str, resumen: str) -> None:
-    """Crea el aviso de algo ya decidido como importante: con su texto completo si se pudo escribir, y si no con
-    el `resumen` de siempre. Anota el seguimiento si alguien espera respuesta."""
-    from . import avisos_seguimiento
+def avisar(usuario, usuario_id: str, app: str, correo: dict, hilo: str | None, ref: str, resumen: str,
+           urgente: bool = True) -> None:
+    """Avisa de algo ya decidido como importante. Con los avisos que cuenta Jarvis, avisos_juntos decide si sale ya
+    o espera un poco, y con que texto; a los demas les sale enseguida con el `resumen` de siempre."""
+    from . import avisos_juntos
 
     if existe(usuario_id, app, ref):
         return   # ya avisado: no se paga otra vez
-    ayuda = avisos_texto.redactar(usuario, usuario_id, app, correo, hilo)
-    if crear(usuario_id, ref, hilo, correo.get("de") or "", correo.get("asunto") or "",
-             ayuda["texto"] if ayuda else resumen, app=app, ayuda=ayuda):
-        try:
-            avisos_seguimiento.programar(usuario_id, app, correo, hilo, ref, ayuda)
-        except Exception as error:  # noqa: BLE001 - el aviso ya salio
-            print(f"  AVISO: no se anoto el seguimiento: {type(error).__name__}")
+    if avisos_texto.encendida(usuario_id):
+        avisos_juntos.recibir(usuario, usuario_id, app, correo, hilo, ref, resumen, urgente)
+    else:
+        crear(usuario_id, ref, hilo, correo.get("de") or "", correo.get("asunto") or "", resumen, app=app)
 
 
 # --------------------------------------------------------------------------
@@ -419,7 +454,8 @@ def _procesar(usuario, conexion: dict, token: str, ref: str, regla: dict) -> boo
             return False
         veredicto = {"importante": True, "resumen": correo["asunto"] or "(sin asunto)"}
     if veredicto["importante"]:
-        avisar(usuario, usuario_id, "gmail", correo, correo["hilo"], ref, veredicto["resumen"] or correo["asunto"])
+        avisar(usuario, usuario_id, "gmail", {**correo, "sin_leer": "UNREAD" in correo["etiquetas"]}, correo["hilo"], ref,
+               veredicto["resumen"] or correo["asunto"], veredicto.get("urgente", True))
     _resolver(usuario_id, ref)
     return True
 

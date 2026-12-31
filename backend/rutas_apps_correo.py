@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
-from . import (apps_correo, apps_correo_outlook, correos_leidos, correos_proveedor, correos_sin_leer, gmail,
+from . import (apps_correo, apps_correo_outlook, avisos_telefono, correos_leidos, correos_proveedor, correos_sin_leer, gmail,
                integraciones, microsoft, outlook, zernio)
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -228,6 +228,7 @@ def hilo(hilo_id: str, peticion: Request, buzon: str = ""):
         datos = apps_correo_outlook.hilo(usuario_id, hilo_id)
         if outlook.via(usuario_id) == "zernio":   # Zernio: la marca es del hilo entero
             correos_leidos.marcar(usuario_id, "outlook", hilo_id, [], True)
+            avisos_telefono.vistos_del_hilo(usuario_id, "outlook", hilo_id)
             return datos
         _leer_en_jarvis(usuario_id, "outlook", hilo_id, datos["mensajes"],
                         [{"id": m["id"], "no_leido": m.get("no_leido"), "fecha": m.get("fecha") or 0}
@@ -250,6 +251,7 @@ def _leer_en_jarvis(usuario_id: str, buzon: str, hilo_id: str, vistos: list[dict
         if m.get("id") in estados:
             m["no_leido"] = estados[m["id"]]
     correos_leidos.marcar(usuario_id, buzon, hilo_id, [m["id"] for m in mensajes], True)
+    avisos_telefono.vistos_del_hilo(usuario_id, buzon, hilo_id)
 
 
 # Lo que se puede mostrar dentro de Jarvis; lo demas se baja (un HTML adjunto no se abre aqui).

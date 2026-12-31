@@ -912,9 +912,14 @@ def buscar_correos(consulta: str, cuantos: str = "10", usuario: str = "") -> str
     id="El id del correo, tal cual (con 'o:' si es de Outlook).",
 )
 def leer_correo(id: str, usuario: str = "") -> str:  # noqa: A002 - es el nombre que ve el modelo
-    from . import correo
+    from . import avisos_telefono, correo
 
-    return _correo(correo.leer, usuario, id)
+    try:
+        texto = correo.leer(usuario, id)
+    except correo.ErrorCorreo as error:
+        return str(error)
+    avisos_telefono.vistos_del_hilo(usuario, "outlook" if id.strip().startswith("o:") else "gmail", id.strip())
+    return texto
 
 
 @herramienta(
