@@ -219,6 +219,19 @@ _ESQUEMA = """
 
     CREATE INDEX IF NOT EXISTS idx_avisos_usuario ON avisos (usuario_id, visto, creado);
 
+    -- Una sola notificacion por varios avisos que llegaron juntos (avisos_juntos.py). Los suyos llevan su id
+    -- en avisos.resumen_id; orden: sus ids, como se cuentan (JSON).
+    CREATE TABLE IF NOT EXISTS avisos_resumenes (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        orden TEXT NOT NULL,
+        creado TEXT NOT NULL,
+        visto INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_avisos_resumenes_usuario ON avisos_resumenes (usuario_id, visto, creado);
+
     -- Correos importantes que piden algo: a su hora se mira si alguien contesto (avisos_seguimiento.py).
     -- Uno por hilo: el correo nuevo reemplaza al anterior.
     CREATE TABLE IF NOT EXISTS avisos_seguimiento (
@@ -749,6 +762,13 @@ _COLUMNAS_NUEVAS = (
     ("avisos", "ayuda", "TEXT"),               # JSON con titular, texto, sugerencia y respuestas (avisos_texto.py)
     ("avisos", "voto", "INTEGER NOT NULL DEFAULT 0"),   # 1 = 👍, -1 = 👎 (avisos.votar)
     ("avisos", "votado", "TEXT"),
+    # Esperar por si llega algo mas (avisos_juntos.py):
+    ("avisos", "urgente", "INTEGER"),
+    ("avisos", "sale", "TEXT"),                # todavia no se ha mostrado: sale a esta hora (NULL = ya salio)
+    ("avisos", "salio", "TEXT"),               # cuando se mostro
+    ("avisos", "original", "TEXT"),            # JSON con el correo o el chat, hasta que se escribe su texto completo
+    ("avisos", "resumen_id", "TEXT"),          # la notificacion que lo junto con otros (avisos_resumenes)
+    ("avisos", "reemplazado_por", "TEXT"),     # el aviso mas nuevo del mismo hilo o chat, que tambien cuenta este
 )
 
 
